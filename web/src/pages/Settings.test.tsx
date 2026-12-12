@@ -15,6 +15,7 @@ vi.mock("../api", async (importOriginal) => {
       syncSteam: vi.fn(),
       startEnrich: vi.fn(),
       restoreBackup: vi.fn(),
+      libraryMarkdown: vi.fn(),
     },
   };
 });
@@ -512,5 +513,44 @@ describe("Settings", () => {
     );
 
     expect(await screen.findByText(/personal_rating must be between 1 and 10/)).toBeInTheDocument();
+  });
+});
+
+describe("library export", () => {
+  it("links the downloads to the options you tick", async () => {
+    const user = userEvent.setup();
+    render(<Settings />);
+    await screen.findByText(/10 games total/);
+
+    expect(screen.getByRole("link", { name: "Save as CSV" })).toHaveAttribute(
+      "href",
+      "/api/library-export?format=csv&download=1",
+    );
+
+    await user.click(screen.getByLabelText("Only games I haven't finished or dropped"));
+    await user.click(screen.getByLabelText("Include my notes"));
+    expect(screen.getByRole("link", { name: "Save as Markdown" })).toHaveAttribute(
+      "href",
+      "/api/library-export?format=md&unfinished=1&notes=0&download=1",
+    );
+  });
+
+  it("copies the Markdown export for pasting into an AI chat", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    vi.mocked(api.libraryMarkdown).mockResolvedValue("# My game library");
+    render(<Settings />);
+    await screen.findByText(/10 games total/);
+
+    await user.click(screen.getByLabelText("Include my notes"));
+    await user.click(screen.getByRole("button", { name: "Copy for AI" }));
+
+    expect(await screen.findByText(/Library copied/)).toBeInTheDocument();
+    expect(api.libraryMarkdown).toHaveBeenCalledWith({
+      unfinishedOnly: false,
+      includeNotes: false,
+    });
+    expect(writeText).toHaveBeenCalledWith("# My game library");
   });
 });

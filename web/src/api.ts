@@ -183,6 +183,13 @@ export interface RestoreSummary {
   notFound: string[];
 }
 
+export type LibraryExportFormat = "csv" | "md" | "json";
+
+export interface LibraryExportOptions {
+  unfinishedOnly: boolean;
+  includeNotes: boolean;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   const body = await res.json().catch(() => ({}));
@@ -256,6 +263,19 @@ export const api = {
     request<{ requeued: number }>("/api/sync/enrich/refresh", { method: "POST" }),
   /** A plain link, so the browser saves the file rather than the app buffering it. */
   exportUrl: (format: "json" | "csv") => `/api/export?format=${format}`,
+  libraryExportUrl: (format: LibraryExportFormat, opts: LibraryExportOptions, download = true) => {
+    const params = new URLSearchParams({ format });
+    if (opts.unfinishedOnly) params.set("unfinished", "1");
+    if (!opts.includeNotes) params.set("notes", "0");
+    if (download) params.set("download", "1");
+    return `/api/library-export?${params}`;
+  },
+  /** The Markdown export as text, for "Copy for AI" to put on the clipboard. */
+  libraryMarkdown: async (opts: LibraryExportOptions) => {
+    const res = await fetch(api.libraryExportUrl("md", opts, false));
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    return res.text();
+  },
   restoreBackup: (text: string) =>
     request<RestoreSummary>("/api/import", {
       method: "POST",
