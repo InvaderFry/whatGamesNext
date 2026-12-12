@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
   STORE_LABEL,
+  type LibraryExportOptions,
   type MergeNote,
   type RestoreSummary,
   type SettingsMap,
@@ -98,6 +99,10 @@ export default function Settings() {
   const [merged, setMerged] = useState<MergeNote[]>([]);
   const offerRef = useRef<HTMLDivElement | null>(null);
   const restoreRef = useRef<HTMLInputElement | null>(null);
+  const [exportOpts, setExportOpts] = useState<LibraryExportOptions>({
+    unfinishedOnly: false,
+    includeNotes: true,
+  });
 
   const refresh = useCallback(async () => {
     try {
@@ -175,6 +180,37 @@ export default function Settings() {
     // Clearing the input means picking the same file again re-runs it, which is
     // what you want after fixing a sync and retrying.
     if (restoreRef.current) restoreRef.current.value = "";
+  }
+
+  async function copyForAi() {
+    await run(
+      "copy",
+      async () => {
+        // Missing outside a secure context; the app is served from localhost,
+        // which counts, but a LAN address wouldn't.
+        if (!navigator.clipboard) {
+          throw new Error("This browser won't allow copying here — use Save as Markdown instead.");
+        }
+        const markdown = api.libraryMarkdown(exportOpts);
+        // Safari only allows a clipboard write that starts during the click,
+        // and the export is a fetch away. So the write starts now, with a
+        // promise for the text, rather than after the fetch resolves. `run`
+        // calls this synchronously from the click handler, and nothing above
+        // awaits, so this line still runs inside the gesture.
+        if (typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
+          const blob = markdown.then((text) => new Blob([text], { type: "text/plain" }));
+          const write = navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+          // Both are awaited together: a denied write can reject before the
+          // clipboard ever reads the blob, and a failed export after that would
+          // otherwise be a rejection nothing is listening for.
+          await Promise.all([write, blob]);
+        } else {
+          // Browsers without ClipboardItem don't tie the write to the gesture.
+          await navigator.clipboard.writeText(await markdown);
+        }
+      },
+      () => "Library copied — paste it into an AI chat and ask what to play next.",
+    );
   }
 
   async function saveSettings() {
@@ -458,6 +494,49 @@ export default function Settings() {
             Import titles
           </button>
         </div>
+      </div>
+
+      <div className="settings-card">
+        <h3>Export library</h3>
+        <p className="hint">
+          Every game you own, with its status, playtime, length, ratings, genres and tags — for
+          comparing with a friend in a spreadsheet, or pasting into an AI chat to ask what to play
+          next. Hidden games are left out. This is for reading elsewhere; it can't be restored — use
+          Backup below for that.
+        </p>
+        <div className="row">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={exportOpts.unfinishedOnly}
+              onChange={(e) => setExportOpts({ ...exportOpts, unfinishedOnly: e.target.checked })}
+            />
+            Only games I haven't finished or dropped
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={exportOpts.includeNotes}
+              onChange={(e) => setExportOpts({ ...exportOpts, includeNotes: e.target.checked })}
+            />
+            Include my notes
+          </label>
+        </div>
+        <div className="row">
+          <button className="btn" disabled={busy !== null} onClick={() => void copyForAi()}>
+            {busy === "copy" ? "Copying…" : "Copy for AI"}
+          </button>
+          <a className="btn secondary" href={api.libraryExportUrl("md", exportOpts)} download>
+            Save as Markdown
+          </a>
+          <a className="btn secondary" href={api.libraryExportUrl("csv", exportOpts)} download>
+            Save as CSV
+          </a>
+        </div>
+        <p className="hint">
+          Tags are trimmed to eight a game in the AI version, co-op and multiplayer first, to keep
+          it short; the CSV has all of them. Uncheck notes before sharing if yours are personal.
+        </p>
       </div>
 
       <div className="settings-card">

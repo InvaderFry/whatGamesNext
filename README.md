@@ -169,6 +169,22 @@ rows for them — sync first if you're restoring into an empty library. The file
 a value, and anything it has no value for is left as it is, so restoring onto a fresh sync is exact
 and a hand-trimmed CSV is safe to paste.
 
+### Export your library
+
+**Settings → Export library** is for reading your library somewhere else, not for restoring it.
+It has every game you haven't hidden, with status, hours played, HowLongToBeat length, rating,
+your own score, difficulty, release year, genres, tags, shortlist position and notes.
+
+- **Copy for AI** puts a compact Markdown table on the clipboard, with a short header explaining
+  each column, to paste into an AI chat and ask what to play next. Tags are cut to eight a game,
+  co-op and multiplayer first, to keep it short.
+- **Save as CSV** has every tag, for a spreadsheet: put yours next to a friend's to see what you
+  both own.
+
+Two checkboxes narrow it: only games you haven't finished or dropped, and whether to include your
+notes. Leave notes out before sharing the file. The same data is at
+`/api/library-export?format=csv|md|json`.
+
 ### Demo mode
 
 Want to poke at the UI without any keys? Set `DEMO=1` in `.env` and start the app — the library is

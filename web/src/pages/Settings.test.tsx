@@ -15,6 +15,7 @@ vi.mock("../api", async (importOriginal) => {
       syncSteam: vi.fn(),
       startEnrich: vi.fn(),
       restoreBackup: vi.fn(),
+      libraryMarkdown: vi.fn(),
     },
   };
 });
@@ -512,5 +513,117 @@ describe("Settings", () => {
     );
 
     expect(await screen.findByText(/personal_rating must be between 1 and 10/)).toBeInTheDocument();
+  });
+});
+
+describe("library export", () => {
+  it("links the downloads to the options you tick", async () => {
+    const user = userEvent.setup();
+    render(<Settings />);
+    await screen.findByText(/10 games total/);
+
+    expect(screen.getByRole("link", { name: "Save as CSV" })).toHaveAttribute(
+      "href",
+      "/api/library-export?format=csv&download=1",
+    );
+
+    await user.click(screen.getByLabelText("Only games I haven't finished or dropped"));
+    await user.click(screen.getByLabelText("Include my notes"));
+    expect(screen.getByRole("link", { name: "Save as Markdown" })).toHaveAttribute(
+      "href",
+      "/api/library-export?format=md&unfinished=1&notes=0&download=1",
+    );
+  });
+
+  it("copies the Markdown export for pasting into an AI chat", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    vi.mocked(api.libraryMarkdown).mockResolvedValue("# My game library");
+    render(<Settings />);
+    await screen.findByText(/10 games total/);
+
+    await user.click(screen.getByLabelText("Include my notes"));
+    await user.click(screen.getByRole("button", { name: "Copy for AI" }));
+
+    expect(await screen.findByText(/Library copied/)).toBeInTheDocument();
+    expect(api.libraryMarkdown).toHaveBeenCalledWith({
+      unfinishedOnly: false,
+      includeNotes: false,
+    });
+    expect(writeText).toHaveBeenCalledWith("# My game library");
+  });
+
+  it("starts the clipboard write during the click, before the export arrives", async () => {
+    // Safari rejects a write that starts after an await, so the write has to
+    // begin before the fetch resolves, carrying a promise for the text.
+    const user = userEvent.setup();
+    let resolveMarkdown: (text: string) => void = () => {};
+    vi.mocked(api.libraryMarkdown).mockReturnValue(
+      new Promise((resolve) => (resolveMarkdown = resolve)),
+    );
+    const written: Promise<Blob>[] = [];
+    class FakeClipboardItem {
+      constructor(items: Record<string, Promise<Blob>>) {
+        written.push(items["text/plain"]);
+      }
+    }
+    vi.stubGlobal("ClipboardItem", FakeClipboardItem);
+    const write = vi.fn().mockResolvedValue(undefined);
+    const writeText = vi.fn();
+    Object.defineProperty(navigator, "clipboard", {
+      value: { write, writeText },
+      configurable: true,
+    });
+    try {
+      render(<Settings />);
+      await screen.findByText(/10 games total/);
+
+      await user.click(screen.getByRole("button", { name: "Copy for AI" }));
+      // The export hasn't come back yet, and the write is already under way.
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(writeText).not.toHaveBeenCalled();
+
+      resolveMarkdown("# My game library");
+      expect(await (await written[0]).text()).toBe("# My game library");
+      expect(await screen.findByText(/Library copied/)).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reports a failed export even when the clipboard refused first", async () => {
+    const user = userEvent.setup();
+    let rejectMarkdown: (err: Error) => void = () => {};
+    vi.mocked(api.libraryMarkdown).mockReturnValue(
+      new Promise((_, reject) => (rejectMarkdown = reject)),
+    );
+    vi.stubGlobal(
+      "ClipboardItem",
+      class {
+        constructor(_items: Record<string, Promise<Blob>>) {}
+      },
+    );
+    const write = vi.fn().mockRejectedValue(new Error("Write permission denied."));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { write, writeText: vi.fn() },
+      configurable: true,
+    });
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      render(<Settings />);
+      await screen.findByText(/10 games total/);
+
+      await user.click(screen.getByRole("button", { name: "Copy for AI" }));
+      expect(await screen.findByText(/Write permission denied/)).toBeInTheDocument();
+      // The export fails after the UI has already reported the denial.
+      rejectMarkdown(new Error("500 Internal Server Error"));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+      vi.unstubAllGlobals();
+    }
   });
 });

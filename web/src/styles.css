@@ -529,6 +529,12 @@ button.btn:disabled {
   margin-top: 10px;
   flex-wrap: wrap;
 }
+.settings-card label.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
 
 /* Sized to hold the wider of its two labels rather than to its current one.
    "Show" renders 7px wider than "Hide", so a toggle sized to its own text
