@@ -146,6 +146,7 @@ describe("toLibraryCsv", () => {
       {
         title: '=HYPERLINK("http://evil","click")',
         tags: ["+cmd", "Co-op"],
+        genres: ["Co-op", "+Mode"],
         notes: "@SUM(A1)",
       },
     ]);
@@ -154,6 +155,8 @@ describe("toLibraryCsv", () => {
     const row = splitCsvLine(records[1]);
     expect(row[header.indexOf("title")]).toBe('\'=HYPERLINK("http://evil","click")');
     expect(row[header.indexOf("tags")]).toBe("'+cmd; Co-op");
+    // Only the start of a cell matters; mid-cell items are left as they are.
+    expect(row[header.indexOf("genres")]).toBe("Co-op; +Mode");
     expect(row[header.indexOf("notes")]).toBe("'@SUM(A1)");
   });
 

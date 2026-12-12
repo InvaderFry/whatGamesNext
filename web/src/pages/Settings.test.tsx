@@ -591,4 +591,39 @@ describe("library export", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("reports a failed export even when the clipboard refused first", async () => {
+    const user = userEvent.setup();
+    let rejectMarkdown: (err: Error) => void = () => {};
+    vi.mocked(api.libraryMarkdown).mockReturnValue(
+      new Promise((_, reject) => (rejectMarkdown = reject)),
+    );
+    vi.stubGlobal(
+      "ClipboardItem",
+      class {
+        constructor(_items: Record<string, Promise<Blob>>) {}
+      },
+    );
+    const write = vi.fn().mockRejectedValue(new Error("Write permission denied."));
+    Object.defineProperty(navigator, "clipboard", {
+      value: { write, writeText: vi.fn() },
+      configurable: true,
+    });
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      render(<Settings />);
+      await screen.findByText(/10 games total/);
+
+      await user.click(screen.getByRole("button", { name: "Copy for AI" }));
+      expect(await screen.findByText(/Write permission denied/)).toBeInTheDocument();
+      // The export fails after the UI has already reported the denial.
+      rejectMarkdown(new Error("500 Internal Server Error"));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+      vi.unstubAllGlobals();
+    }
+  });
 });

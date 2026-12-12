@@ -199,7 +199,11 @@ export default function Settings() {
         // awaits, so this line still runs inside the gesture.
         if (typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
           const blob = markdown.then((text) => new Blob([text], { type: "text/plain" }));
-          await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+          const write = navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+          // Both are awaited together: a denied write can reject before the
+          // clipboard ever reads the blob, and a failed export after that would
+          // otherwise be a rejection nothing is listening for.
+          await Promise.all([write, blob]);
         } else {
           // Browsers without ClipboardItem don't tie the write to the gesture.
           await navigator.clipboard.writeText(await markdown);

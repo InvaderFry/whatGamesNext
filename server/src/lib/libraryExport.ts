@@ -137,8 +137,10 @@ export function toLibraryCsv(data: LibraryExport): string {
     toCsvLine(
       columns.map((c) => {
         const v = g[c];
-        if (Array.isArray(v)) return v.map(neutralizeFormula).join("; ");
-        return typeof v === "string" ? neutralizeFormula(v) : v;
+        // Only a cell's first character makes it a formula, so a list is
+        // joined first and checked once — not given an apostrophe per item.
+        const text = Array.isArray(v) ? v.join("; ") : v;
+        return typeof text === "string" ? neutralizeFormula(text) : text;
       }),
     ),
   );
