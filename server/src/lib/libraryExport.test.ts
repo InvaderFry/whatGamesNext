@@ -9,6 +9,8 @@ import {
   toLibraryCsv,
   toLibraryMarkdown,
   MARKDOWN_MAX_TAGS,
+  neutralizeFormula,
+  cell,
 } from "./libraryExport.js";
 import { splitCsvLine, splitCsvRecords } from "./import.js";
 
@@ -139,6 +141,29 @@ describe("toLibraryCsv", () => {
     expect(row[header.indexOf("tags")]).toBe("Co-op; Funny");
     expect(row[header.indexOf("notes")]).toBe('stuck, "the swamp"\nretry');
   });
+  it("stops a spreadsheet reading titles, tags or notes as formulas", () => {
+    seed([
+      {
+        title: '=HYPERLINK("http://evil","click")',
+        tags: ["+cmd", "Co-op"],
+        notes: "@SUM(A1)",
+      },
+    ]);
+    const records = splitCsvRecords(toLibraryCsv(exportLibrary()).trim());
+    const header = splitCsvLine(records[0]);
+    const row = splitCsvLine(records[1]);
+    expect(row[header.indexOf("title")]).toBe('\'=HYPERLINK("http://evil","click")');
+    expect(row[header.indexOf("tags")]).toBe("'+cmd; Co-op");
+    expect(row[header.indexOf("notes")]).toBe("'@SUM(A1)");
+  });
+
+  it("leaves ordinary text and numbers alone", () => {
+    for (const start of ["=", "+", "-", "@", "\t", "\r"]) {
+      expect(neutralizeFormula(`${start}x`)).toBe(`'${start}x`);
+    }
+    expect(neutralizeFormula("Hades")).toBe("Hades");
+    expect(neutralizeFormula("Half-Life 2")).toBe("Half-Life 2");
+  });
 });
 
 describe("toLibraryMarkdown", () => {
@@ -158,6 +183,10 @@ describe("toLibraryMarkdown", () => {
     const picked = pickTags(tags);
     expect(picked).toHaveLength(MARKDOWN_MAX_TAGS);
     expect(picked.slice(0, 2)).toEqual(["Online Co-op", "Split Screen"]);
+  });
+
+  it("keeps a row on one line whatever line endings a note uses", () => {
+    expect(cell("a\rb\nc\r\nd\n\re")).toBe("a b c d e");
   });
 });
 

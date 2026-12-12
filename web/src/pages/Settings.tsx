@@ -191,7 +191,19 @@ export default function Settings() {
         if (!navigator.clipboard) {
           throw new Error("This browser won't allow copying here — use Save as Markdown instead.");
         }
-        await navigator.clipboard.writeText(await api.libraryMarkdown(exportOpts));
+        const markdown = api.libraryMarkdown(exportOpts);
+        // Safari only allows a clipboard write that starts during the click,
+        // and the export is a fetch away. So the write starts now, with a
+        // promise for the text, rather than after the fetch resolves. `run`
+        // calls this synchronously from the click handler, and nothing above
+        // awaits, so this line still runs inside the gesture.
+        if (typeof ClipboardItem !== "undefined" && navigator.clipboard.write) {
+          const blob = markdown.then((text) => new Blob([text], { type: "text/plain" }));
+          await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+        } else {
+          // Browsers without ClipboardItem don't tie the write to the gesture.
+          await navigator.clipboard.writeText(await markdown);
+        }
       },
       () => "Library copied — paste it into an AI chat and ask what to play next.",
     );

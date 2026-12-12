@@ -553,4 +553,42 @@ describe("library export", () => {
     });
     expect(writeText).toHaveBeenCalledWith("# My game library");
   });
+
+  it("starts the clipboard write during the click, before the export arrives", async () => {
+    // Safari rejects a write that starts after an await, so the write has to
+    // begin before the fetch resolves, carrying a promise for the text.
+    const user = userEvent.setup();
+    let resolveMarkdown: (text: string) => void = () => {};
+    vi.mocked(api.libraryMarkdown).mockReturnValue(
+      new Promise((resolve) => (resolveMarkdown = resolve)),
+    );
+    const written: Promise<Blob>[] = [];
+    class FakeClipboardItem {
+      constructor(items: Record<string, Promise<Blob>>) {
+        written.push(items["text/plain"]);
+      }
+    }
+    vi.stubGlobal("ClipboardItem", FakeClipboardItem);
+    const write = vi.fn().mockResolvedValue(undefined);
+    const writeText = vi.fn();
+    Object.defineProperty(navigator, "clipboard", {
+      value: { write, writeText },
+      configurable: true,
+    });
+    try {
+      render(<Settings />);
+      await screen.findByText(/10 games total/);
+
+      await user.click(screen.getByRole("button", { name: "Copy for AI" }));
+      // The export hasn't come back yet, and the write is already under way.
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(writeText).not.toHaveBeenCalled();
+
+      resolveMarkdown("# My game library");
+      expect(await (await written[0]).text()).toBe("# My game library");
+      expect(await screen.findByText(/Library copied/)).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -112,7 +112,23 @@ const CSV_COLUMNS: (keyof ExportGame)[] = [
   "notes",
 ];
 
-/** Every column, every tag. Lists are joined with "; " so they stay one cell. */
+/**
+ * A spreadsheet reads a cell starting with one of these as a formula, so a
+ * note like `=HYPERLINK(...)` would run when a friend opens the file. A leading
+ * apostrophe makes it plain text again (OWASP's advice for CSV injection).
+ */
+const FORMULA_START = /^[=+\-@\t\r]/;
+
+export function neutralizeFormula(text: string): string {
+  return FORMULA_START.test(text) ? `'${text}` : text;
+}
+
+/**
+ * Every column, every tag. Lists are joined with "; " so they stay one cell.
+ *
+ * Text is made formula-safe here and not in `toCsvLine`, which the backup
+ * shares: a backup has to round-trip exactly, and this file is never read back.
+ */
 export function toLibraryCsv(data: LibraryExport): string {
   const columns = data.options.includeNotes
     ? CSV_COLUMNS
@@ -121,7 +137,8 @@ export function toLibraryCsv(data: LibraryExport): string {
     toCsvLine(
       columns.map((c) => {
         const v = g[c];
-        return Array.isArray(v) ? v.join("; ") : v;
+        if (Array.isArray(v)) return v.map(neutralizeFormula).join("; ");
+        return typeof v === "string" ? neutralizeFormula(v) : v;
       }),
     ),
   );
@@ -143,11 +160,14 @@ export function pickTags(tags: string[], max = MARKDOWN_MAX_TAGS): string[] {
   return [...multi, ...rest].slice(0, max);
 }
 
-/** A cell can't hold a pipe or a line break without breaking the table. */
-function cell(value: string | number | null): string {
+/**
+ * A cell can't hold a pipe or a line break without breaking the table. A bare
+ * \r counts: Markdown ends a line at \r, \n or \r\n alike.
+ */
+export function cell(value: string | number | null): string {
   if (value == null || value === "") return "";
   return String(value)
-    .replace(/\r?\n+/g, " ")
+    .replace(/[\r\n]+/g, " ")
     .replace(/\|/g, "\\|")
     .trim();
 }
