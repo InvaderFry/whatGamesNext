@@ -233,6 +233,21 @@ describe("scoring across time budgets", () => {
   }
 });
 
+describe("quick-wins with unrated games", () => {
+  it("ranks every qualifying rated game above every unrated one, however short", () => {
+    const unrated = game({ id: 1, title: "Unrated Short", hltb_main: 1 });
+    const rated = game({ id: 2, title: "Rated 70 Long", metacritic: 70, hltb_main: 12 });
+    const results = recommend([unrated, rated], "quick-wins");
+    expect(results.map((r) => r.game.id)).toEqual([2, 1]);
+  });
+
+  it("still ranks shorter unrated games first among themselves", () => {
+    const long = game({ id: 1, title: "Unrated Long", hltb_main: 10 });
+    const short = game({ id: 2, title: "Unrated Short", hltb_main: 2 });
+    expect(recommend([long, short], "quick-wins").map((r) => r.game.id)).toEqual([2, 1]);
+  });
+});
+
 describe("all-zero weights", () => {
   const zero = { rating: 0, unplayed: 0, lengthFit: 0, recency: 0, taste: 0 };
   const low = game({ id: 1, title: "Lower", metacritic: 60, hltb_main: 10 });

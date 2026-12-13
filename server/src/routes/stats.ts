@@ -77,9 +77,7 @@ statsRouter.get("/stats", (_req, res) => {
     ? null
     : knownLengths.length % 2
       ? knownLengths[mid]
-      : // One decimal, like the HowLongToBeat lengths it comes from, so the
-        // Stats page doesn't print "12.75h".
-        Math.round(((knownLengths[mid - 1] + knownLengths[mid]) / 2) * 10) / 10;
+      : (knownLengths[mid - 1] + knownLengths[mid]) / 2;
   const estimatedHours =
     medianLength != null
       ? Math.round((backlog.known_hours ?? 0) + backlog.unknown_length * medianLength)
@@ -136,7 +134,11 @@ statsRouter.get("/stats", (_req, res) => {
       knownHours: Math.round(backlog.known_hours ?? 0),
       unknownLength: backlog.unknown_length,
       estimatedHours,
-      medianLength,
+      // Rounded for display only, to one decimal like the HowLongToBeat
+      // lengths it comes from, so Stats doesn't print "12.75h". The estimate
+      // above uses the exact value: rounding first multiplies the error by
+      // every unsized game.
+      medianLength: medianLength != null ? Math.round(medianLength * 10) / 10 : null,
     },
     genres: byGenre.map((g) => ({
       genre: g.genre,

@@ -232,6 +232,18 @@ What landed (each bug got a failing test first, and each test failed before its 
 Checked in Chromium against the demo library: 15 rerolls in a row with no repeats, the slider gone
 in Backlog shame, the zero-weights notice visible, and no page errors.
 
+Fixed after PR review (InvaderFry/whatGamesNext#18):
+
+- **Unrated games could outrank rated ones in Quick wins.** Once length could take away up to half
+  a score, a 1h unrated game (stand-in 40) beat a 12h game rated 70. Quick wins now sorts every
+  rated game ahead of every unrated one, then by score within each group.
+- **Rounding the median before the estimate made the estimate worse.** The rounding error was
+  multiplied by every unsized game: 12.7h and 12.8h known, plus 100 unsized, gave 1,306h instead
+  of 1,301h. The estimate now uses the exact median, and only the reported `medianLength` is
+  rounded.
+- **`weightsFallback` was set in fixed-ranking modes**, which never read the weights. It's now
+  true only in Play next and Surprise me.
+
 Left alone, on purpose:
 
 - **Play next with the Length fit weight at 0 still shows the slider**, which then does nothing.

@@ -327,6 +327,23 @@ describe("GET /api/recommend", () => {
     expect(tuned.body.weightsFallback).toBe(false);
   });
 
+  it("only reports a weights fallback for modes that use the weights", async () => {
+    seed([{ title: "Short", metacritic: 90, hltb_main: 3 }]);
+    const off = "w_rating=0&w_unplayed=0&w_lengthFit=0&w_recency=0&w_taste=0";
+    for (const mode of [
+      "tonight",
+      "quick-wins",
+      "backlog-shame",
+      "hidden-gems",
+      "classics-missed",
+    ]) {
+      const res = await request(app).get(`/api/recommend?mode=${mode}&${off}`);
+      expect(res.body.weightsFallback, mode).toBe(false);
+    }
+    const surprise = await request(app).get(`/api/recommend?mode=surprise&${off}`);
+    expect(surprise.body.weightsFallback).toBe(true);
+  });
+
   it("rerolls surprise away from the game named in exclude", async () => {
     seed([
       { title: "One", metacritic: 90, hltb_main: 10 },
@@ -942,6 +959,19 @@ describe("play history and stats", () => {
       medianLength: 15,
       estimatedHours: 149,
     });
+  });
+
+  it("estimates from the exact median and rounds only the displayed one", async () => {
+    seed([
+      { title: "A", hltb_main: 12.7 },
+      { title: "B", hltb_main: 12.8 },
+      ...Array.from({ length: 100 }, (_, i) => ({ title: `Unsized ${i}` })),
+    ]);
+    const res = await request(app).get("/api/stats");
+    // 25.5 known + 100 × 12.75 = 1300.5 → 1301. Rounding the median to 12.8
+    // first would multiply the error by 100 and say 1306.
+    expect(res.body.backlog.estimatedHours).toBe(1301);
+    expect(res.body.backlog.medianLength).toBe(12.8);
   });
 
   it("leaves the backlog estimate null when no length is known at all", async () => {

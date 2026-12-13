@@ -163,9 +163,12 @@ const QUICK_WIN_MIN_RATING = 70;
 const QUICK_WIN_DEFAULT_MAX_HOURS = 12;
 
 /**
- * Stand-in rating for unrated Quick wins candidates. It sinks them below
- * anything rated 70+ without pretending to know they're bad. Internal only:
- * it must never reach a reason string, where it would read as a real score.
+ * Stand-in rating for unrated Quick wins candidates, so they still get a score
+ * and shorter ones still rank first among themselves. It no longer decides
+ * where they sit against rated games: with length worth up to half a score, a
+ * 1h unrated game at 40 would outscore a 12h game rated 70, so the mode ranks
+ * every rated game first instead (see the sort below). Internal only: it must
+ * never reach a reason string, where it would read as a real score.
  */
 const QUICK_WIN_UNRATED_SCORE = 40;
 
@@ -225,38 +228,43 @@ export function recommend(
     // poorly reviewed doesn't belong here however short it is. An *unrated*
     // game does: without IGDB or RAWG set up almost nothing has a rating, and a hard
     // floor would empty the mode entirely. Unknowns score as
-    // QUICK_WIN_UNRATED_SCORE, which sinks them beneath anything rated.
+    // QUICK_WIN_UNRATED_SCORE and always sort beneath anything rated.
     case "quick-wins": {
       // A zero budget means "no budget", as it does in lengthFitScore.
       const maxHours = budget != null && budget > 0 ? budget : QUICK_WIN_DEFAULT_MAX_HOURS;
-      return pool
-        .filter((g) => {
-          const rating = effectiveRating(g);
-          return (
-            (rating == null || rating >= QUICK_WIN_MIN_RATING) &&
-            g.hltb_main != null &&
-            g.hltb_main <= maxHours &&
-            g.playtime_minutes < 120
-          );
-        })
-        .map((g) => {
-          const rating = effectiveRating(g);
-          // Shorter is better, but measured against the cap the filter used, not
-          // a fixed 40h: that went negative for anything longer, which flipped
-          // the rating term so the *worse* game won. Relative to the cap the
-          // factor stays in [0.5, 1], so length can halve a score but never
-          // invert it, and a higher rating always wins at equal length.
-          const shortness = 1 - (0.5 * (g.hltb_main ?? 0)) / maxHours;
-          return {
-            game: g,
-            score: ((rating ?? QUICK_WIN_UNRATED_SCORE) / 100) * shortness,
-            reason:
-              rating != null
-                ? `${g.hltb_main}h main story, rated ${Math.round(rating)}`
-                : `${g.hltb_main}h main story, not rated yet`,
-          };
-        })
-        .sort((a, b) => b.score - a.score);
+      return (
+        pool
+          .filter((g) => {
+            const rating = effectiveRating(g);
+            return (
+              (rating == null || rating >= QUICK_WIN_MIN_RATING) &&
+              g.hltb_main != null &&
+              g.hltb_main <= maxHours &&
+              g.playtime_minutes < 120
+            );
+          })
+          .map((g) => {
+            const rating = effectiveRating(g);
+            // Shorter is better, but measured against the cap the filter used, not
+            // a fixed 40h: that went negative for anything longer, which flipped
+            // the rating term so the *worse* game won. Relative to the cap the
+            // factor stays in [0.5, 1], so length can halve a score but never
+            // invert it, and a higher rating always wins at equal length.
+            const shortness = 1 - (0.5 * (g.hltb_main ?? 0)) / maxHours;
+            return {
+              game: g,
+              rated: rating != null,
+              score: ((rating ?? QUICK_WIN_UNRATED_SCORE) / 100) * shortness,
+              reason:
+                rating != null
+                  ? `${g.hltb_main}h main story, rated ${Math.round(rating)}`
+                  : `${g.hltb_main}h main story, not rated yet`,
+            };
+          })
+          // Rated first, then by score within each group.
+          .sort((a, b) => Number(b.rated) - Number(a.rated) || b.score - a.score)
+          .map(({ rated: _rated, ...r }) => r)
+      );
     }
 
     case "backlog-shame":

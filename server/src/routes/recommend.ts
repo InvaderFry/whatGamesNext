@@ -54,6 +54,9 @@ const LIMIT_BOUNDS = { min: 1, max: 200, fallback: 25 };
  */
 const EXCLUDE_BOUNDS = { min: 1, max: Number.MAX_SAFE_INTEGER, fallback: null };
 
+/** The modes ranked by the composite score, the only ones the weights touch. */
+const WEIGHTED_MODES: RecommendMode[] = ["play-next", "surprise"];
+
 const MODES: RecommendMode[] = [
   "play-next",
   "tonight",
@@ -113,8 +116,9 @@ recommendRouter.get("/recommend", (req, res) => {
     // rather than just how many fit on the page.
     total: scored.length,
     // Every weight at zero ranks on the defaults instead (see score.ts); this
-    // lets the UI say so rather than pretend the sliders did something.
-    weightsFallback: allWeightsOff(weights),
+    // lets the UI say so rather than pretend the sliders did something. Modes
+    // with a fixed ranking never read the weights, so nothing fell back there.
+    weightsFallback: WEIGHTED_MODES.includes(mode) && allWeightsOff(weights),
     results: results.map((r) => ({
       score: Math.round(r.score * 1000) / 1000,
       reason: r.reason,
