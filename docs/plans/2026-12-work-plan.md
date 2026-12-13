@@ -23,8 +23,8 @@ what should I play right now?_
 | #   | Phase                    | Session                       | Status        |
 | --- | ------------------------ | ----------------------------- | ------------- |
 | 1   | 1 — Reliability          | Data safety (backup vs share) | done (PR #17) |
-| 2   | 1 — Reliability          | Scoring correctness           | todo          |
-| 3   | 1 — Reliability          | Time-budget modes             | todo          |
+| 2   | 1 — Reliability          | Scoring correctness           | done (PR #18) |
+| 3   | 1 — Reliability          | Time-budget modes             | done (PR #18) |
 | 4   | 1 — Reliability          | Enrichment polish             | todo          |
 | 5   | 2 — Recommendations      | Recommendation feedback       | todo          |
 | 6   | 2 — Recommendations      | Moods + saved presets         | todo          |
@@ -206,3 +206,126 @@ Useful for later sessions:
 - **Session 8 (library comparison)** should read the library export's JSON or CSV
   (`kind: "whatgamesnext-library"`, with `steam_appid` / `epic_app_name`). Never route it through
   restore, which refuses it on purpose.
+
+### Session 2: scoring correctness (InvaderFry/whatGamesNext#18)
+
+What landed (each bug got a failing test first, and each test failed before its fix):
+
+- **Quick wins no longer goes negative.** Length is now measured against the mode's own cap (the
+  budget, or 12h with none) rather than a fixed 40h, so the shortness factor stays in [0.5, 1]. A
+  higher rating always beats a lower one at the same length. Tests cover 30m, 1h, 5h and 60h budgets
+  at several lengths across Play next, Quick wins and Tonight, plus the review's 60h/50h repro. A
+  zero budget now means "no budget" in Quick wins too, as it already did in `lengthFitScore`.
+- **No more "rated 40".** Unrated Quick wins say "not rated yet". The 40 is now a named internal
+  constant (`QUICK_WIN_UNRATED_SCORE`) that only feeds the score.
+- **All-zero weights** rank on `DEFAULT_WEIGHTS` (the owner chose this over equal weights or an
+  empty list). `/api/recommend` returns `weightsFallback: true`, and Tune shows "All weights are
+  off… using the default weights" under the sliders.
+- **Backlog median** averages the two middle values for an even count, rounded to one decimal so
+  Stats never prints "12.75h".
+- **Surprise reroll** sends `exclude=<id of the game on screen>`. The server leaves that game out
+  unless it's the only candidate. Only the Reroll button sends it; a card edit's refetch doesn't
+  force a new pick. If every candidate scores 0, the pick is uniform rather than always the first.
+- **Time slider hidden** in Backlog shame, Hidden gems and Classics you missed, and `budget` isn't
+  sent there. Reroll and Tune stay in that row.
+
+Checked in Chromium against the demo library: 15 rerolls in a row with no repeats, the slider gone
+in Backlog shame, the zero-weights notice visible, and no page errors.
+
+Fixed after PR review (InvaderFry/whatGamesNext#18):
+
+- **Unrated games could outrank rated ones in Quick wins.** Once length could take away up to half
+  a score, a 1h unrated game (stand-in 40) beat a 12h game rated 70. Quick wins now sorts every
+  rated game ahead of every unrated one, then by score within each group.
+- **Rounding the median before the estimate made the estimate worse.** The rounding error was
+  multiplied by every unsized game: 12.7h and 12.8h known, plus 100 unsized, gave 1,306h instead
+  of 1,301h. The estimate now uses the exact median, and only the reported `medianLength` is
+  rounded.
+- **`weightsFallback` was set in fixed-ranking modes**, which never read the weights. It's now
+  true only in Play next and Surprise me.
+
+Left alone, on purpose:
+
+- **Play next with the Length fit weight at 0 still shows the slider**, which then does nothing.
+  Hiding it per weight felt like UI churn for little gain. Session 3 reworks the budget controls
+  anyway.
+- **Quick wins at a 30m or 1h budget still returns nothing** on the demo, because the filter caps
+  total length at the budget. That's session 3's _Play for_ / _Finish within_ question, so the
+  filter is unchanged.
+- **A card edit in Surprise me still refetches** and so rerolls at random, as before.
+
+For session 3: `RecommendOptions` now has `excludeId`, and `BUDGET_MODES` in
+`web/src/pages/Recommend.tsx` lists the modes that show the time controls. Update it when the new
+modes land.
+
+### Session 3: time-budget modes (InvaderFry/whatGamesNext#18, with session 2)
+
+The owner asked for this on the same branch and PR as session 2, rather than a branch of its own.
+
+Decisions the owner made at the start (the plan didn't settle them):
+
+- **UI:** a three-way toggle on the time row, not three more mode chips. It changes how the budget
+  is read in Play next, Surprise me, Tonight and Quick wins.
+- **Good to dip into** = a session-based tag or genre (`DIP_IN_MARKERS` in `lib/time.ts`), or
+  short enough to finish in the sitting. There's no per-game flag.
+- **Past the estimate** = time left unknown, scored neutral, never "0h left".
+
+What landed:
+
+- `server/src/lib/time.ts` holds `TimeMode`, `remainingHours` (null past the estimate),
+  `isDipFriendly` (null when a game has no genres or tags, rather than guessing "story game"),
+  `timeFit` and `describeTime`. `lengthFitScore` moved there too.
+- `/api/recommend?time=play-for|finish-within|start-new`. Leaving it out means finish-within,
+  which for an unstarted game is exactly the old total-length fit. An unknown value gets a 400.
+  start-new ignores `budget`.
+- **Play for:** dip-in games or games finishable in the sitting score 1. Other games with known
+  tags score `session / 2h`, capped at 1, so a 30m session costs a story game three quarters of
+  its time fit and a 2h+ session costs it nothing. In Quick wins, Play for keeps the 12h length
+  cap and scales the score by 0.5–1 for session fit. Like the shortness factor, that never
+  inverts ratings.
+- **Finish within** fits on what's left. In Tonight, a game past its estimate is now neutral
+  (Stardew went from 0.98 to 0.58) and says "past the 52h estimate — time left unknown".
+- **Start something new** only considers unstarted games (not `playing` and under 2h). Fit is
+  `length / 40h`, capped at 1.
+- **UI:** Play for has its own stops (30m–8h, default 1h). Finish within keeps the old ones
+  (default 20h), and each mode remembers its own position. Start something new is disabled in
+  Tonight and Quick wins, and they show Finish within while you're there. Your choice comes back
+  when you leave. The "I have about" checkbox is gone: Start something new is the no-budget
+  option now. Quick wins under Finish within, with nothing that fits, says so and points at Play
+  for. The weight is now labelled "Time fit" (the key is still `lengthFit`).
+- The demo tests replay the review's 30-minute walk for each mode.
+
+Checked in Chromium on the demo library, wide and at 390px. Play for 30m leads with Hades, A Short
+Hike and Vampire Survivors; Start something new leads with Baldur's Gate 3. That check caught a
+real bug the tests missed: the toggle group's accessible name ("How to read the time budget")
+contained the slider's name. Playwright's `getByLabel` matches substrings, so they collided. The
+group is now "Time mode".
+
+Left alone, on purpose:
+
+- **Deep Rock Galactic doesn't count as dip-in.** Its demo tags (Co-op, Mining, Funny) say nothing
+  about sessions. Adding "Co-op" would make Portal 2 dip-in too. A per-game override is the fix if
+  it's wanted later (session 5's feedback could carry it).
+- **Plain "Puzzle" isn't a dip-in marker**, because in practice it means story-puzzle games
+  (Portal 2, Obra Dinn, Lorelei).
+- **Tonight under Finish within at 30m ties the unknowns** (Stardew, Slay the Spire, Deep Rock) at
+  neutral, and rating breaks the tie. Nothing in progress can be finished in 30 minutes, so that's
+  the honest answer. Play for is the mode that gives a useful order there.
+- The time mode isn't in the URL. Recommend never used URL state, and adding it is its own change.
+
+Fixed after PR review (second round on InvaderFry/whatGamesNext#18):
+
+- **Quick wins under Finish within fitted on total length.** It dropped a 2h game 90 minutes in,
+  even with 30 minutes left, and kept a 30m game played for an hour, whose time left is unknown. It
+  now uses `remainingHours` for the filter and for shortness, and leaves out games past their
+  estimate. Play for still caps the whole game at 12h.
+- **Float rounding broke exact fits.** 1.1h − 36m is 0.5000000000000001h, which missed a 30m
+  budget, so the fit dropped from 1 to 0.25. Every hours comparison in `time.ts` (and the Quick
+  wins filter) now goes through `fitsWithin`, which allows 1e-6h of slack.
+- **A repeated `time` (or `mode`) parameter skipped validation.** Express hands a repeated
+  parameter over as an array, and that read as "absent", so it got the default. Now the default
+  applies only when the parameter really is absent, and anything else must be one valid string or
+  the request gets a 400. `mode` had the same flaw, which the review didn't mention.
+
+For session 4 and later: `remainingHours` and `isDipFriendly` are the helpers to reuse. Session 6's
+"Short and satisfying" and "Mindless" moods map closely onto `isDipFriendly`.

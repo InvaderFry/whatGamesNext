@@ -11,7 +11,7 @@ import {
 const BREAKDOWN_LABELS: [keyof ScoreBreakdown, string][] = [
   ["rating", "rating"],
   ["unplayed", "untouched"],
-  ["lengthFit", "length fit"],
+  ["lengthFit", "time fit"],
   ["recency", "recency"],
   ["taste", "your taste"],
 ];

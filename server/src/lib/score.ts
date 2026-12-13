@@ -1,5 +1,15 @@
 import type { GameRow } from "../db.js";
 import { tasteScore, EMPTY_PROFILE, type TasteProfile } from "./taste.js";
+import {
+  describeTime,
+  fitsWithin,
+  isDipFriendly,
+  isUnstarted,
+  pastEstimate,
+  remainingHours,
+  timeFit,
+  type TimeMode,
+} from "./time.js";
 
 /**
  * Composite "play next" scoring and named recommendation modes.
@@ -10,7 +20,7 @@ import { tasteScore, EMPTY_PROFILE, type TasteProfile } from "./taste.js";
 export interface Weights {
   rating: number; // how much critic/user rating matters
   unplayed: number; // bonus for games with little/no playtime
-  lengthFit: number; // closeness of HLTB main to the user's time budget
+  lengthFit: number; // how well the game suits the time budget, per time mode (see time.ts)
   recency: number; // newer releases score higher
   taste: number; // match against the genres/tags you actually finish
 }
@@ -48,13 +58,6 @@ function unplayedScore(minutes: number): number {
   return Math.max(0, 1 - minutes / (20 * 60));
 }
 
-function lengthFitScore(hltbMain: number | null, budgetHours: number | null): number {
-  if (hltbMain == null || budgetHours == null || budgetHours <= 0) return 0.5;
-  const ratio = hltbMain / budgetHours;
-  if (ratio <= 1) return 1; // fits in the budget
-  return Math.max(0, 1 - (ratio - 1) / 2); // 3x over budget → 0
-}
-
 function recencyScore(releaseDate: string | null, now = new Date()): number {
   if (!releaseDate) return 0.5;
   const years = (now.getTime() - new Date(releaseDate).getTime()) / (365.25 * 24 * 3600 * 1000);
@@ -64,16 +67,32 @@ function recencyScore(releaseDate: string | null, now = new Date()): number {
 
 export type ScoreBreakdown = Record<keyof Weights, number>;
 
+/** True when every weight is zero, i.e. nothing is left to rank on. */
+export function allWeightsOff(weights: Weights): boolean {
+  return (Object.keys(weights) as (keyof Weights)[]).every((k) => weights[k] === 0);
+}
+
+/**
+ * Turning every slider to zero leaves nothing to rank on: each game scores 0,
+ * the order is whatever the database returned, and Surprise me always lands on
+ * the first row. Rather than serve that as if it meant something, rank on the
+ * defaults — the route reports `weightsFallback` so the UI can say so.
+ */
+function usableWeights(weights: Weights): Weights {
+  return allWeightsOff(weights) ? DEFAULT_WEIGHTS : weights;
+}
+
 function componentScores(
   g: GameRow,
   budgetHours: number | null,
   taste: TasteProfile,
+  timeMode: TimeMode,
 ): ScoreBreakdown {
   const rating = effectiveRating(g);
   return {
     rating: rating != null ? rating / 100 : 0.4,
     unplayed: unplayedScore(g.playtime_minutes),
-    lengthFit: lengthFitScore(g.hltb_main, budgetHours),
+    lengthFit: timeFit(g, timeMode, budgetHours),
     recency: recencyScore(g.release_date),
     taste: tasteScore(g, taste),
   };
@@ -84,8 +103,10 @@ export function compositeScore(
   weights: Weights = DEFAULT_WEIGHTS,
   budgetHours: number | null = null,
   taste: TasteProfile = EMPTY_PROFILE,
+  timeMode: TimeMode = "finish-within",
 ): number {
-  const scores = componentScores(g, budgetHours, taste);
+  weights = usableWeights(weights);
+  const scores = componentScores(g, budgetHours, taste, timeMode);
   const keys = Object.keys(scores) as (keyof Weights)[];
   const totalWeight = keys.reduce((a, k) => a + weights[k], 0);
   if (totalWeight === 0) return 0;
@@ -101,8 +122,10 @@ export function scoreBreakdown(
   weights: Weights = DEFAULT_WEIGHTS,
   budgetHours: number | null = null,
   taste: TasteProfile = EMPTY_PROFILE,
+  timeMode: TimeMode = "finish-within",
 ): ScoreBreakdown | null {
-  const scores = componentScores(g, budgetHours, taste);
+  weights = usableWeights(weights);
+  const scores = componentScores(g, budgetHours, taste, timeMode);
   const keys = Object.keys(scores) as (keyof Weights)[];
   const total = keys.reduce((a, k) => a + weights[k] * scores[k], 0);
   if (total <= 0) return null;
@@ -122,9 +145,20 @@ export type RecommendMode =
 
 export interface RecommendOptions {
   budgetHours?: number | null;
+  /**
+   * How to read the budget (see time.ts). Defaults to finish-within, which for
+   * a game not yet started is the total-length fit this app always had.
+   */
+  timeMode?: TimeMode;
   weights?: Weights;
   /** Built from the whole library by the caller — see routes/recommend.ts. */
   taste?: TasteProfile;
+  /**
+   * Surprise me only: the game the last roll landed on. A reroll that hands back
+   * the same game reads as a broken button, so it's left out whenever anything
+   * else is available.
+   */
+  excludeId?: number | null;
 }
 
 /**
@@ -135,6 +169,19 @@ export interface RecommendOptions {
  * ratings arrive on.
  */
 const QUICK_WIN_MIN_RATING = 70;
+
+/** Quick wins' length cap when no budget is set: an evening or two's worth. */
+const QUICK_WIN_DEFAULT_MAX_HOURS = 12;
+
+/**
+ * Stand-in rating for unrated Quick wins candidates, so they still get a score
+ * and shorter ones still rank first among themselves. It no longer decides
+ * where they sit against rated games: with length worth up to half a score, a
+ * 1h unrated game at 40 would outscore a 12h game rated 70, so the mode ranks
+ * every rated game first instead (see the sort below). Internal only: it must
+ * never reach a reason string, where it would read as a real score.
+ */
+const QUICK_WIN_UNRATED_SCORE = 40;
 
 interface Scored {
   game: GameRow;
@@ -156,15 +203,21 @@ export function recommend(
   const budget = opts.budgetHours ?? null;
   const weights = opts.weights ?? DEFAULT_WEIGHTS;
   const taste = opts.taste ?? EMPTY_PROFILE;
+  const timeMode = opts.timeMode ?? "finish-within";
+  // Tonight and Quick wins are about short stretches by definition, so "start
+  // something long" has no meaning there; they read the budget as finish-within
+  // instead, and the UI doesn't offer the option for them.
+  const shortTimeMode: TimeMode = timeMode === "start-new" ? "finish-within" : timeMode;
 
   switch (mode) {
     case "play-next":
       return pool
+        .filter((g) => timeMode !== "start-new" || isUnstarted(g))
         .map((g) => ({
           game: g,
-          score: compositeScore(g, weights, budget, taste),
-          reason: describeComposite(g, budget),
-          breakdown: scoreBreakdown(g, weights, budget, taste),
+          score: compositeScore(g, weights, budget, taste, timeMode),
+          reason: describeComposite(g, budget, timeMode),
+          breakdown: scoreBreakdown(g, weights, budget, taste, timeMode),
         }))
         .sort((a, b) => b.score - a.score);
 
@@ -175,15 +228,14 @@ export function recommend(
       return pool
         .filter((g) => g.status === "playing")
         .map((g) => {
-          const playedHours = g.playtime_minutes / 60;
-          const remaining = g.hltb_main != null ? Math.max(0, g.hltb_main - playedHours) : null;
           const rating = effectiveRating(g);
           return {
             game: g,
-            // Fit of the remaining time dominates; rating only breaks ties.
+            // Time fit dominates; rating only breaks ties. Past the estimate the
+            // fit is neutral, not perfect: nobody knows what's left.
             score:
-              lengthFitScore(remaining, budget) * 0.8 + (rating != null ? rating / 100 : 0.5) * 0.2,
-            reason: describeRemaining(g, remaining, playedHours),
+              timeFit(g, shortTimeMode, budget) * 0.8 + (rating != null ? rating / 100 : 0.5) * 0.2,
+            reason: describeRemaining(g, shortTimeMode),
           };
         })
         .sort((a, b) => b.score - a.score);
@@ -191,28 +243,70 @@ export function recommend(
     // "Short and highly rated" is the promise, so a game already known to be
     // poorly reviewed doesn't belong here however short it is. An *unrated*
     // game does: without IGDB or RAWG set up almost nothing has a rating, and a hard
-    // floor would empty the mode entirely. Unknowns score 40 below, which sinks
-    // them beneath anything rated without pretending to know they're bad.
-    case "quick-wins":
-      return pool
-        .filter((g) => {
-          const rating = effectiveRating(g);
-          return (
-            (rating == null || rating >= QUICK_WIN_MIN_RATING) &&
-            g.hltb_main != null &&
-            g.hltb_main <= (budget ?? 12) &&
-            g.playtime_minutes < 120
-          );
-        })
-        .map((g) => {
-          const rating = effectiveRating(g) ?? 40;
-          return {
-            game: g,
-            score: (rating / 100) * (1 - (g.hltb_main ?? 0) / 40),
-            reason: `${g.hltb_main}h main story, rated ${Math.round(rating)}`,
-          };
-        })
-        .sort((a, b) => b.score - a.score);
+    // floor would empty the mode entirely. Unknowns score as
+    // QUICK_WIN_UNRATED_SCORE and always sort beneath anything rated.
+    case "quick-wins": {
+      // A zero budget means "no budget", as it does in lengthFitScore. Play for
+      // is a session, not a limit on the whole game, so it keeps the default
+      // cap and ranks by how well each game suits the sitting instead.
+      const maxHours =
+        shortTimeMode === "finish-within" && budget != null && budget > 0
+          ? budget
+          : QUICK_WIN_DEFAULT_MAX_HOURS;
+      // The length that has to fit. Finish within means what's *left*, the same
+      // as everywhere else; past the estimate that's unknown, so the game can't
+      // be promised to fit and stays out. Play for caps the whole game instead,
+      // because the session decides how much of it gets played tonight.
+      const lengthToFit = (g: GameRow) =>
+        shortTimeMode === "finish-within" ? remainingHours(g) : g.hltb_main;
+      return (
+        pool
+          .filter((g) => {
+            const rating = effectiveRating(g);
+            const length = lengthToFit(g);
+            return (
+              (rating == null || rating >= QUICK_WIN_MIN_RATING) &&
+              length != null &&
+              fitsWithin(length, maxHours) &&
+              g.playtime_minutes < 120
+            );
+          })
+          .map((g) => {
+            const rating = effectiveRating(g);
+            // Shorter is better, but measured against the cap the filter used, not
+            // a fixed 40h: that went negative for anything longer, which flipped
+            // the rating term so the *worse* game won. Relative to the cap the
+            // factor stays in [0.5, 1], so length can halve a score but never
+            // invert it, and a higher rating always wins at equal length.
+            // min() keeps a length that fit only by HOURS_EPSILON from dipping
+            // the factor a hair below 0.5.
+            const shortness = 1 - (0.5 * Math.min(lengthToFit(g) ?? 0, maxHours)) / maxHours;
+            // Play for: a game that suits the sitting (dip-in, or done in one go)
+            // keeps its score; a story game too long for it can lose half. Like
+            // shortness, this scales and never inverts, so ratings stay ordered.
+            const sitting =
+              shortTimeMode === "play-for" ? 0.5 + 0.5 * timeFit(g, "play-for", budget) : 1;
+            const bits = [
+              `${g.hltb_main}h main story`,
+              rating != null ? `rated ${Math.round(rating)}` : "not rated yet",
+            ];
+            if (shortTimeMode === "play-for") {
+              // Only the session verdicts; the length is already the first bit.
+              const time = describeTime(g, "play-for", budget);
+              if (time && !time.endsWith("main story")) bits.push(time);
+            }
+            return {
+              game: g,
+              rated: rating != null,
+              score: ((rating ?? QUICK_WIN_UNRATED_SCORE) / 100) * shortness * sitting,
+              reason: bits.join(", "),
+            };
+          })
+          // Rated first, then by score within each group.
+          .sort((a, b) => Number(b.rated) - Number(a.rated) || b.score - a.score)
+          .map(({ rated: _rated, ...r }) => r)
+      );
+    }
 
     case "backlog-shame":
       return pool
@@ -265,39 +359,46 @@ export function recommend(
         .sort((a, b) => b.score - a.score);
 
     case "surprise": {
-      // Weighted-random pick among the top composite candidates.
-      const ranked = recommend(games, "play-next", opts).slice(0, 20);
+      // Weighted-random pick among the top composite candidates, leaving out
+      // the previous pick unless it's the only one there is.
+      const top = recommend(games, "play-next", opts).slice(0, 20);
+      const others = top.filter((r) => r.game.id !== opts.excludeId);
+      const ranked = others.length ? others : top;
       if (!ranked.length) return [];
+      const pick = (r: Scored) => [{ ...r, reason: `surprise pick — ${r.reason}` }];
       const total = ranked.reduce((a, r) => a + r.score, 0);
+      // Every candidate scoring 0 would make the roll 0 and always land on the
+      // first; pick evenly instead.
+      if (total <= 0) return pick(ranked[Math.floor(Math.random() * ranked.length)]);
       let roll = Math.random() * total;
       for (const r of ranked) {
         roll -= r.score;
-        if (roll <= 0) return [{ ...r, reason: `surprise pick — ${r.reason}` }];
+        if (roll <= 0) return pick(r);
       }
-      return [ranked[0]];
+      // Floating-point leftovers can carry the roll past the last candidate.
+      return pick(ranked[ranked.length - 1]);
     }
   }
 }
 
-function describeRemaining(g: GameRow, remaining: number | null, playedHours: number): string {
+function describeRemaining(g: GameRow, timeMode: TimeMode): string {
   const played = formatMinutes(g.playtime_minutes);
-  if (remaining == null) return `${played} in — main story length unknown`;
-  if (remaining <= 0) return `${played} in, past the ${g.hltb_main}h main story`;
-  const pct = Math.round((playedHours / g.hltb_main!) * 100);
-  return `about ${Math.round(remaining)}h left of ${g.hltb_main}h — ${pct}% through`;
+  const dip = timeMode === "play-for" && isDipFriendly(g) ? ", good to dip into" : "";
+  if (pastEstimate(g)) {
+    return `${played} in, past the ${g.hltb_main}h estimate — time left unknown${dip}`;
+  }
+  const remaining = remainingHours(g);
+  if (remaining == null) return `${played} in — main story length unknown${dip}`;
+  const pct = Math.round((g.playtime_minutes / 60 / g.hltb_main!) * 100);
+  return `about ${Math.round(remaining)}h left of ${g.hltb_main}h — ${pct}% through${dip}`;
 }
 
-function describeComposite(g: GameRow, budget: number | null): string {
+function describeComposite(g: GameRow, budget: number | null, timeMode: TimeMode): string {
   const bits: string[] = [];
   const rating = effectiveRating(g);
   if (rating != null) bits.push(`rated ${Math.round(rating)}`);
-  if (g.hltb_main != null) {
-    bits.push(
-      budget && g.hltb_main <= budget
-        ? `${g.hltb_main}h — fits your budget`
-        : `${g.hltb_main}h main story`,
-    );
-  }
+  const time = describeTime(g, timeMode, budget);
+  if (time) bits.push(time);
   if (g.playtime_minutes === 0) bits.push("never played");
   else if (g.playtime_minutes < 120) bits.push(`only ${formatMinutes(g.playtime_minutes)} played`);
   return bits.join(", ") || "in your backlog";

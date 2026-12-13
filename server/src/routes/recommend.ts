@@ -2,8 +2,10 @@ import { Router } from "express";
 import { listGames } from "../lib/library.js";
 import { boundedNumber } from "../lib/params.js";
 import { computeTasteProfile } from "../lib/taste.js";
+import { TIME_MODES, type TimeMode } from "../lib/time.js";
 import {
   recommend,
+  allWeightsOff,
   DEFAULT_WEIGHTS,
   effectiveRating,
   type RecommendMode,
@@ -47,6 +49,15 @@ const WEIGHT_BOUNDS = { min: 0, max: 2 };
  */
 const LIMIT_BOUNDS = { min: 1, max: 200, fallback: 25 };
 
+/**
+ * Surprise me's previous pick, sent back on a reroll. Any positive row id; an
+ * unreadable one just means nothing is excluded.
+ */
+const EXCLUDE_BOUNDS = { min: 1, max: Number.MAX_SAFE_INTEGER, fallback: null };
+
+/** The modes ranked by the composite score, the only ones the weights touch. */
+const WEIGHTED_MODES: RecommendMode[] = ["play-next", "surprise"];
+
 const MODES: RecommendMode[] = [
   "play-next",
   "tonight",
@@ -70,11 +81,22 @@ function toApi(g: GameRow) {
 
 recommendRouter.get("/recommend", (req, res) => {
   const q = req.query;
-  const mode = (typeof q.mode === "string" ? q.mode : "play-next") as RecommendMode;
+  // The default applies only when a parameter is absent. A repeated one arrives
+  // as an array, and treating that as "absent" let `?time=bogus&time=…` through
+  // on the default; anything supplied has to be one valid string.
+  const mode = (q.mode === undefined ? "play-next" : q.mode) as RecommendMode;
   if (!MODES.includes(mode)) {
     return res.status(400).json({ error: `mode must be one of: ${MODES.join(", ")}` });
   }
-  const budgetHours = boundedNumber(q.budget, BUDGET_BOUNDS);
+  // Absent means finish-within: the reading the budget always had for a game
+  // not yet started, so an old bookmark or script ranks the way it used to.
+  const timeMode = (q.time === undefined ? "finish-within" : q.time) as TimeMode;
+  if (!TIME_MODES.includes(timeMode)) {
+    return res.status(400).json({ error: `time must be one of: ${TIME_MODES.join(", ")}` });
+  }
+  // Start something new has no budget; one sent anyway is ignored rather than
+  // left to leak into a reason string.
+  const budgetHours = timeMode === "start-new" ? null : boundedNumber(q.budget, BUDGET_BOUNDS);
 
   const weights: Weights = { ...DEFAULT_WEIGHTS };
   for (const k of Object.keys(weights) as (keyof Weights)[]) {
@@ -96,7 +118,14 @@ recommendRouter.get("/recommend", (req, res) => {
   const taste = computeTasteProfile(listGames({ includeHidden: true }));
 
   const limit = boundedNumber(q.limit, LIMIT_BOUNDS);
-  const scored = recommend(games, mode, { budgetHours, weights, taste });
+  const excludeId = boundedNumber(q.exclude, EXCLUDE_BOUNDS);
+  const scored = recommend(games, mode, {
+    budgetHours,
+    timeMode,
+    weights,
+    taste,
+    excludeId,
+  });
   const results = scored.slice(0, limit);
   res.json({
     mode,
@@ -104,6 +133,10 @@ recommendRouter.get("/recommend", (req, res) => {
     // Pre-slice, so callers can say how many games actually matched the filters
     // rather than just how many fit on the page.
     total: scored.length,
+    // Every weight at zero ranks on the defaults instead (see score.ts); this
+    // lets the UI say so rather than pretend the sliders did something. Modes
+    // with a fixed ranking never read the weights, so nothing fell back there.
+    weightsFallback: WEIGHTED_MODES.includes(mode) && allWeightsOff(weights),
     results: results.map((r) => ({
       score: Math.round(r.score * 1000) / 1000,
       reason: r.reason,

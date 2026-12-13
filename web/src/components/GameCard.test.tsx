@@ -38,7 +38,7 @@ describe("GameCard", () => {
     expect(screen.getByText("★ 93")).toBeInTheDocument();
     expect(screen.getByText("rated 93, never played")).toBeInTheDocument();
     expect(
-      screen.getByText("why: rating 50% · untouched 30% · length fit 15% · recency 5%"),
+      screen.getByText("why: rating 50% · untouched 30% · time fit 15% · recency 5%"),
     ).toBeInTheDocument();
   });
 

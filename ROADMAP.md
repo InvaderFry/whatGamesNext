@@ -5,7 +5,7 @@ whole codebase; the items already built are listed at the bottom for context.
 
 **Active plan:** [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md) sets the
 order of current work; this file stays the long-term reference.
-**Suite:** 395 tests — 283 server, 112 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
+**Suite:** 459 tests — 340 server, 119 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
 `npm run format:check`; all four should stay green.
 
 ---
@@ -176,6 +176,8 @@ For context on what's been touched, and so nothing gets built twice.
 | R21 | `%` and `_` in the search box are characters, not wildcards       | `92a28b1`            |
 | R22 | API keys masked, with a per-field reveal toggle                   | `128e9ac`, `c7ac599` |
 | S1  | Restore refuses library exports; preview, recovery file and undo  | PR #17               |
+| S2  | Scoring correctness: Quick wins, zero weights, median, rerolls    | PR #18               |
+| S3  | Time-budget modes: Play for, Finish within, Start something new   | PR #18               |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 

@@ -62,7 +62,7 @@ export const DEFAULT_WEIGHTS: Weights = {
 export const WEIGHT_LABELS: [keyof Weights, string][] = [
   ["rating", "Rating"],
   ["unplayed", "Untouched"],
-  ["lengthFit", "Length fit"],
+  ["lengthFit", "Time fit"],
   ["recency", "Recency"],
   ["taste", "Your taste"],
 ];
@@ -281,9 +281,14 @@ export const api = {
       body: JSON.stringify({ direction }),
     }),
   recommend: (params: URLSearchParams) =>
-    request<{ mode: string; count: number; total: number; results: Recommendation[] }>(
-      `/api/recommend?${params}`,
-    ),
+    request<{
+      mode: string;
+      count: number;
+      total: number;
+      /** Every weight was zero, so the server ranked on the defaults instead. */
+      weightsFallback?: boolean;
+      results: Recommendation[];
+    }>(`/api/recommend?${params}`),
   syncStatus: () => request<SyncStatus>("/api/sync/status"),
   syncSteam: () => request<SyncResult>("/api/sync/steam", { method: "POST" }),
   syncEpic: () => request<SyncResult>("/api/sync/epic", { method: "POST" }),

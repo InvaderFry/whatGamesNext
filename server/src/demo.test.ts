@@ -48,6 +48,83 @@ describe("demo seed", () => {
     }
   });
 
+  // The review's 30-minute walk through the demo, one time mode at a time.
+  describe("time-budget modes", () => {
+    const titles = async (query: string) =>
+      (
+        (await request(app).get(`/api/recommend?${query}`)).body.results as {
+          game: { title: string; tags: string[]; genres: string[] };
+        }[]
+      ).map((r) => r.game.title);
+
+    it("Play for 30 minutes leads with something to dip into, not a 72-hour RPG", async () => {
+      seedDemoData();
+      const top = await titles("mode=play-next&time=play-for&budget=0.5");
+      expect(top[0]).not.toBe("Baldur's Gate 3");
+      const res = await request(app).get(
+        "/api/recommend?mode=play-next&time=play-for&budget=0.5&limit=3",
+      );
+      for (const r of res.body.results) expect(r.reason).toMatch(/dip into|one sitting/);
+    });
+
+    it("Tonight doesn't rank a game played past its estimate as nearly done", async () => {
+      seedDemoData();
+      const res = await request(app).get(
+        "/api/recommend?mode=tonight&time=finish-within&budget=0.5",
+      );
+      const stardew = res.body.results.find(
+        (r: { game: { title: string } }) => r.game.title === "Stardew Valley",
+      );
+      // 66.7h into a 52h story used to read as "0h left", a perfect fit worth
+      // 0.98. Past the estimate it's neutral: nothing in progress finishes in
+      // 30 minutes, so nothing here should look like it does.
+      expect(stardew.score).toBeLessThan(0.8);
+      expect(stardew.reason).toMatch(/time left unknown/);
+    });
+
+    it("Quick wins has something for a 30-minute session", async () => {
+      seedDemoData();
+      expect((await titles("mode=quick-wins&time=play-for&budget=0.5")).length).toBeGreaterThan(0);
+    });
+
+    it("Start something new favours long, unstarted games", async () => {
+      seedDemoData();
+      const res = await request(app).get("/api/recommend?mode=play-next&time=start-new");
+      const games = res.body.results.map(
+        (r: {
+          game: {
+            title: string;
+            playtime_minutes: number;
+            status: string;
+            hltb_main: number | null;
+          };
+        }) => r.game,
+      );
+      expect(
+        games.every(
+          (g: { status: string; playtime_minutes: number }) =>
+            g.status !== "playing" && g.playtime_minutes < 120,
+        ),
+      ).toBe(true);
+      expect(games[0].hltb_main).toBeGreaterThanOrEqual(30);
+    });
+
+    it("every time mode gives Play next and Surprise me something to show", async () => {
+      seedDemoData();
+      for (const time of ["play-for", "finish-within", "start-new"]) {
+        for (const mode of ["play-next", "surprise"]) {
+          const res = await request(app).get(`/api/recommend?mode=${mode}&time=${time}&budget=1`);
+          expect(res.body.total, `${mode} / ${time}`).toBeGreaterThan(0);
+        }
+      }
+    });
+
+    it("rejects an unknown time mode", async () => {
+      const res = await request(app).get("/api/recommend?time=forever");
+      expect(res.status).toBe(400);
+    });
+  });
+
   it("applies the same playtime inference a sync would", async () => {
     seedDemoData();
     // Several demo games carry real hours. Without this, 'Tonight' — which only

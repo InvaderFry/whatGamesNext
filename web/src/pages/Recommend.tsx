@@ -13,7 +13,7 @@ import SkeletonGrid from "../components/SkeletonGrid";
 import { toast } from "../components/Toasts";
 
 const MODES: [string, string, string][] = [
-  ["play-next", "Play next", "Weighted blend of rating, backlog status, length fit, and recency"],
+  ["play-next", "Play next", "Weighted blend of rating, backlog status, time fit, and recency"],
   [
     "tonight",
     "Tonight",
@@ -31,11 +31,34 @@ const MODES: [string, string, string][] = [
 // for them would imply control that doesn't exist.
 const WEIGHTED_MODES = ["play-next", "surprise"];
 
-// The time-budget slider walks these stops rather than a fixed step, so the
+// Modes whose ranking reads the time budget: the composite's length fit (Play
+// next, Surprise me), time left (Tonight) and the length cap (Quick wins). The
+// others rank on rating and reviews alone, so a slider there would do nothing.
+const BUDGET_MODES = ["play-next", "tonight", "quick-wins", "surprise"];
+
+// The three ways to read a time budget; see server/src/lib/time.ts.
+type TimeMode = "play-for" | "finish-within" | "start-new";
+const TIME_MODES: [TimeMode, string][] = [
+  ["play-for", "Play for"],
+  ["finish-within", "Finish within"],
+  ["start-new", "Start something new"],
+];
+
+// Tonight and Quick wins are short stretches by definition, so "commit to
+// something long" means nothing there. The server reads it as Finish within;
+// the toggle shows that rather than a choice that isn't being honoured.
+const SHORT_MODES = ["tonight", "quick-wins"];
+
+// The Finish within slider walks these stops rather than a fixed step, so the
 // short end — "I've got half an hour" — is reachable without making the long
 // end a 200-position crawl. Above 2h it's the same 2h steps as before.
 const BUDGET_STOPS = [0.5, 1, ...Array.from({ length: 50 }, (_, i) => (i + 1) * 2)];
 const DEFAULT_BUDGET_INDEX = BUDGET_STOPS.indexOf(20);
+
+// Play for is one sitting. Past 8h nobody is asking "what fits right now", and
+// past 2h the server stops counting session length against story games anyway.
+const SESSION_STOPS = [0.5, 1, 1.5, 2, 3, 4, 6, 8];
+const DEFAULT_SESSION_INDEX = SESSION_STOPS.indexOf(1);
 
 function formatBudget(hours: number): string {
   return hours < 1 ? `${hours * 60}m` : `${hours}h`;
@@ -43,13 +66,26 @@ function formatBudget(hours: number): string {
 
 export default function Recommend() {
   const [mode, setMode] = useState("play-next");
+  const [timeChoice, setTimeChoice] = useState<TimeMode>("finish-within");
+  const timeMode: TimeMode =
+    timeChoice === "start-new" && SHORT_MODES.includes(mode) ? "finish-within" : timeChoice;
+  // Each mode keeps its own position: a 1h session and a 20h finish are
+  // different questions, and switching shouldn't carry one into the other.
   const [budgetIndex, setBudgetIndex] = useState(DEFAULT_BUDGET_INDEX);
-  const budget = BUDGET_STOPS[budgetIndex];
-  const [useBudget, setUseBudget] = useState(true);
+  const [sessionIndex, setSessionIndex] = useState(DEFAULT_SESSION_INDEX);
+  const stops = timeMode === "play-for" ? SESSION_STOPS : BUDGET_STOPS;
+  const stopIndex = timeMode === "play-for" ? sessionIndex : budgetIndex;
+  const setStopIndex = timeMode === "play-for" ? setSessionIndex : setBudgetIndex;
+  const budget = stops[stopIndex];
+  const useBudget = timeMode !== "start-new";
   const [results, setResults] = useState<Recommendation[] | null>(null);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [roll, setRoll] = useState(0);
+  const [weightsFallback, setWeightsFallback] = useState(false);
+  // Set by the Reroll button only, so a reroll can ask the server to skip the
+  // game on screen. A card edit also refetches, and shouldn't force a new pick.
+  const rerollFrom = useRef<number | null>(null);
 
   const [showTuning, setShowTuning] = useState(false);
   const [weights, setWeights] = useState<Weights>(DEFAULT_WEIGHTS);
@@ -86,7 +122,14 @@ export default function Recommend() {
   useEffect(() => {
     let stale = false;
     const params = new URLSearchParams({ mode });
-    if (useBudget) params.set("budget", String(budget));
+    if (BUDGET_MODES.includes(mode)) {
+      params.set("time", timeMode);
+      if (useBudget) params.set("budget", String(budget));
+    }
+    if (mode === "surprise" && rerollFrom.current != null) {
+      params.set("exclude", String(rerollFrom.current));
+    }
+    rerollFrom.current = null;
     if (genre) params.set("genre", genre);
     if (tag) params.set("tag", tag);
     if (maxDifficulty) params.set("maxDifficulty", maxDifficulty);
@@ -97,6 +140,7 @@ export default function Recommend() {
         if (stale) return;
         setResults(res.results);
         setTotal(res.total);
+        setWeightsFallback(!!res.weightsFallback);
         setError(null);
       })
       .catch((err) => {
@@ -105,10 +149,11 @@ export default function Recommend() {
     return () => {
       stale = true;
     };
-  }, [mode, budget, useBudget, roll, weights, genre, tag, maxDifficulty]);
+  }, [mode, timeMode, budget, useBudget, roll, weights, genre, tag, maxDifficulty]);
 
   const modeInfo = MODES.find(([k]) => k === mode);
   const showWeights = WEIGHTED_MODES.includes(mode);
+  const showBudget = BUDGET_MODES.includes(mode);
   const weightsChanged = WEIGHT_LABELS.some(([k]) => weights[k] !== DEFAULT_WEIGHTS[k]);
   const filtered = !!(genre || tag || maxDifficulty);
 
@@ -144,28 +189,56 @@ export default function Recommend() {
       )}
 
       <div className="slider-row">
-        <label>
-          <input
-            type="checkbox"
-            checked={useBudget}
-            onChange={(e) => setUseBudget(e.target.checked)}
-          />{" "}
-          I have about
-        </label>
-        <input
-          type="range"
-          min={0}
-          max={BUDGET_STOPS.length - 1}
-          step={1}
-          aria-label="Time budget"
-          aria-valuetext={formatBudget(budget)}
-          value={budgetIndex}
-          disabled={!useBudget}
-          onChange={(e) => setBudgetIndex(Number(e.target.value))}
-        />
-        <b style={{ color: "var(--text)" }}>{formatBudget(budget)}</b> to spend on my next game
+        {showBudget && (
+          <>
+            <div className="time-modes" role="group" aria-label="Time mode">
+              {TIME_MODES.map(([key, label]) => (
+                <button
+                  key={key}
+                  className={timeMode === key ? "active" : ""}
+                  aria-pressed={timeMode === key}
+                  disabled={key === "start-new" && SHORT_MODES.includes(mode)}
+                  title={
+                    key === "start-new" && SHORT_MODES.includes(mode)
+                      ? `${modeInfo?.[1]} is about short stretches`
+                      : undefined
+                  }
+                  onClick={() => setTimeChoice(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {useBudget ? (
+              <>
+                <input
+                  type="range"
+                  min={0}
+                  max={stops.length - 1}
+                  step={1}
+                  aria-label="Time budget"
+                  aria-valuetext={formatBudget(budget)}
+                  value={stopIndex}
+                  onChange={(e) => setStopIndex(Number(e.target.value))}
+                />
+                <span>
+                  <b style={{ color: "var(--text)" }}>{formatBudget(budget)}</b>{" "}
+                  {timeMode === "play-for" ? "right now" : "to finish something"}
+                </span>
+              </>
+            ) : (
+              <span>Happy to commit to something long</span>
+            )}
+          </>
+        )}
         {mode === "surprise" && (
-          <button className="btn" onClick={reload}>
+          <button
+            className="btn"
+            onClick={() => {
+              rerollFrom.current = results?.[0]?.game.id ?? null;
+              reload();
+            }}
+          >
             🎲 Reroll
           </button>
         )}
@@ -244,6 +317,12 @@ export default function Recommend() {
                   <b style={{ color: "var(--text)" }}>{weights[key].toFixed(1)}</b>
                 </div>
               ))}
+              {weightsFallback && (
+                <p className="notice" role="status">
+                  All weights are off, so there&rsquo;s nothing to rank on. Using the default
+                  weights until you turn one back up.
+                </p>
+              )}
               <div className="row">
                 <button
                   className="btn secondary"
@@ -266,7 +345,13 @@ export default function Recommend() {
       {error && <div className="notice error">{error}</div>}
       {results && results.length === 0 && (
         <div className="empty">
-          {filtered ? (
+          {mode === "quick-wins" && timeMode === "finish-within" && !filtered ? (
+            <>
+              Nothing short and well rated can be finished in {formatBudget(budget)}.
+              <br />
+              Try a bigger budget, or <b>Play for</b> to find something to dip into.
+            </>
+          ) : filtered ? (
             <>
               Nothing matched this mode with your current filters.
               <br />

@@ -70,9 +70,14 @@ statsRouter.get("/stats", (_req, res) => {
       )
       .all() as { hltb_main: number }[]
   ).map((r) => r.hltb_main);
-  const medianLength = knownLengths.length
-    ? knownLengths[Math.floor(knownLengths.length / 2)]
-    : null;
+  // An even count has two middles; the median is their mean. Taking the upper
+  // one alone overstated it — 4/10/20/100 said 20 rather than 15.
+  const mid = Math.floor(knownLengths.length / 2);
+  const medianLength = !knownLengths.length
+    ? null
+    : knownLengths.length % 2
+      ? knownLengths[mid]
+      : (knownLengths[mid - 1] + knownLengths[mid]) / 2;
   const estimatedHours =
     medianLength != null
       ? Math.round((backlog.known_hours ?? 0) + backlog.unknown_length * medianLength)
@@ -129,7 +134,11 @@ statsRouter.get("/stats", (_req, res) => {
       knownHours: Math.round(backlog.known_hours ?? 0),
       unknownLength: backlog.unknown_length,
       estimatedHours,
-      medianLength,
+      // Rounded for display only, to one decimal like the HowLongToBeat
+      // lengths it comes from, so Stats doesn't print "12.75h". The estimate
+      // above uses the exact value: rounding first multiplies the error by
+      // every unsized game.
+      medianLength: medianLength != null ? Math.round(medianLength * 10) / 10 : null,
     },
     genres: byGenre.map((g) => ({
       genre: g.genre,

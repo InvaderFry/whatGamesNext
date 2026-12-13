@@ -626,6 +626,35 @@ button.btn:disabled {
   font-size: 13px;
   flex-wrap: wrap;
 }
+/* One control in three parts, not three more chips: it changes how the budget
+   beside it is read, not which list you're looking at. */
+.time-modes {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.time-modes button {
+  background: var(--bg-card);
+  border: none;
+  border-right: 1px solid var(--border);
+  color: var(--text-dim);
+  padding: 6px 12px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.time-modes button:last-child {
+  border-right: none;
+}
+.time-modes button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.time-modes button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .slider-row input[type="range"] {
   width: 220px;
   accent-color: var(--accent);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { compositeScore, effectiveRating, recommend } from "./score.js";
+import { compositeScore, effectiveRating, recommend, scoreBreakdown } from "./score.js";
 import type { GameRow } from "../db.js";
 
 function game(overrides: Partial<GameRow>): GameRow {
@@ -165,5 +165,140 @@ describe("recommend", () => {
     const results = recommend(library, "surprise");
     expect(results).toHaveLength(1);
     expect([1, 2, 3, 6]).toContain(results[0].game.id);
+  });
+
+  it("surprise never repeats the pick it was asked to avoid when there's an alternative", () => {
+    for (let i = 0; i < 50; i++) {
+      const first = recommend(library, "surprise")[0].game.id;
+      const next = recommend(library, "surprise", { excludeId: first });
+      expect(next).toHaveLength(1);
+      expect(next[0].game.id).not.toBe(first);
+    }
+  });
+
+  it("surprise still returns the only candidate when there's nothing to swap it for", () => {
+    const only = [game({ id: 9, title: "Only One", metacritic: 80 })];
+    expect(recommend(only, "surprise", { excludeId: 9 }).map((r) => r.game.id)).toEqual([9]);
+  });
+
+  it("quick-wins never says an unrated game is rated 40", () => {
+    const unrated = game({ id: 8, title: "No Rating Yet", playtime_minutes: 0, hltb_main: 4 });
+    const [result] = recommend([unrated], "quick-wins", { budgetHours: 12 });
+    expect(result.reason).not.toMatch(/rated 40/);
+    expect(result.reason).toBe("4h main story, not rated yet");
+  });
+});
+
+describe("scoring across time budgets", () => {
+  // The review's reproduction: at a 60h budget a 50h game used to score
+  // 1 - 50/40 < 0 in Quick wins, so the *better* game came out lower.
+  it("quick-wins keeps scores positive past 40h, so the better game still wins", () => {
+    const a = game({ id: 1, title: "Game A", metacritic: 70, hltb_main: 50 });
+    const b = game({ id: 2, title: "Game B", metacritic: 95, hltb_main: 50 });
+    const results = recommend([a, b], "quick-wins", { budgetHours: 60 });
+    expect(results.map((r) => r.game.title)).toEqual(["Game B", "Game A"]);
+    expect(results.every((r) => r.score > 0)).toBe(true);
+  });
+
+  for (const budget of [0.5, 1, 5, 60]) {
+    // Every length that fits the budget, plus some that don't, for the modes
+    // that rank on length.
+    const lengths = [budget / 2, budget, budget * 2, budget * 4];
+    for (const len of lengths) {
+      it(`never ranks a lower rating above a higher one at the same length (${budget}h budget, ${len}h game)`, () => {
+        const low = game({ id: 1, title: "Lower", metacritic: 72, hltb_main: len });
+        const high = game({ id: 2, title: "Higher", metacritic: 94, hltb_main: len });
+        for (const mode of ["play-next", "quick-wins"] as const) {
+          const ranked = recommend([low, high], mode, { budgetHours: budget });
+          if (ranked.length === 2)
+            expect(
+              ranked.map((r) => r.game.id),
+              mode,
+            ).toEqual([2, 1]);
+        }
+        const playing = { status: "playing" as const, playtime_minutes: 10 };
+        const tonight = recommend(
+          [
+            { ...low, ...playing },
+            { ...high, ...playing },
+          ],
+          "tonight",
+          {
+            budgetHours: budget,
+          },
+        );
+        expect(tonight.map((r) => r.game.id)).toEqual([2, 1]);
+      });
+    }
+  }
+});
+
+describe("quick-wins under finish-within", () => {
+  it("fits on time left, so a game 90 minutes into a 2h story fits 30 minutes", () => {
+    const started = game({
+      id: 1,
+      title: "Nearly Done",
+      metacritic: 85,
+      hltb_main: 2,
+      playtime_minutes: 90,
+    });
+    const ids = recommend([started], "quick-wins", { budgetHours: 0.5, timeMode: "finish-within" });
+    expect(ids.map((r) => r.game.id)).toEqual([1]);
+  });
+
+  it("leaves out a game played past its estimate, whose time left is unknown", () => {
+    const overrun = game({
+      id: 2,
+      title: "Overrun",
+      metacritic: 85,
+      hltb_main: 0.5,
+      playtime_minutes: 60,
+    });
+    expect(
+      recommend([overrun], "quick-wins", { budgetHours: 0.5, timeMode: "finish-within" }),
+    ).toEqual([]);
+  });
+});
+
+describe("quick-wins with unrated games", () => {
+  it("ranks every qualifying rated game above every unrated one, however short", () => {
+    const unrated = game({ id: 1, title: "Unrated Short", hltb_main: 1 });
+    const rated = game({ id: 2, title: "Rated 70 Long", metacritic: 70, hltb_main: 12 });
+    const results = recommend([unrated, rated], "quick-wins");
+    expect(results.map((r) => r.game.id)).toEqual([2, 1]);
+  });
+
+  it("still ranks shorter unrated games first among themselves", () => {
+    const long = game({ id: 1, title: "Unrated Long", hltb_main: 10 });
+    const short = game({ id: 2, title: "Unrated Short", hltb_main: 2 });
+    expect(recommend([long, short], "quick-wins").map((r) => r.game.id)).toEqual([2, 1]);
+  });
+});
+
+describe("all-zero weights", () => {
+  const zero = { rating: 0, unplayed: 0, lengthFit: 0, recency: 0, taste: 0 };
+  const low = game({ id: 1, title: "Lower", metacritic: 60, hltb_main: 10 });
+  const high = game({ id: 2, title: "Higher", metacritic: 95, hltb_main: 10 });
+
+  it("ranks with the default weights rather than scoring everything 0", () => {
+    const results = recommend([low, high], "play-next", { weights: zero });
+    expect(results.map((r) => r.game.id)).toEqual([2, 1]);
+    for (const r of results) {
+      expect(Number.isFinite(r.score)).toBe(true);
+      expect(r.score).toBeGreaterThan(0);
+    }
+    expect(compositeScore(high, zero)).toBe(compositeScore(high));
+  });
+
+  it("still explains the score", () => {
+    expect(scoreBreakdown(high, zero)).toEqual(scoreBreakdown(high));
+  });
+
+  it("lets surprise pick something other than the first game", () => {
+    const picks = new Set<number>();
+    for (let i = 0; i < 100; i++) {
+      picks.add(recommend([low, high], "surprise", { weights: zero })[0].game.id);
+    }
+    expect(picks).toEqual(new Set([1, 2]));
   });
 });

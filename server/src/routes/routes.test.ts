@@ -312,6 +312,58 @@ describe("GET /api/recommend", () => {
     expect(byRecency.body.results[0].game.title).toBe("New Good");
   });
 
+  it("falls back to the default weights, and says so, when every weight is zero", async () => {
+    seed([
+      { title: "Panned", metacritic: 45, hltb_main: 10 },
+      { title: "Acclaimed", metacritic: 95, hltb_main: 10 },
+    ]);
+    const off = "w_rating=0&w_unplayed=0&w_lengthFit=0&w_recency=0&w_taste=0";
+    const res = await request(app).get(`/api/recommend?${off}`);
+    expect(res.body.weightsFallback).toBe(true);
+    expect(res.body.results[0].game.title).toBe("Acclaimed");
+    expect(res.body.results[0].score).toBeGreaterThan(0);
+
+    const tuned = await request(app).get("/api/recommend?w_rating=2");
+    expect(tuned.body.weightsFallback).toBe(false);
+  });
+
+  it("only reports a weights fallback for modes that use the weights", async () => {
+    seed([{ title: "Short", metacritic: 90, hltb_main: 3 }]);
+    const off = "w_rating=0&w_unplayed=0&w_lengthFit=0&w_recency=0&w_taste=0";
+    for (const mode of [
+      "tonight",
+      "quick-wins",
+      "backlog-shame",
+      "hidden-gems",
+      "classics-missed",
+    ]) {
+      const res = await request(app).get(`/api/recommend?mode=${mode}&${off}`);
+      expect(res.body.weightsFallback, mode).toBe(false);
+    }
+    const surprise = await request(app).get(`/api/recommend?mode=surprise&${off}`);
+    expect(surprise.body.weightsFallback).toBe(true);
+  });
+
+  it("rerolls surprise away from the game named in exclude", async () => {
+    seed([
+      { title: "One", metacritic: 90, hltb_main: 10 },
+      { title: "Two", metacritic: 85, hltb_main: 10 },
+    ]);
+    const first = await request(app).get("/api/recommend?mode=surprise");
+    const id = first.body.results[0].game.id;
+    for (let i = 0; i < 20; i++) {
+      const next = await request(app).get(`/api/recommend?mode=surprise&exclude=${id}`);
+      expect(next.body.results[0].game.id).not.toBe(id);
+    }
+  });
+
+  it("rejects a repeated mode or time parameter rather than defaulting it", async () => {
+    for (const q of ["time=bogus&time=finish-within", "time=", "mode=bogus&mode=play-next"]) {
+      const res = await request(app).get(`/api/recommend?${q}`);
+      expect(res.status, q).toBe(400);
+    }
+  });
+
   it("clamps an absurd limit instead of serializing the whole library", async () => {
     seed(
       Array.from({ length: 210 }, (_, i) => ({
@@ -405,10 +457,26 @@ describe("GET /api/recommend?mode=tonight", () => {
     expect(res.body.results[0].reason).toMatch(/5h left of 20h/);
   });
 
+  it("ranks a game that fits the budget above one played past its estimate", async () => {
+    seed([
+      { title: "Overrun", status: "playing", metacritic: 95, hltb_main: 10, playtime_minutes: 900 },
+      {
+        title: "Two Hours Left",
+        status: "playing",
+        metacritic: 60,
+        hltb_main: 10,
+        playtime_minutes: 480,
+      },
+    ]);
+    const res = await request(app).get("/api/recommend?mode=tonight&budget=3");
+    const titles = res.body.results.map((r: { game: { title: string } }) => r.game.title);
+    expect(titles).toEqual(["Two Hours Left", "Overrun"]);
+  });
+
   it("says so when a game is past its main story", async () => {
     seed([{ title: "Overrun", status: "playing", hltb_main: 10, playtime_minutes: 900 }]);
     const res = await request(app).get("/api/recommend?mode=tonight");
-    expect(res.body.results[0].reason).toMatch(/past the 10h main story/);
+    expect(res.body.results[0].reason).toMatch(/past the 10h estimate — time left unknown/);
   });
 
   it("copes with a game of unknown length", async () => {
@@ -895,6 +963,38 @@ describe("play history and stats", () => {
       medianLength: 10,
       estimatedHours: 135,
     });
+  });
+
+  it("averages the two middle lengths when the count is even", async () => {
+    seed([
+      { title: "Short", hltb_main: 4 },
+      { title: "Medium", hltb_main: 10 },
+      { title: "Long", hltb_main: 20 },
+      { title: "Epic", hltb_main: 100 },
+      { title: "Unsized" },
+    ]);
+    const res = await request(app).get("/api/stats");
+
+    // (10 + 20) / 2 = 15. Taking the upper middle alone said 20.
+    expect(res.body.backlog).toMatchObject({
+      knownHours: 134,
+      unknownLength: 1,
+      medianLength: 15,
+      estimatedHours: 149,
+    });
+  });
+
+  it("estimates from the exact median and rounds only the displayed one", async () => {
+    seed([
+      { title: "A", hltb_main: 12.7 },
+      { title: "B", hltb_main: 12.8 },
+      ...Array.from({ length: 100 }, (_, i) => ({ title: `Unsized ${i}` })),
+    ]);
+    const res = await request(app).get("/api/stats");
+    // 25.5 known + 100 × 12.75 = 1300.5 → 1301. Rounding the median to 12.8
+    // first would multiply the error by 100 and say 1306.
+    expect(res.body.backlog.estimatedHours).toBe(1301);
+    expect(res.body.backlog.medianLength).toBe(12.8);
   });
 
   it("leaves the backlog estimate null when no length is known at all", async () => {
