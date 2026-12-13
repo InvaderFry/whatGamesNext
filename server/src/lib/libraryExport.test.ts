@@ -221,3 +221,33 @@ describe("GET /api/library-export", () => {
     expect(res.status).toBe(400);
   });
 });
+
+it("shares visible game identity and play modes without personal fields, even with notes requested", async () => {
+  seed([
+    { title: "Secret", hidden: 1 },
+    {
+      title: "Portal 2",
+      notes: "private",
+      personal_rating: 9,
+      playtime_minutes: 90,
+      tags: ["Puzzle", "Online Co-op"],
+      release_date: "2011-04-19",
+    },
+  ]);
+  getDb().exec("UPDATE games SET steam_appid=620 WHERE title='Portal 2'");
+  const response = await request(createApp())
+    .get("/api/library-export?format=json&comparison=1&notes=1&download=1")
+    .expect(200);
+  expect(response.body.kind).toBe("whatgamesnext-library");
+  expect(response.body.games).toEqual([
+    {
+      title: "Portal 2",
+      store: "steam",
+      steam_appid: 620,
+      epic_app_name: null,
+      release_year: 2011,
+      tags: ["Online Co-op"],
+    },
+  ]);
+  expect(response.headers["content-disposition"]).toContain("friends");
+});

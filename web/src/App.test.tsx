@@ -15,6 +15,7 @@ vi.mock("./api", async (importOriginal) => {
       recommend: vi.fn(),
       queue: vi.fn(),
       continuing: vi.fn(),
+      friendsLibrary: vi.fn(),
       stats: vi.fn(),
       settings: vi.fn(),
       syncStatus: vi.fn(),
@@ -74,6 +75,7 @@ describe("App", () => {
 
   it("routes to every tab it advertises", async () => {
     const user = userEvent.setup();
+    vi.mocked(api.friendsLibrary).mockResolvedValue('{"kind":"whatgamesnext-library","games":[]}');
     vi.mocked(api.continuing).mockResolvedValue({ games: [] });
     vi.mocked(api.queue).mockResolvedValue({ games: [] });
     vi.mocked(api.stats).mockResolvedValue({
@@ -104,6 +106,7 @@ describe("App", () => {
       ["Continue", () => screen.findByText(/mark a game as playing/i)],
       ["Shortlist", () => screen.findByText(/shortlist is empty/)],
       ["Library", () => screen.findByLabelText("Search titles")],
+      ["Friends", () => screen.findByText("Play together")],
       ["Stats", () => screen.findByText("Library by status")],
     ];
     for (const [label, marker] of pages) {

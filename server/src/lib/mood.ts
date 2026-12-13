@@ -1,3 +1,4 @@
+import { isMultiplayer } from "./playModes.js";
 import type { GameRow } from "../db.js";
 import { fitsWithin, isDipFriendly, remainingHours } from "./time.js";
 
@@ -78,18 +79,6 @@ const CHALLENGING = set(
 const NOT_MINDLESS = set("story rich", "puzzle", "detective", "mystery");
 
 const EXPLORE = set("open world", "exploration", "sandbox", "space", "metroidvania", "survival");
-
-const FRIENDS = set(
-  "co-op",
-  "online co-op",
-  "local co-op",
-  "multiplayer",
-  "online pvp",
-  "pvp",
-  "split screen",
-  "party",
-  "mmo",
-);
 
 /** Relaxing at or below this difficulty; Challenging at or above the other. */
 const GENTLE_DIFFICULTY = 2;
@@ -226,7 +215,7 @@ export function fitsMood(g: GameRow, mood: Mood, ctx: MoodContext): boolean {
     case "explore":
       return has(EXPLORE);
     case "friends":
-      return has(FRIENDS);
+      return keys.some(isMultiplayer);
     case "different": {
       // A majority, not half: "Adventure" and "Indie" sit on half of any
       // library, and a game sharing half its labels with your usual fare is a

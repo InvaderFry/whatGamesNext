@@ -29,7 +29,7 @@ what should I play right now?_
 | 5   | 2 — Recommendations      | Recommendation feedback       | done (PR #20) |
 | 6   | 2 — Recommendations      | Moods + saved presets         | done (PR #21) |
 | 7   | 3 — Continue playing     | Continue-playing dashboard    | done (PR #22) |
-| 8   | 4 — Social discovery     | Co-op + library comparison    | todo          |
+| 8   | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
 | 9+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
 
 ## Decisions made
@@ -554,3 +554,16 @@ should reuse it rather than start a second list.
   comes from sync. Achievements remain separate work.
 - Next is session 8, co-op filtering and comparison with a friend's library export. Reuse the
   Play with friends mood and keep the friend's data out of the local library.
+
+### Session 8 — Social discovery (PR #23)
+
+- `?view=friends` filters visible games by play mode. The Friends page and Play with friends
+  mood share Steam and IGDB labels in `server/src/lib/playModes.ts`. Tags cannot guarantee
+  online play or cross-platform support.
+- Friends and Settings offer a minimal JSON download via `/api/library-export?format=json&comparison=1`.
+  Only visible titles, stores, store IDs, release years and play modes are shared.
+- The browser compares Friends JSON and regular JSON or CSV library exports locally. Store
+  IDs must agree both ways. Unique normalized title matches are tentative. Conflicts and
+  ambiguous candidates are skipped. No friend rows are written or uploaded.
+- This completes the scheduled sessions. Re-plan phases 5–7 before starting session 9.
+  Metadata correction is a useful candidate because the new filters depend on accurate tags.

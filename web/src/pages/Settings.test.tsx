@@ -901,6 +901,10 @@ describe("library export", () => {
     // Notes start unticked: the file is for someone else.
     expect(screen.getByLabelText("Include my notes")).not.toBeChecked();
     await user.click(screen.getByLabelText("Include my notes"));
+    expect(screen.getByRole("link", { name: "Save Friends JSON" })).toHaveAttribute(
+      "href",
+      "/api/library-export?format=json&comparison=1&download=1",
+    );
     expect(screen.getByRole("link", { name: "Save as Markdown" })).toHaveAttribute(
       "href",
       "/api/library-export?format=md&unfinished=1&notes=1&download=1",

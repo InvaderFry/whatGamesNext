@@ -1,0 +1,73 @@
+import { it, expect } from "vitest";
+import { parseLibrary, compareLibraries } from "./comparison";
+const game = (
+  title: string,
+  steam_appid: number | null = null,
+  epic_app_name: string | null = null,
+) => ({ title, steam_appid, epic_app_name, store: "steam" as const, release_year: null, tags: [] });
+const file = (games: unknown[]) => JSON.stringify({ kind: "whatgamesnext-library", games });
+
+it("matches renamed games by either store ID and doesn't count a dual-store game twice", () => {
+  const mine = [game("A", 1, "a"), game("B", null, "b")];
+  const theirs = [game("New A", 1, "a"), game("New B", null, "b")];
+  const result = compareLibraries(mine, theirs);
+  expect(result.confirmed.map((p) => p.mine.title)).toEqual(["A", "B"]);
+  expect(result.possible).toHaveLength(0);
+});
+it("keeps unique cross-store titles tentative, and rejects contradictory IDs or years", () => {
+  const mine = [game("Portal II", 1), game("Doom", 2), { ...game("Prey"), release_year: 2006 }];
+  const result = compareLibraries(mine, [
+    game("Portal 2", null, "portal"),
+    game("Doom", 3),
+    { ...game("Prey"), release_year: 2017 },
+  ]);
+  expect(result.confirmed).toHaveLength(0);
+  expect(result.possible.map((p) => p.mine.title)).toEqual(["Portal II"]);
+});
+it("doesn't guess across duplicate titles, duplicate IDs or split identities in either library", () => {
+  for (const [a, b] of [
+    [[game("Doom", 1), game("Doom", 2)], [game("Doom")]],
+    [[game("A", 1), game("B", 1)], [game("A", 1)]],
+    [[game("A", 1), game("B", null, "b")], [game("A", 1, "b")]],
+    [[game("A", 1, "a")], [game("A", 1, "other")]],
+  ]) {
+    for (const [mine, theirs] of [
+      [a, b],
+      [b, a],
+    ]) {
+      const result = compareLibraries(mine, theirs);
+      expect(result.confirmed).toHaveLength(0);
+      expect(result.possible).toHaveLength(0);
+    }
+  }
+});
+it("doesn't reuse a game matched by ID in the title pass", () => {
+  const result = compareLibraries([game("Old", 1), game("New")], [game("New", 1)]);
+  expect(result.confirmed).toHaveLength(1);
+  expect(result.possible).toHaveLength(0);
+});
+it("reads JSON and multiline CSV, discarding private fields", () => {
+  const json = parseLibrary(
+    file([{ ...game("A", 620), notes: "private", status: "finished", tags: ["Co-op"] }]),
+  );
+  expect(JSON.stringify(json)).not.toMatch(/private|finished/);
+  const csv =
+    'title,store,steam_appid,epic_app_name,release_year,hours_played,tags,genres,notes\r\n"A, B",steam,620,,2011,35,Co-op; Puzzle,Adventure,"line one\nline two"';
+  expect(parseLibrary(csv)).toEqual([
+    { ...game("A, B", 620), release_year: 2011, tags: ["Co-op"] },
+  ]);
+  expect(compareLibraries(json, parseLibrary(csv)).confirmed).toHaveLength(1);
+});
+it("rejects backups, invalid identifiers, unrelated CSV and broken files", () => {
+  for (const data of [
+    "{",
+    "title,notes\nA,test",
+    '{"kind":"whatgamesnext-backup","games":[]}',
+    file([null]),
+    file([{ ...game("A"), steam_appid: -1 }]),
+    file([{ ...game("A"), steam_appid: "1" }]),
+    file([{ ...game("A"), tags: "Co-op" }]),
+  ])
+    expect(() => parseLibrary(data)).toThrow();
+  expect(parseLibrary(file([]))).toEqual([]);
+});
