@@ -107,6 +107,53 @@ describe("exportBackup", () => {
   });
 });
 
+describe("recommendation feedback in backups", () => {
+  const setFeedback = (title: string, sql: string) =>
+    getDb().prepare(`UPDATE games SET ${sql} WHERE title = ?`).run(title);
+
+  beforeEach(() => {
+    seed([{ title: "Hades" }, { title: "Celeste" }, { title: "Portal 2" }]);
+    setFeedback("Hades", "never_recommend = 1");
+    setFeedback("Celeste", "taste_feedback = -1");
+    setFeedback("Portal 2", "snoozed_until = '2099-01-01T04:00:00.000Z'");
+  });
+
+  it("carries Never recommend and More/Less like this, but not a snooze", () => {
+    const backup = exportBackup();
+    // A snooze is over in days at most; restoring one weeks later is noise.
+    expect(backup.games.map((g) => g.title)).toEqual(["Hades", "Celeste"]);
+    expect(backup.games[0]).toMatchObject({ never_recommend: 1, taste_feedback: null });
+    expect(backup.games[1]).toMatchObject({ never_recommend: 0, taste_feedback: -1 });
+    expect(backup.version).toBe(2);
+  });
+
+  it.each(["json", "csv"])("restores them from a %s backup", (format) => {
+    const backup = exportBackup();
+    const text = format === "json" ? JSON.stringify(backup) : toCsv(backup);
+    getDb().exec("UPDATE games SET never_recommend = 0, taste_feedback = NULL");
+
+    importBackup(parseBackup(text));
+    expect(rowFor("Hades").never_recommend).toBe(1);
+    expect(rowFor("Celeste").taste_feedback).toBe(-1);
+  });
+
+  it("refuses More/Less like this values other than 1 and -1", () => {
+    const backup = { version: 2, games: [{ title: "Hades", taste_feedback: 2 }] };
+    expect(() => parseBackup(JSON.stringify(backup))).toThrow(/taste_feedback must be 1 or -1/);
+  });
+
+  it("still restores a version 1 backup, which has neither field", () => {
+    const old = { version: 1, games: [{ title: "Hades", personal_rating: 8 }] };
+    importBackup(parseBackup(JSON.stringify(old)));
+    expect(rowFor("Hades")).toMatchObject({ personal_rating: 8, never_recommend: 1 });
+  });
+
+  it("keeps feedback out of a library export, which is for sharing", () => {
+    const exported = JSON.stringify(exportLibrary({ includeNotes: true }));
+    expect(exported).not.toMatch(/never_recommend|taste_feedback|snoozed_until/);
+  });
+});
+
 describe("round trip", () => {
   const authored: SeedGame[] = [
     {

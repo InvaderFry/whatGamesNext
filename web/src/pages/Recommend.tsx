@@ -83,6 +83,7 @@ export default function Recommend() {
   const [error, setError] = useState<string | null>(null);
   const [roll, setRoll] = useState(0);
   const [weightsFallback, setWeightsFallback] = useState(false);
+  const [setAside, setSetAside] = useState(0);
   // Set by the Reroll button only, so a reroll can ask the server to skip the
   // game on screen. A card edit also refetches, and shouldn't force a new pick.
   const rerollFrom = useRef<number | null>(null);
@@ -141,6 +142,7 @@ export default function Recommend() {
         setResults(res.results);
         setTotal(res.total);
         setWeightsFallback(!!res.weightsFallback);
+        setSetAside(res.setAside ?? 0);
         setError(null);
       })
       .catch((err) => {
@@ -377,9 +379,18 @@ export default function Recommend() {
               reason={r.reason}
               breakdown={r.breakdown}
               onChanged={reload}
+              feedback
             />
           ))}
         </div>
+      )}
+      {/* Said, so a game that went missing after Not tonight or Never isn't a
+          mystery. A plain link: the Library reads its filters from the URL. */}
+      {setAside > 0 && (
+        <p className="hint set-aside-note">
+          {setAside} game{setAside === 1 ? "" : "s"} set aside by Not tonight, Ask me later or
+          Never. <a href="?view=library&setAside=1">See them in the Library</a>
+        </p>
       )}
     </>
   );

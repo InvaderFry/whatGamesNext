@@ -29,6 +29,15 @@ The time budget has three readings, picked beside the slider:
 Play next and Surprise me use all three. Tonight and Quick wins use the first two, and the other
 modes ignore the budget, so the slider is hidden there.
 
+Every recommendation card has feedback buttons. **Not tonight** leaves the game out until 4am
+tomorrow; **Ask me later** snoozes it for a week, a month or three months; **Never** keeps it out
+of every mode for good but, unlike Hide, leaves it in the Library and Stats. **Completed** marks it
+finished. Each of these takes the card away and offers an Undo. **👍 More** and **👎 Less** teach the
+taste profile about that game's genres and tags, at half the weight of finishing or abandoning a
+game. Your own rating, or finishing or abandoning the game, overrides the click. The Library's
+**only set aside** filter lists every snoozed and never-recommended game, each with an × to take
+it back.
+
 The **Library** page lets you sort by rating / Metacritic / Steam review % / length / difficulty /
 playtime / release date, and filter by store, status, length bucket, genre, and tag. Each game can
 be marked playing / finished / abandoned, hidden, or given a manual difficulty override. Filters,
@@ -175,7 +184,8 @@ a `.env` file (`cp .env.example .env`) — the Settings values win when both are
 ### Backup and restore
 
 **Settings → Backup** downloads your statuses, 1–10 ratings, notes, shortlist, finish dates, hidden
-games and difficulty overrides. Everything else — ratings, lengths, review scores, cover art,
+games, difficulty overrides, Never recommend and More/Less like this. Snoozes are left out: they
+last a few months at most. Everything else — ratings, lengths, review scores, cover art,
 playtime — comes back on its own by re-syncing and re-enriching, so it isn't in the file; games
 carrying nothing you wrote are left out entirely. JSON round-trips exactly. CSV holds the same data
 for a spreadsheet, quoted properly, so a note with commas or line breaks in it survives the trip.

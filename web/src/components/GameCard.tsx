@@ -6,7 +6,42 @@ import {
   STORE_LABEL,
   type Game,
   type ScoreBreakdown,
+  type SnoozePeriod,
 } from "../api";
+import { toast } from "./Toasts";
+
+type Patch = Parameters<typeof api.patchGame>[1];
+
+/** Ask me later's choices. Not tonight has its own button. */
+const SNOOZE_CHOICES: [SnoozePeriod, string][] = [
+  ["week", "in a week"],
+  ["month", "in a month"],
+  ["quarter", "in 3 months"],
+];
+
+/**
+ * Not tonight ends at 4am (lib/feedback.ts), always less than a day away, so
+ * anything that short reads as "not tonight" rather than as tomorrow's date.
+ */
+const NOT_TONIGHT_MS = 24 * 3600 * 1000;
+
+function formatDay(iso: string): string {
+  const d = new Date(iso);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: sameYear ? undefined : "numeric",
+  });
+}
+
+/** What an active snooze should say, or null when there is none (or it has lapsed). */
+function describeSnooze(until: string | null): string | null {
+  if (!until) return null;
+  const left = new Date(until).getTime() - Date.now();
+  if (!(left > 0)) return null;
+  return left <= NOT_TONIGHT_MS ? "Not tonight" : `Snoozed until ${formatDay(until)}`;
+}
 
 const BREAKDOWN_LABELS: [keyof ScoreBreakdown, string][] = [
   ["rating", "rating"],
@@ -50,6 +85,7 @@ export default function GameCard({
   breakdown,
   onChanged,
   showShortlistToggle = true,
+  feedback = false,
 }: {
   game: Game;
   reason?: string;
@@ -58,6 +94,9 @@ export default function GameCard({
   /** Off on the Shortlist page, where each row already has a remove button —
    *  two controls doing the same job would carry the same label. */
   showShortlistToggle?: boolean;
+  /** On the Recommend page: Not tonight, Ask me later, Never recommend,
+   *  Already completed and More/Less like this. */
+  feedback?: boolean;
 }) {
   const [game, setGame] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -83,19 +122,51 @@ export default function GameCard({
     }
   }
 
-  async function patch(p: Parameters<typeof api.patchGame>[1]) {
+  async function patch(p: Patch): Promise<boolean> {
     setBusy(true);
     try {
       const updated = await api.patchGame(game.id, p);
       setGame(updated);
       setError(null);
       onChanged?.();
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Update failed");
+      return false;
     } finally {
       setBusy(false);
     }
   }
+
+  /**
+   * A change that takes the card off the Recommend page. The undo lives on a
+   * toast rather than the card, because the list reloads without it, and it
+   * talks to the API directly for the same reason: this card may be gone.
+   */
+  async function setAside(p: Patch, message: string, undo: Patch) {
+    if (!(await patch(p))) return;
+    const { id, title } = game;
+    toast(message, {
+      label: "Undo",
+      onClick: () => {
+        api
+          .patchGame(id, undo)
+          .then(() => onChanged?.())
+          .catch((err: unknown) =>
+            toast(`Couldn't undo for ${title}: ${err instanceof Error ? err.message : err}`),
+          );
+      },
+    });
+  }
+
+  function snooze(period: SnoozePeriod) {
+    const when = SNOOZE_CHOICES.find(([p]) => p === period)?.[1];
+    const message =
+      period === "tonight" ? `${game.title}: not tonight.` : `${game.title}: ask again ${when}.`;
+    void setAside({ snooze: period }, message, { snooze: null });
+  }
+
+  const snoozeLabel = describeSnooze(game.snoozed_until);
 
   return (
     <div className="card">
@@ -150,6 +221,55 @@ export default function GameCard({
                 {g}
               </span>
             ))}
+          </div>
+        )}
+
+        {/* What feedback is doing to this game, wherever the card is shown,
+            each with its own way back. On a recommendation card the More/Less
+            buttons below already show their state. */}
+        {(snoozeLabel || game.never_recommend || (game.taste_feedback && !feedback)) && (
+          <div className="badges feedback-state">
+            {snoozeLabel && (
+              <span className="badge set-aside">
+                <span>{snoozeLabel}</span>
+                <button
+                  className="badge-clear"
+                  disabled={busy}
+                  aria-label={`Stop snoozing ${game.title}`}
+                  onClick={() => void patch({ snooze: null })}
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {game.never_recommend && (
+              <span className="badge set-aside">
+                <span>Never recommended</span>
+                <button
+                  className="badge-clear"
+                  disabled={busy}
+                  aria-label={`Recommend ${game.title} again`}
+                  onClick={() => void patch({ never_recommend: false })}
+                >
+                  ×
+                </button>
+              </span>
+            )}
+            {game.taste_feedback && !feedback && (
+              <span className="badge">
+                <span>{game.taste_feedback === "more" ? "More like this" : "Less like this"}</span>
+                <button
+                  className="badge-clear"
+                  disabled={busy}
+                  aria-label={`Clear ${
+                    game.taste_feedback === "more" ? "More" : "Less"
+                  } like this for ${game.title}`}
+                  onClick={() => void patch({ taste_feedback: null })}
+                >
+                  ×
+                </button>
+              </span>
+            )}
           </div>
         )}
 
@@ -227,6 +347,80 @@ export default function GameCard({
             >
               Store ↗
             </a>
+          </div>
+        )}
+        {feedback && (
+          <div className="feedback" role="group" aria-label={`Feedback on ${game.title}`}>
+            <button
+              disabled={busy}
+              aria-label={`Not tonight for ${game.title}`}
+              title="Leave it out until tomorrow"
+              onClick={() => snooze("tonight")}
+            >
+              Not tonight
+            </button>
+            {/* A select rather than a menu: three choices, and the platform's
+                own picker is keyboard- and touch-friendly for free. */}
+            <select
+              disabled={busy}
+              aria-label={`Ask me later about ${game.title}`}
+              value=""
+              onChange={(e) => {
+                if (e.target.value) snooze(e.target.value as SnoozePeriod);
+              }}
+            >
+              <option value="">Ask me later…</option>
+              {SNOOZE_CHOICES.map(([period, label]) => (
+                <option key={period} value={period}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <button
+              disabled={busy}
+              aria-label={`Never recommend ${game.title}`}
+              title="Never recommend it, but keep it in the Library (Hide removes it from there too)"
+              onClick={() =>
+                void setAside(
+                  { never_recommend: true },
+                  `${game.title} won't be recommended again.`,
+                  { never_recommend: false },
+                )
+              }
+            >
+              Never
+            </button>
+            {game.status !== "finished" && (
+              <button
+                disabled={busy}
+                aria-label={`Already completed ${game.title}`}
+                title="Mark it finished"
+                onClick={() =>
+                  void setAside({ status: "finished" }, `${game.title} marked finished.`, {
+                    status: game.status,
+                  })
+                }
+              >
+                Completed
+              </button>
+            )}
+            {(["more", "less"] as const).map((way) => (
+              <button
+                key={way}
+                disabled={busy}
+                aria-pressed={game.taste_feedback === way}
+                className={game.taste_feedback === way ? "active" : ""}
+                aria-label={`${way === "more" ? "More" : "Less"} like ${game.title}`}
+                title={`${
+                  way === "more" ? "More" : "Less"
+                } like this: teaches your taste profile about its genres and tags`}
+                onClick={() =>
+                  void patch({ taste_feedback: game.taste_feedback === way ? null : way })
+                }
+              >
+                {way === "more" ? "👍 More" : "👎 Less"}
+              </button>
+            ))}
           </div>
         )}
         <div className="controls">

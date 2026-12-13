@@ -90,6 +90,8 @@ const FIELD_LABEL: Record<RestoreField, string> = {
   queue_position: "shortlist position",
   hidden: "hidden",
   difficulty_override: "difficulty",
+  never_recommend: "never recommend",
+  taste_feedback: "more/less like this",
 };
 
 /** Long enough to recognise a note, short enough that one game stays one line. */
@@ -97,7 +99,8 @@ const PREVIEW_NOTE_CHARS = 60;
 
 function formatRestoreValue(field: RestoreField, value: string | number | null): string {
   if (value == null || value === "") return "none";
-  if (field === "hidden") return value ? "yes" : "no";
+  if (field === "hidden" || field === "never_recommend") return value ? "yes" : "no";
+  if (field === "taste_feedback") return value === 1 ? "more like this" : "less like this";
   if (field === "status_changed_at" || field === "finished_at") return String(value).slice(0, 10);
   if (field === "notes") {
     const text = String(value).replace(/\s+/g, " ");

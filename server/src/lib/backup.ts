@@ -18,7 +18,13 @@ import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
  * way to start over. So this is the one thing in the app worth a backup.
  */
 
-export const BACKUP_VERSION = 1;
+/**
+ * 2 added `never_recommend` and `taste_feedback`. A version 1 file still
+ * restores (the missing columns mean "leave alone"); this build refuses
+ * anything newer, so an older build refuses a version 2 file by saying "update
+ * the app" rather than "a backup doesn't have a column called…".
+ */
+export const BACKUP_VERSION = 2;
 
 /**
  * What a file says it is. A backup and a library export both carry titles,
@@ -53,6 +59,14 @@ export interface BackupGame {
   queue_position: number | null;
   hidden: 0 | 1 | null;
   difficulty_override: number | null;
+  /**
+   * Recommendation feedback (lib/feedback.ts), as the database stores it.
+   * `snoozed_until` is left out on purpose: a snooze lasts a night to a few
+   * months, and one restored long after it was set would either have lapsed
+   * already or hide a game nobody remembers snoozing.
+   */
+  never_recommend: 0 | 1 | null;
+  taste_feedback: -1 | 1 | null;
   /**
    * Recovery files only: each field one restore changed, as it was before
    * (`from`) and as the restore left it (`to`). The authored fields above are
@@ -101,6 +115,8 @@ const COLUMNS: Exclude<keyof BackupGame, "revert">[] = [
   "queue_position",
   "hidden",
   "difficulty_override",
+  "never_recommend",
+  "taste_feedback",
 ];
 
 /** Fields a restore writes back. The rest are only there to find the row. */
@@ -113,6 +129,8 @@ const AUTHORED = [
   "queue_position",
   "hidden",
   "difficulty_override",
+  "never_recommend",
+  "taste_feedback",
 ] as const satisfies readonly (keyof BackupGame)[];
 
 const STATUSES: GameRow["status"][] = ["unplayed", "playing", "finished", "abandoned"];
@@ -133,6 +151,8 @@ const AUTHORED_FILTER = `
   OR queue_position IS NOT NULL
   OR difficulty_override IS NOT NULL
   OR hidden = 1
+  OR never_recommend = 1
+  OR taste_feedback IS NOT NULL
 `;
 
 export function exportBackup(): Backup {
@@ -181,6 +201,10 @@ function toBackupGame(raw: Record<string, unknown>): BackupGame {
   if (difficulty != null && (difficulty < 1 || difficulty > 5)) {
     fail(`${title}: difficulty_override must be between 1 and 5, got ${difficulty}`);
   }
+  const feedback = asNumber(raw.taste_feedback, "taste_feedback", title);
+  if (feedback != null && feedback !== 1 && feedback !== -1) {
+    fail(`${title}: taste_feedback must be 1 or -1 (more or less like this), got ${feedback}`);
+  }
   const status = asText(raw.status) as GameRow["status"] | null;
   if (status && !STATUSES.includes(status)) fail(`${title}: unknown status "${status}"`);
 
@@ -204,6 +228,13 @@ function toBackupGame(raw: Record<string, unknown>): BackupGame {
           ? 1
           : 0,
     difficulty_override: difficulty,
+    never_recommend:
+      raw.never_recommend == null || raw.never_recommend === ""
+        ? null
+        : asNumber(raw.never_recommend, "never_recommend", title)
+          ? 1
+          : 0,
+    taste_feedback: feedback as -1 | 1 | null,
   };
 }
 

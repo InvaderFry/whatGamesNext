@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import GameCard from "./GameCard";
+import Toasts from "./Toasts";
 import { api } from "../api";
 import { makeGame } from "../test-utils";
 
@@ -226,5 +227,150 @@ describe("GameCard", () => {
       expect(screen.queryByLabelText("Finish date for Hades")).not.toBeInTheDocument();
       expect(screen.queryByTitle("Finished on")).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("GameCard recommendation feedback", () => {
+  const renderRec = (game = makeGame(), onChanged = vi.fn()) =>
+    render(
+      <>
+        <GameCard game={game} feedback onChanged={onChanged} />
+        <Toasts />
+      </>,
+    );
+
+  it("offers feedback only on recommendation cards", () => {
+    render(<GameCard game={makeGame()} />);
+    expect(screen.queryByRole("button", { name: "Not tonight for Hades" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More like Hades" })).toBeNull();
+  });
+
+  it("snoozes a game for tonight and refreshes the list", async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    patchGame.mockResolvedValue(makeGame({ snoozed_until: "2099-01-01T04:00:00.000Z" }));
+    renderRec(makeGame(), onChanged);
+
+    await user.click(screen.getByRole("button", { name: "Not tonight for Hades" }));
+    expect(patchGame).toHaveBeenCalledWith(1, { snooze: "tonight" });
+    expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("offers an undo once the card has gone", async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    patchGame.mockResolvedValue(makeGame({ snoozed_until: "2099-01-01T04:00:00.000Z" }));
+    renderRec(makeGame(), onChanged);
+
+    await user.click(screen.getByRole("button", { name: "Not tonight for Hades" }));
+    expect(await screen.findByText("Hades: not tonight.")).toBeInTheDocument();
+    patchGame.mockResolvedValue(makeGame());
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(patchGame).toHaveBeenLastCalledWith(1, { snooze: null });
+    expect(onChanged).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks again after a chosen period", async () => {
+    const user = userEvent.setup();
+    patchGame.mockResolvedValue(makeGame({ snoozed_until: "2099-01-01T04:00:00.000Z" }));
+    renderRec();
+
+    await user.selectOptions(screen.getByLabelText("Ask me later about Hades"), "month");
+    expect(patchGame).toHaveBeenCalledWith(1, { snooze: "month" });
+  });
+
+  it("never recommends a game, with an undo", async () => {
+    const user = userEvent.setup();
+    patchGame.mockResolvedValue(makeGame({ never_recommend: true }));
+    renderRec();
+
+    await user.click(screen.getByRole("button", { name: "Never recommend Hades" }));
+    expect(patchGame).toHaveBeenCalledWith(1, { never_recommend: true });
+    expect(await screen.findByText("Hades won't be recommended again.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(patchGame).toHaveBeenLastCalledWith(1, { never_recommend: false });
+  });
+
+  it("marks a game already completed, and undo puts the old status back", async () => {
+    const user = userEvent.setup();
+    patchGame.mockResolvedValue(makeGame({ status: "finished" }));
+    renderRec(makeGame({ status: "playing" }));
+
+    await user.click(screen.getByRole("button", { name: "Already completed Hades" }));
+    expect(patchGame).toHaveBeenCalledWith(1, { status: "finished" });
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(patchGame).toHaveBeenLastCalledWith(1, { status: "playing" });
+  });
+
+  it("toggles More like this, and a second click takes it back", async () => {
+    const user = userEvent.setup();
+    patchGame.mockResolvedValue(makeGame({ taste_feedback: "more" }));
+    renderRec();
+
+    const more = screen.getByRole("button", { name: "More like Hades" });
+    expect(more).toHaveAttribute("aria-pressed", "false");
+    await user.click(more);
+    expect(patchGame).toHaveBeenCalledWith(1, { taste_feedback: "more" });
+    expect(screen.getByRole("button", { name: "More like Hades" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    patchGame.mockResolvedValue(makeGame({ taste_feedback: null }));
+    await user.click(screen.getByRole("button", { name: "More like Hades" }));
+    expect(patchGame).toHaveBeenLastCalledWith(1, { taste_feedback: null });
+  });
+
+  it("switches from More to Less like this in one click", async () => {
+    const user = userEvent.setup();
+    patchGame.mockResolvedValue(makeGame({ taste_feedback: "less" }));
+    renderRec(makeGame({ taste_feedback: "more" }));
+
+    await user.click(screen.getByRole("button", { name: "Less like Hades" }));
+    expect(patchGame).toHaveBeenCalledWith(1, { taste_feedback: "less" });
+    expect(screen.getByRole("button", { name: "Less like Hades" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "More like Hades" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+  });
+
+  it("shows a snooze on a Library card, with a way to end it", async () => {
+    const user = userEvent.setup();
+    patchGame.mockResolvedValue(makeGame());
+    render(<GameCard game={makeGame({ snoozed_until: "2099-03-13T21:30:00.000Z" })} />);
+
+    expect(screen.getByText(/Snoozed until/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Stop snoozing Hades" }));
+    expect(patchGame).toHaveBeenCalledWith(1, { snooze: null });
+  });
+
+  it("says nothing about a snooze that has already run out", () => {
+    render(<GameCard game={makeGame({ snoozed_until: "2001-01-01T04:00:00.000Z" })} />);
+    expect(screen.queryByText(/Snoozed/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop snoozing Hades" })).toBeNull();
+  });
+
+  it("shows Never recommend on a Library card, with a way to take it back", async () => {
+    const user = userEvent.setup();
+    patchGame.mockResolvedValue(makeGame());
+    render(<GameCard game={makeGame({ never_recommend: true })} />);
+
+    expect(screen.getByText("Never recommended")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Recommend Hades again" }));
+    expect(patchGame).toHaveBeenCalledWith(1, { never_recommend: false });
+  });
+
+  it("shows More like this on a Library card, with a way to clear it", async () => {
+    const user = userEvent.setup();
+    patchGame.mockResolvedValue(makeGame());
+    render(<GameCard game={makeGame({ taste_feedback: "more" })} />);
+
+    expect(screen.getByText("More like this")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear More like this for Hades" }));
+    expect(patchGame).toHaveBeenCalledWith(1, { taste_feedback: null });
   });
 });

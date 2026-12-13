@@ -26,7 +26,7 @@ what should I play right now?_
 | 2   | 1 — Reliability          | Scoring correctness           | done (PR #18) |
 | 3   | 1 — Reliability          | Time-budget modes             | done (PR #18) |
 | 4   | 1 — Reliability          | Enrichment polish             | done (PR #19) |
-| 5   | 2 — Recommendations      | Recommendation feedback       | todo          |
+| 5   | 2 — Recommendations      | Recommendation feedback       | done (PR #20) |
 | 6   | 2 — Recommendations      | Moods + saved presets         | todo          |
 | 7   | 3 — Continue playing     | Continue-playing dashboard    | todo          |
 | 8   | 4 — Social discovery     | Co-op + library comparison    | todo          |
@@ -381,3 +381,76 @@ Left alone, on purpose:
 
 For session 5: `startRun(kind, games, work, onError)` in `lib/enrich.ts` is the place for any new
 kind of background run.
+
+### Session 5: recommendation feedback (InvaderFry/whatGamesNext#20)
+
+Started from `main` at `67bbdd0`. Each behaviour got a failing test first, and I watched each new
+test fail before writing its change. The tests that only guard priorities (a rating beats a
+click, a version 1 backup still restores) passed from the start, as they should.
+
+Decisions the owner made at the start (the plan didn't settle them):
+
+- **Not tonight** lasts until the next 4am, local time. A click after midnight ends at 4am that
+  morning, so it covers the same night.
+- **Ask me later** offers 1 week, 1 month or 3 months, counted as 7, 30 and 90 calendar days.
+- **Never recommend** keeps the game out of every mode for good. It stays in the Library and
+  Stats, which is how it differs from Hide, and it teaches the taste model nothing. Less like this
+  is the click that does that.
+- **More / Less like this** count ±0.5, half of finishing or abandoning a game, or the same as a
+  rating of 7.75 / 3.25. A personal rating wins over the click, and so does a finished or abandoned
+  status.
+
+What landed:
+
+- Three columns on `games`: `snoozed_until` (ISO time, written by both Not tonight and Ask me
+  later), `never_recommend` (0/1), `taste_feedback` (1 / -1 / null). Older databases get them by
+  `ALTER`.
+- `server/src/lib/feedback.ts`: `snoozeUntil(period, now)`, `isSetAside`, `SET_ASIDE_SQL` and
+  `feedbackForApi`. The API speaks `never_recommend: boolean` and
+  `taste_feedback: "more" | "less" | null`, not the stored numbers.
+- `recommend()`'s `playable()` drops set-aside games, so every mode, Surprise me included, leaves
+  them out without each mode having to remember to. `RecommendOptions.now` pins the clock in tests.
+  A snooze lapses by itself, so nothing ever clears the column.
+- `PATCH /api/games/:id` takes `snooze: "tonight" | "week" | "month" | "quarter" | null`, and the
+  server works out the time. It also takes `never_recommend: boolean` (strict, like `hidden`) and
+  `taste_feedback: "more" | "less" | null`. Already completed is plain `status: "finished"`.
+- `/api/recommend` returns `setAside`: how many games the filters would offer that feedback is
+  keeping out. `/api/games?setAside=1` lists them.
+- Taste: `verdict()` is now rating, then finished/abandoned, then feedback × 0.5.
+- Backups are now version 2, adding `never_recommend` and `taste_feedback`. Snoozes are left out on
+  purpose, because one restored weeks later has either lapsed or hides a game nobody remembers
+  snoozing. Version 1 files still restore. The library export (for sharing) carries none of it,
+  and a test checks that.
+- UI: recommendation cards (`GameCard feedback`) get a row of Not tonight, an Ask me later select,
+  Never, Completed (not shown on finished games), and 👍 More / 👎 Less as `aria-pressed` toggles.
+  The four that remove the card show a toast with **Undo**. `toast()` now takes an optional
+  action, and the undo talks to the API directly, because the card has already gone. Every card,
+  wherever it's shown, carries a badge for an active snooze ("Not tonight" under 24h, otherwise
+  "Snoozed until …"), for Never recommended, and (outside Recommend) for More/Less like this, each
+  with an × to undo. Recommend shows "N games set aside … See them in the Library" under the grid,
+  which links to the Library's new **only set aside** filter (`setAside=1` in the URL).
+- The restore preview in Settings labels the two new fields.
+
+Checked in Chromium on the demo library (scratch `DATA_DIR`, wide and at 390px): Not tonight
+removed the card and showed the toast, and Undo brought the card back. Ask me later (a month)
+showed "Snoozed until Jan 12, 2027" in the Library. Never kept Celeste out of Play next, Quick
+wins, Backlog shame and Surprise me. More showed pressed. The set-aside note counted 2 and its link
+opened the Library filtered to exactly those two games. There were no page errors.
+
+Left alone, on purpose:
+
+- **Not tonight uses the server's clock.** That's the user's clock, because the app binds to
+  127.0.0.1. A server in another time zone would end the night at its own 4am.
+- **Already completed doesn't ask for a rating.** It's the same as picking Finished, and the ✎ Rate
+  panel is one click away in the Library. Undo puts the old status back but, as with any
+  finished → playing change, leaves the stale `finished_at` (session 4's note).
+- **More/Less like this doesn't touch the game's own reason string.** The change shows up as the
+  "your taste" share in the breakdown, which already explains it.
+- **The set-aside note sits under the grid**, so a long list pushes it down. Putting it above the
+  results would push every recommendation down for a line that only matters now and then.
+- **A per-game "good to dip into" override** (session 3's Deep Rock Galactic note) isn't here. It's
+  a time-mode flag, not feedback on a recommendation, and session 6's moods are a better home.
+
+For session 6 (moods and presets): presets should probably not store feedback. Snoozes and Never
+are per game and apply to every preset already. The `feedback` prop on `GameCard` is the switch
+for the recommendation-only buttons.

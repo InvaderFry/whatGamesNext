@@ -42,6 +42,7 @@ function readInitialFilters() {
     length: url.get("length") ?? DEFAULT_LENGTH,
     search: url.get("search") ?? "",
     hidden: url.get("hidden") === "1",
+    setAside: url.get("setAside") === "1",
     // 1-based in the URL, 0-based internally.
     page: Math.max(0, (Number(url.get("page")) || 1) - 1),
   };
@@ -65,6 +66,7 @@ export default function Library() {
   const [search, setSearch] = useState(initial.search);
   const [debouncedSearch, setDebouncedSearch] = useState(initial.search);
   const [includeHidden, setIncludeHidden] = useState(initial.hidden);
+  const [setAsideOnly, setSetAsideOnly] = useState(initial.setAside);
   const [page, setPage] = useState(initial.page);
   const [total, setTotal] = useState(0);
 
@@ -111,6 +113,7 @@ export default function Library() {
     if (tag) params.set("tag", tag);
     if (debouncedSearch) params.set("search", debouncedSearch);
     if (includeHidden) params.set("includeHidden", "1");
+    if (setAsideOnly) params.set("setAside", "1");
     const bucket = LENGTH_BUCKETS.find(([k]) => k === lengthBucket);
     if (bucket?.[2] != null) params.set("minLength", String(bucket[2]));
     if (bucket?.[3] != null) params.set("maxLength", String(bucket[3]));
@@ -134,7 +137,19 @@ export default function Library() {
       if (seq !== latestLoad.current) return;
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [sort, dir, store, status, genre, tag, debouncedSearch, includeHidden, lengthBucket, page]);
+  }, [
+    sort,
+    dir,
+    store,
+    status,
+    genre,
+    tag,
+    debouncedSearch,
+    includeHidden,
+    setAsideOnly,
+    lengthBucket,
+    page,
+  ]);
 
   useEffect(() => {
     void load();
@@ -161,9 +176,22 @@ export default function Library() {
       length: lengthBucket === DEFAULT_LENGTH ? null : lengthBucket,
       search: debouncedSearch,
       hidden: includeHidden ? "1" : null,
+      setAside: setAsideOnly ? "1" : null,
       page: page > 0 ? String(page + 1) : null,
     });
-  }, [sort, dir, store, status, genre, tag, lengthBucket, debouncedSearch, includeHidden, page]);
+  }, [
+    sort,
+    dir,
+    store,
+    status,
+    genre,
+    tag,
+    lengthBucket,
+    debouncedSearch,
+    includeHidden,
+    setAsideOnly,
+    page,
+  ]);
 
   const pageCount = Math.ceil(total / PAGE_SIZE);
 
@@ -289,6 +317,22 @@ export default function Library() {
             }}
           />{" "}
           show hidden
+        </label>
+        {/* Snoozed and never-recommended games, so feedback can be undone
+            without remembering which games it was given on. */}
+        <label
+          style={{ fontSize: 13, color: "var(--text-dim)" }}
+          title="Games Not tonight, Ask me later or Never is keeping out of the recommendations"
+        >
+          <input
+            type="checkbox"
+            checked={setAsideOnly}
+            onChange={(e) => {
+              setSetAsideOnly(e.target.checked);
+              setPage(0);
+            }}
+          />{" "}
+          only set aside
         </label>
       </div>
 

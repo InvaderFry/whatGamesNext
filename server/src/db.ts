@@ -51,6 +51,16 @@ export interface GameRow {
   /** Your own 1–10 score, which outranks critic ratings where it's set. */
   personal_rating: number | null;
   notes: string | null;
+  /**
+   * Recommendation feedback (see lib/feedback.ts). `snoozed_until` is an ISO
+   * time before which no recommend mode offers the game — Not tonight and Ask
+   * me later both write it. `never_recommend` keeps it out of every mode for
+   * good while leaving it in the Library, unlike `hidden`. `taste_feedback` is
+   * More like this (1) or Less like this (-1), read by the taste model.
+   */
+  snoozed_until: string | null;
+  never_recommend: 0 | 1;
+  taste_feedback: -1 | 1 | null;
 }
 
 let db: Database.Database | null = null;
@@ -114,7 +124,10 @@ const GAMES_DDL = `
       finished_at TEXT,
       queue_position INTEGER,
       personal_rating INTEGER CHECK (personal_rating IS NULL OR personal_rating BETWEEN 1 AND 10),
-      notes TEXT
+      notes TEXT,
+      snoozed_until TEXT,
+      never_recommend INTEGER NOT NULL DEFAULT 0,
+      taste_feedback INTEGER CHECK (taste_feedback IS NULL OR taste_feedback IN (-1, 1))
     );
 `;
 
@@ -180,6 +193,11 @@ function migrate(db: Database.Database) {
   if (!cols.includes("personal_rating"))
     db.exec("ALTER TABLE games ADD COLUMN personal_rating INTEGER");
   if (!cols.includes("notes")) db.exec("ALTER TABLE games ADD COLUMN notes TEXT");
+  if (!cols.includes("snoozed_until")) db.exec("ALTER TABLE games ADD COLUMN snoozed_until TEXT");
+  if (!cols.includes("never_recommend"))
+    db.exec("ALTER TABLE games ADD COLUMN never_recommend INTEGER NOT NULL DEFAULT 0");
+  if (!cols.includes("taste_feedback"))
+    db.exec("ALTER TABLE games ADD COLUMN taste_feedback INTEGER");
   for (const col of ["igdb_critic_rating", "igdb_user_rating", "igdb_id", "steam_link_appid"]) {
     if (!cols.includes(col)) db.exec(`ALTER TABLE games ADD COLUMN ${col} INTEGER`);
   }

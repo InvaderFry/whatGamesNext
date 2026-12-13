@@ -302,3 +302,52 @@ describe("all-zero weights", () => {
     expect(picks).toEqual(new Set([1, 2]));
   });
 });
+
+describe("recommendation feedback", () => {
+  const now = new Date("2026-12-13T20:00:00Z");
+  const library = [
+    game({ id: 1, title: "Snoozed", metacritic: 95, snoozed_until: "2026-12-20T20:00:00.000Z" }),
+    game({ id: 2, title: "Lapsed", metacritic: 90, snoozed_until: "2026-12-13T19:00:00.000Z" }),
+    game({ id: 3, title: "Never", metacritic: 99, never_recommend: 1 }),
+    game({ id: 4, title: "Ordinary", metacritic: 80 }),
+  ];
+  const modes = [
+    "play-next",
+    "quick-wins",
+    "backlog-shame",
+    "classics-missed",
+    "surprise",
+  ] as const;
+
+  it.each(modes)("%s leaves out snoozed and never-recommended games", (mode) => {
+    const shortAndOld = library.map((g) => ({
+      ...g,
+      hltb_main: 3,
+      release_date: "2010-01-01",
+    }));
+    for (let i = 0; i < 10; i++) {
+      const titles = recommend(shortAndOld, mode, { now }).map((r) => r.game.title);
+      expect(titles).not.toContain("Snoozed");
+      expect(titles).not.toContain("Never");
+    }
+  });
+
+  it("offers a game again once its snooze has run out", () => {
+    const titles = recommend(library, "play-next", { now }).map((r) => r.game.title);
+    expect(titles).toEqual(["Lapsed", "Ordinary"]);
+  });
+
+  it("leaves set-aside games out of Tonight and Hidden gems too", () => {
+    const underway = library.map((g) => ({
+      ...g,
+      status: "playing" as const,
+      playtime_minutes: 300,
+      steam_review_pct: 95,
+      steam_review_count: 300,
+    }));
+    for (const mode of ["tonight", "hidden-gems"] as const) {
+      const titles = recommend(underway, mode, { now }).map((r) => r.game.title);
+      expect(titles.sort()).toEqual(["Lapsed", "Ordinary"]);
+    }
+  });
+});

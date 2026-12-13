@@ -17,6 +17,14 @@ import type { GameRow } from "../db.js";
  */
 const PRIOR_STRENGTH = 4;
 
+/**
+ * What one More like this / Less like this click is worth. Half of what
+ * finishing or abandoning a game says — the same as rating it 7.75 or 3.25 —
+ * because a click on a card costs nothing, whereas playing a game to the end
+ * (or giving up on it) is the strongest evidence this model ever gets.
+ */
+const FEEDBACK_VERDICT = 0.5;
+
 /** Ratings pivot here: 10 is full approval, 1 full disapproval, 5–6 a shrug. */
 const RATING_MIDPOINT = 5.5;
 
@@ -49,7 +57,13 @@ export const EMPTY_PROFILE: TasteProfile = {
  *
  * A rating is the most direct statement available, so it wins outright where
  * there is one — also counting that game's status would be the same opinion
- * counted twice.
+ * counted twice. Then finishing or abandoning it, which is what you did rather
+ * than what you said. A More/Less like this click comes last: it's usually
+ * given before playing, and playing settles the question better.
+ *
+ * Never recommend says nothing here on purpose. It's often about the game
+ * itself ("I own it twice", "not on this PC"), not its genres; Less like this
+ * is the click that means "not this sort of thing".
  */
 function verdict(g: GameRow): number {
   if (g.personal_rating != null) {
@@ -57,6 +71,7 @@ function verdict(g: GameRow): number {
   }
   if (g.status === "finished") return 1;
   if (g.status === "abandoned") return -1;
+  if (g.taste_feedback) return g.taste_feedback * FEEDBACK_VERDICT;
   return 0;
 }
 

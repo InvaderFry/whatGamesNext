@@ -400,6 +400,15 @@ button.btn:disabled {
   font-size: 13px;
   max-width: 340px;
 }
+/* An undo toast isn't an error, so it doesn't wear the error's red. */
+.toast.has-action {
+  border-color: var(--border);
+}
+.toast button.toast-action {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+}
 .toast button {
   background: none;
   border: none;
@@ -468,6 +477,64 @@ button.btn:disabled {
 }
 .card .controls button:hover {
   color: var(--text);
+}
+
+/* Recommendation feedback. Sits at the foot of the card with the other
+   controls, so it takes over the push-down that .controls does on its own. */
+.card .feedback {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.card .feedback + .controls {
+  margin-top: 0;
+}
+.card .feedback button {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.card .feedback button:hover {
+  color: var(--text);
+}
+.card .feedback button.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.card .feedback select {
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+.badge.set-aside {
+  color: var(--mid);
+  border-color: var(--mid);
+}
+/* The × on a feedback badge: part of the pill, not a button-shaped button. */
+.badge-clear {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 0 0 6px;
+}
+
+.set-aside-note {
+  color: var(--text-dim);
+  font-size: 13px;
+  margin-top: 16px;
 }
 
 .card .actions {

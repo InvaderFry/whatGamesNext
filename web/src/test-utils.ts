@@ -31,6 +31,9 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
     personal_rating: null,
     notes: null,
     finished_at: null,
+    snoozed_until: null,
+    never_recommend: false,
+    taste_feedback: null,
     ...overrides,
   };
 }
