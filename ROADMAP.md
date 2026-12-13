@@ -5,7 +5,7 @@ whole codebase; the items already built are listed at the bottom for context.
 
 **Active plan:** [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md) sets the
 order of current work; this file stays the long-term reference.
-**Suite:** 459 tests — 340 server, 119 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
+**Suite:** 486 tests — 356 server, 130 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
 `npm run format:check`; all four should stay green.
 
 ---
@@ -66,10 +66,9 @@ Ranked by what I'd do next. Export/import used to sit at #2 here and was done fi
 only data in the app that can't be re-derived, and it was verifiable end to end in a sandbox that
 can't reach Steam.
 
-With R19–R22 done, the only cheap item left anywhere in this file is **cancelling a running
-enrichment**, at the bottom. Everything above needs a data source this sandbox can't reach, so
-whoever takes #1 should expect to build it against fixtures and leave it unconfirmed against real
-Steam — which is an argument for doing the cancel flag first, not an argument against #1.
+Cancelling a running enrichment, once the only cheap item left here, shipped in S4. Everything
+below needs a data source this sandbox can't reach, so whoever takes #1 should expect to build it
+against fixtures and leave it unconfirmed against real Steam.
 
 ### 1. Steam achievements + recently-played
 
@@ -178,6 +177,7 @@ For context on what's been touched, and so nothing gets built twice.
 | S1  | Restore refuses library exports; preview, recovery file and undo  | PR #17               |
 | S2  | Scoring correctness: Quick wins, zero weights, median, rerolls    | PR #18               |
 | S3  | Time-budget modes: Play for, Finish within, Start something new   | PR #18               |
+| S4  | Stop enrichment, retry missing lengths, edit finish dates         | PR #19               |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 
@@ -229,6 +229,5 @@ Two small things noticed earlier and still open:
 - **`.btn` was scoped to `button`**, so the first pass at the download links rendered as bare text.
   Fixed by broadening the selector, but it's the sort of thing only a screenshot catches — the
   test suite was green through both versions.
-- **Enrichment still can't be stopped** once started. A 1,500-game run is ~25 minutes and the only
-  way out is restarting the server, which the interrupted-run notice then explains. A cancel flag
-  the workers check between games would be a small, self-contained job.
+- ~~**Enrichment still can't be stopped**~~ — done in S4: **Stop enrichment** sets a flag the
+  workers check between games.

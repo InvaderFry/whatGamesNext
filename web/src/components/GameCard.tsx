@@ -23,6 +23,20 @@ function describeBreakdown(b: ScoreBreakdown): string {
     .join(" · ");
 }
 
+/** Today as YYYY-MM-DD in the user's own time zone, the date input's `max`. */
+function localToday(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * The same floor the server holds (routes/library.ts). It also keeps a date
+ * input from saving mid-typing: entering a year passes through 0002, 0020 and
+ * 0201, each a complete and valid date as far as the input is concerned.
+ */
+const EARLIEST_FINISH = "1970-01-01";
+
 function ratingClass(r: number | null): string {
   if (r == null) return "";
   if (r >= 80) return "rating-good";
@@ -120,6 +134,11 @@ export default function GameCard({
             <span className="badge">⚔ {difficultyLabel(game.effective_difficulty)}</span>
           )}
           <span className="badge">{formatPlaytime(game.playtime_minutes)}</span>
+          {game.status === "finished" && game.finished_at && (
+            <span className="badge" title="Finished on">
+              ✓ {game.finished_at.slice(0, 10)}
+            </span>
+          )}
           {game.steam_review_pct != null && (
             <span className="badge">{game.steam_review_pct}% on Steam</span>
           )}
@@ -157,6 +176,24 @@ export default function GameCard({
                 ))}
               </select>
             </label>
+            {game.status === "finished" && (
+              <label>
+                <span>Finished on</span>
+                <input
+                  type="date"
+                  disabled={busy}
+                  aria-label={`Finish date for ${game.title}`}
+                  min={EARLIEST_FINISH}
+                  max={localToday()}
+                  value={game.finished_at?.slice(0, 10) ?? ""}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === "") void patch({ finished_at: null });
+                    else if (value >= EARLIEST_FINISH) void patch({ finished_at: value });
+                  }}
+                />
+              </label>
+            )}
             <textarea
               rows={3}
               disabled={busy}

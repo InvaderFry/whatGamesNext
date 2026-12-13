@@ -60,7 +60,8 @@ scored something, that score is what the recommendations rank it by — you've p
 hasn't played it for you.
 
 The **Stats** page tracks your play history: backlog size and hours, games finished per year
-(finish dates are recorded when you mark a game finished), this year against last, hours by genre,
+(finish dates are recorded when you mark a game finished, and you can change one, or set it for a
+game you finished long ago, under **✎ Rate** on its card), this year against last, hours by genre,
 your own ratings, total playtime, and abandonment rate. Backlog hours include games of unknown
 length, costed at the median of the lengths that are known — so the figure isn't quietly understated
 by whatever HowLongToBeat had no entry for.
@@ -164,6 +165,9 @@ a `.env` file (`cp .env.example .env`) — the Settings values win when both are
    set it up), so the next run retries it on its own. The same goes for a game IGDB can't find when
    you've set up RAWG and RAWG errors. If RAWG stays down, removing its key lets those games finish.
    If a source keeps failing, Settings says so instead of reporting a clean run.
+   **Stop enrichment** ends a run after the games in progress; the rest stay queued for next time.
+   HowLongToBeat is the flakiest source, so when lengths go missing, **Retry missing lengths** asks
+   it again about just those games, without re-asking every other source.
    Already enriched with RAWG before IGDB was added? Click **Refresh game data** once to fetch IGDB
    and Steam data for the whole library. Nothing RAWG already saved is thrown away.
 3. Go to **What next?** and pick a mode.

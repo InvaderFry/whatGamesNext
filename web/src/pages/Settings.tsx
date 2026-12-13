@@ -31,6 +31,27 @@ function formatWhen(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** One line on how the last run went, worded for the kind of run it was. */
+function describeLastRun(run: NonNullable<SyncStatus["lastRun"]>, pending: number): string {
+  const failed = run.failed > 0 ? `, ${run.failed} failed` : "";
+  const when = `finished ${formatWhen(run.finishedAt)}`;
+  if (run.kind === "lengths") {
+    const stopped = run.cancelled ? " (stopped early)" : "";
+    return `Last lengths retry${stopped}: found ${run.lengthsFound ?? 0} of ${run.total}${failed}, ${when}.`;
+  }
+  if (run.cancelled) {
+    return (
+      `Last run stopped after ${run.done + run.failed} of ${plural(run.total, "game")}${failed}, ${when}. ` +
+      `${pending} still pending; starting again picks them up.`
+    );
+  }
+  // "processed", not "enriched": a game with no ratings source available is
+  // worked through successfully but deliberately stays pending.
+  return `Last run: ${plural(run.done, "game")} processed${failed}, ${when}.`;
+}
+
 /** Naming them beats a count: the usual cause is a store not synced yet, and the titles say which. */
 function describeMissing(notFound: string[]): string {
   const names = notFound.slice(0, 5).join(", ");
@@ -777,6 +798,33 @@ export default function Settings() {
               Refresh game data
             </button>
           )}
+          {lib && lib.missing_length > 0 && !enrich?.running && (
+            <button
+              className="btn secondary"
+              title="Ask HowLongToBeat again about games with no length, and nothing else"
+              disabled={busy !== null}
+              onClick={() => {
+                void run("lengths", api.retryLengths, (r) =>
+                  r.started
+                    ? `Looking up lengths for ${r.total} game${r.total === 1 ? "" : "s"}.`
+                    : "Nothing to look up.",
+                );
+              }}
+            >
+              Retry {lib.missing_length} missing length{lib.missing_length === 1 ? "" : "s"}
+            </button>
+          )}
+          {enrich?.running && (
+            <button
+              className="btn secondary"
+              disabled={busy !== null || enrich.cancelling}
+              onClick={() => {
+                void run("cancel", api.cancelEnrich, () => "Stopping enrichment.");
+              }}
+            >
+              Stop enrichment
+            </button>
+          )}
         </div>
         {status?.interrupted && !enrich?.running && (
           <p className="hint status-warn">
@@ -786,20 +834,19 @@ export default function Settings() {
           </p>
         )}
         {!enrich?.running && status?.lastRun && (
-          <p className="hint">
-            {/* "processed", not "enriched": a game with no ratings source available is
-                worked through successfully but deliberately stays pending. */}
-            Last run: {status.lastRun.done} game{status.lastRun.done === 1 ? "" : "s"} processed
-            {status.lastRun.failed > 0 && `, ${status.lastRun.failed} failed`}, finished{" "}
-            {formatWhen(status.lastRun.finishedAt)}.
-          </p>
+          <p className="hint">{describeLastRun(status.lastRun, pending)}</p>
         )}
         {enrich?.running && (
           <>
             <p className="hint">
+              {enrich.cancelling && <>Stopping after the games in progress — </>}
+              {enrich.kind === "lengths" && <>Looking up lengths: </>}
               {enrich.done + enrich.failed} / {enrich.total}
               {enrich.current && <> — currently: {enrich.current}</>}
-              {enrich.etaSeconds != null && <> — about {formatEta(enrich.etaSeconds)} left</>}
+              {/* The estimate is for the whole queue, which a stop has just abandoned. */}
+              {enrich.etaSeconds != null && !enrich.cancelling && (
+                <> — about {formatEta(enrich.etaSeconds)} left</>
+              )}
             </p>
             <div className="progress-bar">
               <div
@@ -834,7 +881,8 @@ export default function Settings() {
             {/rate limited|429/.test(enrich.hltbError ?? "")
               ? "HowLongToBeat is limiting how fast it can be searched — wait a minute, then run "
               : "HowLongToBeat has no official API, so a change to its site can break this. Run "}
-            <strong>Refresh game data</strong> later to fill the lengths in.
+            <strong>Retry missing lengths</strong> later to fill them in without redoing everything
+            else.
           </p>
         )}
         {enrich?.lastError && <p className="hint status-warn">Last error: {enrich.lastError}</p>}

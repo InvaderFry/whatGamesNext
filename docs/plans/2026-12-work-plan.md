@@ -25,7 +25,7 @@ what should I play right now?_
 | 1   | 1 — Reliability          | Data safety (backup vs share) | done (PR #17) |
 | 2   | 1 — Reliability          | Scoring correctness           | done (PR #18) |
 | 3   | 1 — Reliability          | Time-budget modes             | done (PR #18) |
-| 4   | 1 — Reliability          | Enrichment polish             | todo          |
+| 4   | 1 — Reliability          | Enrichment polish             | done (PR #19) |
 | 5   | 2 — Recommendations      | Recommendation feedback       | todo          |
 | 6   | 2 — Recommendations      | Moods + saved presets         | todo          |
 | 7   | 3 — Continue playing     | Continue-playing dashboard    | todo          |
@@ -329,3 +329,55 @@ Fixed after PR review (second round on InvaderFry/whatGamesNext#18):
 
 For session 4 and later: `remainingHours` and `isDipFriendly` are the helpers to reuse. Session 6's
 "Short and satisfying" and "Mindless" moods map closely onto `isDipFriendly`.
+
+### Session 4: enrichment polish (InvaderFry/whatGamesNext#19)
+
+Started from `main` after #18 merged. Each item got a failing test first. For the route and card
+tests, I also checked they failed with the change stashed.
+
+What landed:
+
+- **Stop enrichment.** `cancelEnrichment()` sets `progress.cancelling`, and each worker checks it
+  before taking its next game, never mid-game, so no game is left with half its sources applied.
+  The rest keep their status, so the next run picks them up. The last run records
+  `cancelled: true`, and Settings says "stopped after 5 of 22 games … N still pending". A stop is
+  not reported as an interrupted run. The time-left estimate is hidden while a run is stopping.
+  `POST /api/sync/enrich/cancel`.
+- **Retry missing lengths.** `startLengthsRetry()` runs HowLongToBeat only, over
+  `MISSING_LENGTH_WHERE` (no length, not hidden, not finished or abandoned). It never touches
+  `enrich_status`: an HLTB error mustn't mark a game failed when its other data is fine. Lengths
+  are COALESCEd as in a full run. Both kinds of run share `startRun`, so a lengths retry also
+  resets the HLTB breaker, can be stopped, and records `kind: "lengths"` and `lengthsFound`.
+  `/api/sync/status` reports `missing_length`, so Settings only shows "Retry N missing lengths"
+  when there are some. The HLTB outage warning now points there instead of to a full refresh.
+  `POST /api/sync/enrich/lengths`.
+- **Edit finish dates.** `PATCH /api/games/:id` takes `finished_at` as `YYYY-MM-DD` or null. It
+  must be a real date (2019-02-30 is refused), not before 1970, and not after tomorrow (a day of
+  time-zone slack). It's only accepted for a finished game, and it can be sent along with
+  `status: "finished"`, in which case it replaces "now". A plain date, not an invented midnight,
+  is stored, which Stats' `substr(finished_at, 1, 4)` reads as before. On the card: a "✓ date"
+  badge on finished games, and a date field in the ✎ Rate panel. The field ignores the half-typed
+  years (0002, 0201) that a date input emits while you type.
+
+Checked in Chromium on the demo library (scratch `DATA_DIR`):
+
+- Retry missing lengths ran for Deep Rock Galactic and reported "found 0 of 1, 1 failed", because
+  HLTB answers 403 from this sandbox.
+- Refresh, then Stop, reported "stopped after 5 of 22 games".
+- Setting Portal 2 to finished on 2019-05-01 moved Stats' per-year chart to 2019.
+
+The browser check also caught the stale ETA during a stop, which is now hidden.
+
+Left alone, on purpose:
+
+- **Previewing ambiguous title matches during Epic/manual imports** (the plan's "if there's
+  room"). It needs a dry-run import path and a confirm step in Settings, which is its own feature.
+  Syncs already list every cross-store merge afterwards, so nothing merges unseen. A good fit
+  for session 8, which needs careful title matching for library comparison anyway.
+- **The HLTB "keeps failing" warning outlives the run** that raised it, until the next run resets
+  it. That's existing behaviour, and the wording now points at the lengths retry.
+- **Moving a finished game back to playing keeps its old finish date** (hidden, and back if it's
+  finished again). The date is only refused for a game that isn't finished.
+
+For session 5: `startRun(kind, games, work, onError)` in `lib/enrich.ts` is the place for any new
+kind of background run.

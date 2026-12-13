@@ -16,6 +16,9 @@ import {
   getInterruptedRun,
   retryFailed,
   refreshAll,
+  cancelEnrichment,
+  startLengthsRetry,
+  MISSING_LENGTH_WHERE,
 } from "../lib/enrich.js";
 import { env } from "../env.js";
 import { getSetting } from "../lib/settings.js";
@@ -92,6 +95,16 @@ syncRouter.post("/sync/enrich/refresh", (_req, res) => {
   res.json({ requeued, ...startEnrichment() });
 });
 
+/** Ask HowLongToBeat again about games still missing a length, and nothing else. */
+syncRouter.post("/sync/enrich/lengths", (_req, res) => {
+  res.json({ ...startLengthsRetry(), progress: getEnrichProgress() });
+});
+
+/** Stop the current run after the games in flight; the rest stay queued. */
+syncRouter.post("/sync/enrich/cancel", (_req, res) => {
+  res.json({ ...cancelEnrichment(), progress: getEnrichProgress() });
+});
+
 syncRouter.get("/sync/status", (_req, res) => {
   const db = getDb();
   const counts = db
@@ -103,7 +116,8 @@ syncRouter.get("/sync/status", (_req, res) => {
         SUM(CASE WHEN store IN ('gog','itch','other') THEN 1 ELSE 0 END) AS other,
         SUM(CASE WHEN enrich_status = 'done' THEN 1 ELSE 0 END) AS enriched,
         SUM(CASE WHEN enrich_status = 'failed' THEN 1 ELSE 0 END) AS enrich_failed,
-        SUM(CASE WHEN enrich_status = 'pending' THEN 1 ELSE 0 END) AS enrich_pending
+        SUM(CASE WHEN enrich_status = 'pending' THEN 1 ELSE 0 END) AS enrich_pending,
+        SUM(CASE WHEN ${MISSING_LENGTH_WHERE} THEN 1 ELSE 0 END) AS missing_length
       FROM games`,
     )
     .get();

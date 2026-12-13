@@ -29,6 +29,11 @@ export interface Game {
   /** Your own 1–10 score, which outranks critic ratings where it's set. */
   personal_rating: number | null;
   notes: string | null;
+  /**
+   * When it was finished: a full timestamp when the status change wrote it, or
+   * a plain YYYY-MM-DD when you set it by hand. Null when nobody knows.
+   */
+  finished_at: string | null;
 }
 
 export const STORE_LABEL: Record<Game["store"], string> = {
@@ -101,9 +106,16 @@ export interface SyncStatus {
     enriched: number;
     enrich_failed: number;
     enrich_pending: number;
+    /** Games a lengths-only retry would ask HowLongToBeat about. */
+    missing_length: number;
   };
   enrichment: {
     running: boolean;
+    /** "lengths" is a HowLongToBeat-only retry; "full" asks every source. */
+    kind: "full" | "lengths";
+    /** A stop was asked for; the games in flight are finishing. */
+    cancelling: boolean;
+    lengthsFound: number;
     total: number;
     done: number;
     failed: number;
@@ -116,7 +128,16 @@ export interface SyncStatus {
     rawgUnavailable: boolean;
     etaSeconds: number | null;
   };
-  lastRun: { finishedAt: string; total: number; done: number; failed: number } | null;
+  lastRun: {
+    finishedAt: string;
+    total: number;
+    done: number;
+    failed: number;
+    /** Absent on runs recorded before these existed: read as a full, uncancelled run. */
+    kind?: "full" | "lengths";
+    cancelled?: boolean;
+    lengthsFound?: number;
+  } | null;
   /** Set when a previous run died mid-flight — the server restarted while enriching. */
   interrupted: { startedAt: string; total: number } | null;
   config: {
@@ -263,6 +284,7 @@ export const api = {
       difficulty_override: number | null;
       personal_rating: number | null;
       notes: string | null;
+      finished_at: string | null;
     }>,
   ) =>
     request<Game>(`/api/games/${id}`, {
@@ -317,6 +339,10 @@ export const api = {
     request<{ requeued: number }>("/api/sync/enrich/retry-failed", { method: "POST" }),
   refreshEnrich: () =>
     request<{ requeued: number }>("/api/sync/enrich/refresh", { method: "POST" }),
+  retryLengths: () =>
+    request<{ started: boolean; total: number }>("/api/sync/enrich/lengths", { method: "POST" }),
+  cancelEnrich: () =>
+    request<{ cancelling: boolean }>("/api/sync/enrich/cancel", { method: "POST" }),
   /** A plain link, so the browser saves the file rather than the app buffering it. */
   exportUrl: (format: "json" | "csv") => `/api/export?format=${format}`,
   libraryExportUrl: (format: LibraryExportFormat, opts: LibraryExportOptions, download = true) => {
