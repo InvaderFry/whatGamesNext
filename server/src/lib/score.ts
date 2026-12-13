@@ -2,6 +2,7 @@ import type { GameRow } from "../db.js";
 import { tasteScore, EMPTY_PROFILE, type TasteProfile } from "./taste.js";
 import {
   describeTime,
+  fitsWithin,
   isDipFriendly,
   isUnstarted,
   pastEstimate,
@@ -252,14 +253,21 @@ export function recommend(
         shortTimeMode === "finish-within" && budget != null && budget > 0
           ? budget
           : QUICK_WIN_DEFAULT_MAX_HOURS;
+      // The length that has to fit. Finish within means what's *left*, the same
+      // as everywhere else; past the estimate that's unknown, so the game can't
+      // be promised to fit and stays out. Play for caps the whole game instead,
+      // because the session decides how much of it gets played tonight.
+      const lengthToFit = (g: GameRow) =>
+        shortTimeMode === "finish-within" ? remainingHours(g) : g.hltb_main;
       return (
         pool
           .filter((g) => {
             const rating = effectiveRating(g);
+            const length = lengthToFit(g);
             return (
               (rating == null || rating >= QUICK_WIN_MIN_RATING) &&
-              g.hltb_main != null &&
-              g.hltb_main <= maxHours &&
+              length != null &&
+              fitsWithin(length, maxHours) &&
               g.playtime_minutes < 120
             );
           })
@@ -270,7 +278,9 @@ export function recommend(
             // the rating term so the *worse* game won. Relative to the cap the
             // factor stays in [0.5, 1], so length can halve a score but never
             // invert it, and a higher rating always wins at equal length.
-            const shortness = 1 - (0.5 * (g.hltb_main ?? 0)) / maxHours;
+            // min() keeps a length that fit only by HOURS_EPSILON from dipping
+            // the factor a hair below 0.5.
+            const shortness = 1 - (0.5 * Math.min(lengthToFit(g) ?? 0, maxHours)) / maxHours;
             // Play for: a game that suits the sitting (dip-in, or done in one go)
             // keeps its score; a story game too long for it can lose half. Like
             // shortness, this scales and never inverts, so ratings stay ordered.

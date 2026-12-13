@@ -357,6 +357,13 @@ describe("GET /api/recommend", () => {
     }
   });
 
+  it("rejects a repeated mode or time parameter rather than defaulting it", async () => {
+    for (const q of ["time=bogus&time=finish-within", "time=", "mode=bogus&mode=play-next"]) {
+      const res = await request(app).get(`/api/recommend?${q}`);
+      expect(res.status, q).toBe(400);
+    }
+  });
+
   it("clamps an absurd limit instead of serializing the whole library", async () => {
     seed(
       Array.from({ length: 210 }, (_, i) => ({

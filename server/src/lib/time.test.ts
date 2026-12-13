@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isDipFriendly, remainingHours, timeFit } from "./time.js";
+import { describeTime, isDipFriendly, remainingHours, timeFit } from "./time.js";
 import type { GameRow } from "../db.js";
 
 function game(overrides: Partial<GameRow>): GameRow {
@@ -116,5 +116,30 @@ describe("timeFit", () => {
     it("stays neutral about an unknown length", () => {
       expect(timeFit(unknown, "start-new", null)).toBe(0.5);
     });
+  });
+});
+
+describe("fitting exactly", () => {
+  // 1.1h − 36m is 0.5000000000000001h in floating point, which used to miss a
+  // 30-minute budget by a rounding error and drop the fit from 1 to 0.25.
+  const exact = game({
+    hltb_main: 1.1,
+    playtime_minutes: 36,
+    genres: JSON.stringify(["Adventure"]),
+  });
+
+  it("counts a game with exactly the session left as done in one sitting", () => {
+    expect(timeFit(exact, "play-for", 0.5)).toBe(1);
+    expect(describeTime(exact, "play-for", 0.5)).toBe("done in one sitting");
+  });
+
+  it("counts it as fitting a finish-within budget too", () => {
+    expect(timeFit(exact, "finish-within", 0.5)).toBe(1);
+    expect(describeTime(exact, "finish-within", 0.5)).toMatch(/fits your budget/);
+  });
+
+  it("doesn't call a game finished to the minute 'past the estimate'", () => {
+    const done = game({ hltb_main: 1.1, playtime_minutes: 66 });
+    expect(remainingHours(done)).toBe(0);
   });
 });

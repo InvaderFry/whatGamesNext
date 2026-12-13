@@ -81,13 +81,16 @@ function toApi(g: GameRow) {
 
 recommendRouter.get("/recommend", (req, res) => {
   const q = req.query;
-  const mode = (typeof q.mode === "string" ? q.mode : "play-next") as RecommendMode;
+  // The default applies only when a parameter is absent. A repeated one arrives
+  // as an array, and treating that as "absent" let `?time=bogus&time=…` through
+  // on the default; anything supplied has to be one valid string.
+  const mode = (q.mode === undefined ? "play-next" : q.mode) as RecommendMode;
   if (!MODES.includes(mode)) {
     return res.status(400).json({ error: `mode must be one of: ${MODES.join(", ")}` });
   }
   // Absent means finish-within: the reading the budget always had for a game
   // not yet started, so an old bookmark or script ranks the way it used to.
-  const timeMode = (typeof q.time === "string" ? q.time : "finish-within") as TimeMode;
+  const timeMode = (q.time === undefined ? "finish-within" : q.time) as TimeMode;
   if (!TIME_MODES.includes(timeMode)) {
     return res.status(400).json({ error: `time must be one of: ${TIME_MODES.join(", ")}` });
   }

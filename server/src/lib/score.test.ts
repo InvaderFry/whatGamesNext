@@ -233,6 +233,33 @@ describe("scoring across time budgets", () => {
   }
 });
 
+describe("quick-wins under finish-within", () => {
+  it("fits on time left, so a game 90 minutes into a 2h story fits 30 minutes", () => {
+    const started = game({
+      id: 1,
+      title: "Nearly Done",
+      metacritic: 85,
+      hltb_main: 2,
+      playtime_minutes: 90,
+    });
+    const ids = recommend([started], "quick-wins", { budgetHours: 0.5, timeMode: "finish-within" });
+    expect(ids.map((r) => r.game.id)).toEqual([1]);
+  });
+
+  it("leaves out a game played past its estimate, whose time left is unknown", () => {
+    const overrun = game({
+      id: 2,
+      title: "Overrun",
+      metacritic: 85,
+      hltb_main: 0.5,
+      playtime_minutes: 60,
+    });
+    expect(
+      recommend([overrun], "quick-wins", { budgetHours: 0.5, timeMode: "finish-within" }),
+    ).toEqual([]);
+  });
+});
+
 describe("quick-wins with unrated games", () => {
   it("ranks every qualifying rated game above every unrated one, however short", () => {
     const unrated = game({ id: 1, title: "Unrated Short", hltb_main: 1 });

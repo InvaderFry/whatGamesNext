@@ -63,6 +63,19 @@ const STORY_SITTING_HOURS = 2;
  */
 const LONG_GAME_HOURS = 40;
 
+/**
+ * Slack for comparing hours. Lengths arrive in tenths of an hour and playtime
+ * in minutes, so 1.1h − 36m comes out as 0.5000000000000001h and missed a 30m
+ * budget by a rounding error. A millionth of an hour (under 4ms) is far below
+ * anything either source can express and far above float noise at these sizes.
+ */
+const HOURS_EPSILON = 1e-6;
+
+/** True when `hours` fits within `budget`, allowing for float rounding. */
+export function fitsWithin(hours: number, budget: number): boolean {
+  return hours <= budget + HOURS_EPSILON;
+}
+
 function list(json: string): string[] {
   try {
     const parsed: unknown = JSON.parse(json);
@@ -79,15 +92,13 @@ function list(json: string): string[] {
  * done; past the estimate, nobody knows what's left.
  */
 export function remainingHours(g: GameRow): number | null {
-  if (g.hltb_main == null) return null;
-  const played = g.playtime_minutes / 60;
-  if (played > g.hltb_main) return null;
-  return g.hltb_main - played;
+  if (g.hltb_main == null || pastEstimate(g)) return null;
+  return Math.max(0, g.hltb_main - g.playtime_minutes / 60);
 }
 
 /** True when the game has been played past its main-story estimate. */
 export function pastEstimate(g: GameRow): boolean {
-  return g.hltb_main != null && g.playtime_minutes / 60 > g.hltb_main;
+  return g.hltb_main != null && !fitsWithin(g.playtime_minutes / 60, g.hltb_main);
 }
 
 /**
@@ -107,8 +118,8 @@ export function isDipFriendly(g: GameRow): boolean | null {
  */
 export function lengthFitScore(hours: number | null, budgetHours: number | null): number {
   if (hours == null || budgetHours == null || budgetHours <= 0) return 0.5;
+  if (fitsWithin(hours, budgetHours)) return 1;
   const ratio = hours / budgetHours;
-  if (ratio <= 1) return 1; // fits in the budget
   return Math.max(0, 1 - (ratio - 1) / 2); // 3x over budget → 0
 }
 
@@ -116,7 +127,7 @@ export function lengthFitScore(hours: number | null, budgetHours: number | null)
 function sessionFit(g: GameRow, sessionHours: number | null): number {
   if (sessionHours == null || sessionHours <= 0) return 0.5;
   const left = remainingHours(g);
-  if (left != null && left <= sessionHours) return 1; // done in one sitting
+  if (left != null && fitsWithin(left, sessionHours)) return 1; // done in one sitting
   const dip = isDipFriendly(g);
   if (dip === true) return 1;
   if (dip === null) return 0.5;
@@ -162,14 +173,16 @@ export function describeTime(
   if (pastEstimate(g)) return `past the ${g.hltb_main}h estimate — time left unknown`;
   switch (mode) {
     case "play-for":
-      if (budgetHours && left != null && left <= budgetHours) return "done in one sitting";
+      if (budgetHours && left != null && fitsWithin(left, budgetHours)) {
+        return "done in one sitting";
+      }
       if (isDipFriendly(g)) return "good to dip into";
       return g.hltb_main != null ? `${g.hltb_main}h main story` : null;
     case "finish-within": {
       if (left == null) return null;
       const started = g.playtime_minutes > 0 && g.hltb_main != null && left < g.hltb_main;
       const amount = started ? `about ${Math.round(left * 10) / 10}h left` : `${g.hltb_main}h`;
-      if (budgetHours && left <= budgetHours) return `${amount} — fits your budget`;
+      if (budgetHours && fitsWithin(left, budgetHours)) return `${amount} — fits your budget`;
       return started ? amount : `${g.hltb_main}h main story`;
     }
     case "start-new":

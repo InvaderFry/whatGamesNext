@@ -313,5 +313,19 @@ Left alone, on purpose:
   the honest answer. Play for is the mode that gives a useful order there.
 - The time mode isn't in the URL. Recommend never used URL state, and adding it is its own change.
 
+Fixed after PR review (second round on InvaderFry/whatGamesNext#18):
+
+- **Quick wins under Finish within fitted on total length.** It dropped a 2h game 90 minutes in,
+  even with 30 minutes left, and kept a 30m game played for an hour, whose time left is unknown. It
+  now uses `remainingHours` for the filter and for shortness, and leaves out games past their
+  estimate. Play for still caps the whole game at 12h.
+- **Float rounding broke exact fits.** 1.1h − 36m is 0.5000000000000001h, which missed a 30m
+  budget, so the fit dropped from 1 to 0.25. Every hours comparison in `time.ts` (and the Quick
+  wins filter) now goes through `fitsWithin`, which allows 1e-6h of slack.
+- **A repeated `time` (or `mode`) parameter skipped validation.** Express hands a repeated
+  parameter over as an array, and that read as "absent", so it got the default. Now the default
+  applies only when the parameter really is absent, and anything else must be one valid string or
+  the request gets a 400. `mode` had the same flaw, which the review didn't mention.
+
 For session 4 and later: `remainingHours` and `isDipFriendly` are the helpers to reuse. Session 6's
 "Short and satisfying" and "Mindless" moods map closely onto `isDipFriendly`.
