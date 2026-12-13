@@ -200,6 +200,63 @@ describe("GET /api/games/facets", () => {
 });
 
 describe("PATCH /api/games/:id", () => {
+  describe("finish date", () => {
+    const patch = (body: object) => request(app).patch("/api/games/1").send(body);
+    const finishedAt = () =>
+      (
+        getDb().prepare("SELECT finished_at FROM games WHERE id = 1").get() as {
+          finished_at: string | null;
+        }
+      ).finished_at;
+
+    it("lets a finished game's date be set to when it actually happened", async () => {
+      seed([{ title: "Old Favourite", status: "finished" }]);
+      const res = await patch({ finished_at: "2019-05-01" });
+      expect(res.status).toBe(200);
+      expect(res.body.finished_at).toBe("2019-05-01");
+
+      // And the Stats page files it under the right year.
+      const stats = await request(app).get("/api/stats");
+      expect(stats.body.finishedByYear).toEqual([{ year: "2019", n: 1 }]);
+    });
+
+    it("takes the date along with marking a game finished, instead of today", async () => {
+      seed([{ title: "Finished Years Ago" }]);
+      await patch({ status: "finished", finished_at: "2015-11-10" });
+      expect(finishedAt()).toBe("2015-11-10");
+    });
+
+    it("can clear a date that isn't known", async () => {
+      seed([{ title: "Can't Remember", status: "finished" }]);
+      await patch({ finished_at: "2019-05-01" });
+      const res = await patch({ finished_at: null });
+      expect(res.status).toBe(200);
+      expect(finishedAt()).toBeNull();
+    });
+
+    it("refuses a date on a game that isn't finished", async () => {
+      seed([{ title: "Still Playing", status: "playing" }]);
+      expect((await patch({ finished_at: "2019-05-01" })).status).toBe(400);
+      expect(finishedAt()).toBeNull();
+    });
+
+    it("refuses dates that aren't real, are in the future, or aren't dates at all", async () => {
+      seed([{ title: "Done", status: "finished" }]);
+      const tomorrowPlusOne = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
+      for (const bad of [
+        "2019-02-30",
+        "2019-5-1",
+        "yesterday",
+        20190501,
+        tomorrowPlusOne,
+        "1969-12-31",
+      ]) {
+        expect((await patch({ finished_at: bad })).status, String(bad)).toBe(400);
+      }
+      expect(finishedAt()).toBeNull();
+    });
+  });
+
   it("updates status and returns the updated game", async () => {
     seed([{ title: "Hades" }]);
     const res = await request(app).patch("/api/games/1").send({ status: "playing" });
@@ -886,6 +943,30 @@ describe("sync routes", () => {
 
     const status = await request(app).get("/api/sync/status");
     expect(status.body.library.enriched).toBe(0);
+  });
+
+  it("counts the games a lengths-only retry would ask about", async () => {
+    seed([
+      { title: "Missing" },
+      { title: "Has One", hltb_main: 10 },
+      { title: "Hidden", hidden: 1 },
+      { title: "Done With It", status: "finished" },
+    ]);
+    const res = await request(app).get("/api/sync/status");
+    expect(res.body.library.missing_length).toBe(1);
+  });
+
+  it("POST /api/sync/enrich/lengths does nothing when no length is missing", async () => {
+    seed([{ title: "Has One", hltb_main: 10 }]);
+    const res = await request(app).post("/api/sync/enrich/lengths");
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ started: false, total: 0 });
+  });
+
+  it("POST /api/sync/enrich/cancel reports when there was nothing to cancel", async () => {
+    const res = await request(app).post("/api/sync/enrich/cancel");
+    expect(res.status).toBe(200);
+    expect(res.body.cancelling).toBe(false);
   });
 
   it("GET /api/sync/status reports library counts and enrichment state", async () => {

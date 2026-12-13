@@ -30,6 +30,7 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
     queue_position: null,
     personal_rating: null,
     notes: null,
+    finished_at: null,
     ...overrides,
   };
 }

@@ -180,4 +180,51 @@ describe("GameCard", () => {
     expect(screen.queryByAltText("Hades cover art")).not.toBeInTheDocument();
     expect(screen.getAllByText("Hades").length).toBeGreaterThan(1); // placeholder + title
   });
+
+  describe("finish date", () => {
+    const finished = makeGame({ status: "finished", finished_at: "2026-03-14T20:11:00.000Z" });
+
+    it("shows when a finished game was finished, and lets you change it", async () => {
+      const user = userEvent.setup();
+      patchGame.mockResolvedValue({ ...finished, finished_at: "2019-05-01" });
+      render(<GameCard game={finished} />);
+      expect(screen.getByTitle("Finished on")).toHaveTextContent("2026-03-14");
+
+      await user.click(screen.getByRole("button", { name: /rating and notes for Hades/ }));
+      const input = screen.getByLabelText("Finish date for Hades");
+      expect(input).toHaveValue("2026-03-14");
+
+      fireEvent.change(input, { target: { value: "2019-05-01" } });
+      expect(patchGame).toHaveBeenCalledWith(1, { finished_at: "2019-05-01" });
+      expect(await screen.findByTitle("Finished on")).toHaveTextContent("2019-05-01");
+    });
+
+    it("clears the date when the field is emptied", async () => {
+      const user = userEvent.setup();
+      patchGame.mockResolvedValue({ ...finished, finished_at: null });
+      render(<GameCard game={finished} />);
+      await user.click(screen.getByRole("button", { name: /rating and notes for Hades/ }));
+      fireEvent.change(screen.getByLabelText("Finish date for Hades"), { target: { value: "" } });
+      expect(patchGame).toHaveBeenCalledWith(1, { finished_at: null });
+    });
+
+    it("doesn't send a half-typed year", async () => {
+      const user = userEvent.setup();
+      render(<GameCard game={finished} />);
+      await user.click(screen.getByRole("button", { name: /rating and notes for Hades/ }));
+      // Typing a year into a date field passes through 0002, 0020, 0201 first.
+      fireEvent.change(screen.getByLabelText("Finish date for Hades"), {
+        target: { value: "0201-05-01" },
+      });
+      expect(patchGame).not.toHaveBeenCalled();
+    });
+
+    it("has no date to edit on a game that isn't finished", async () => {
+      const user = userEvent.setup();
+      render(<GameCard game={makeGame({ status: "playing" })} />);
+      await user.click(screen.getByRole("button", { name: /rating and notes for Hades/ }));
+      expect(screen.queryByLabelText("Finish date for Hades")).not.toBeInTheDocument();
+      expect(screen.queryByTitle("Finished on")).not.toBeInTheDocument();
+    });
+  });
 });

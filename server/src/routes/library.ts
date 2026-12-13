@@ -97,6 +97,36 @@ libraryRouter.get("/games/facets", (_req, res) => {
   });
 });
 
+/**
+ * Earliest finish date accepted. Nothing in a game library was finished before
+ * home consoles existed, so an earlier date is a typo, not history.
+ */
+const EARLIEST_FINISH = "1970-01-01";
+
+/**
+ * A finish date is a calendar day, `YYYY-MM-DD`, with no time attached: someone
+ * filling in when they beat a game years ago knows the day at best, and an
+ * invented midnight would only shift years at New Year across time zones.
+ * Stats groups by `substr(finished_at, 1, 4)`, which reads this and the full
+ * timestamps a status change writes alike. Returns an error message, or null.
+ */
+function finishDateError(value: unknown): string | null {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return "finished_at must be a date as YYYY-MM-DD, or null";
+  }
+  // Round-tripping catches 2019-02-30, which Date would quietly roll into March.
+  const parsed = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+    return "finished_at is not a real date";
+  }
+  if (value < EARLIEST_FINISH) return `finished_at can't be before ${EARLIEST_FINISH}`;
+  // A day of slack: the server's UTC "today" can be the user's yesterday or
+  // tomorrow, and a game finished tonight shouldn't be refused for it.
+  const latest = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  if (value > latest) return "finished_at can't be in the future";
+  return null;
+}
+
 libraryRouter.patch("/games/:id", (req, res) => {
   const id = Number(req.params.id);
   const db = getDb();
@@ -109,6 +139,7 @@ libraryRouter.patch("/games/:id", (req, res) => {
     difficulty_override: number | null;
     personal_rating: number | null;
     notes: string | null;
+    finished_at: string | null;
   }>;
 
   const sets: string[] = [];
@@ -122,7 +153,9 @@ libraryRouter.patch("/games/:id", (req, res) => {
     if (body.status !== game.status) {
       sets.push("status_changed_at = @now");
       params.now = new Date().toISOString();
-      if (body.status === "finished") {
+      // A date sent alongside wins: marking a game finished years after the
+      // fact shouldn't file it under today.
+      if (body.status === "finished" && body.finished_at === undefined) {
         sets.push("finished_at = @now");
       }
     }
@@ -168,6 +201,20 @@ libraryRouter.patch("/games/:id", (req, res) => {
     const trimmed = body.notes?.trim();
     sets.push("notes = @notes");
     params.notes = trimmed ? trimmed.slice(0, 2000) : null;
+  }
+  if (body.finished_at !== undefined) {
+    // Only a finished game has a finish date. Leaving a stale one on a game
+    // moved back to playing is existing behaviour (it returns if the game is
+    // finished again); setting one on a game that was never finished is not.
+    if ((body.status ?? game.status) !== "finished") {
+      return res.status(400).json({ error: "only a finished game has a finish date" });
+    }
+    if (body.finished_at !== null) {
+      const error = finishDateError(body.finished_at);
+      if (error) return res.status(400).json({ error });
+    }
+    sets.push("finished_at = @finishedAt");
+    params.finishedAt = body.finished_at;
   }
   if (!sets.length) return res.status(400).json({ error: "nothing to update" });
 

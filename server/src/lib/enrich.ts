@@ -29,8 +29,20 @@ import { getSetting } from "./settings.js";
  *   - HowLongToBeat (keyless, unofficial): lengths.
  */
 
+/**
+ * What a run does: "full" asks every source about pending games; "lengths"
+ * asks only HowLongToBeat, about games still missing a length, and leaves
+ * enrichment status alone.
+ */
+export type RunKind = "full" | "lengths";
+
 export interface EnrichProgress {
   running: boolean;
+  kind: RunKind;
+  /** Set by a cancel: the games in flight finish, and no new one is started. */
+  cancelling: boolean;
+  /** Lengths runs only: how many games got a length this run. */
+  lengthsFound: number;
   total: number;
   done: number;
   failed: number;
@@ -56,6 +68,10 @@ export interface LastRun {
   total: number;
   done: number;
   failed: number;
+  /** Missing on runs recorded before these fields existed; read as "full" and false. */
+  kind?: RunKind;
+  cancelled?: boolean;
+  lengthsFound?: number;
 }
 
 /** A run that was recorded as started but never finished — the process died mid-run. */
@@ -90,6 +106,9 @@ const LAST_RUN_KEY = "enrich:last_run";
 
 const progress = {
   running: false,
+  kind: "full" as RunKind,
+  cancelling: false,
+  lengthsFound: 0,
   total: 0,
   done: 0,
   failed: 0,
@@ -191,9 +210,64 @@ export function startEnrichment(): { started: boolean } {
     .prepare("SELECT * FROM games WHERE enrich_status = 'pending'")
     .all() as GameRow[];
   if (!pending.length) return { started: false };
+  startRun("full", pending, enrichOne, markFailed);
+  return { started: true };
+}
 
+/** The games a lengths-only run asks about; see startLengthsRetry. */
+export const MISSING_LENGTH_WHERE =
+  "hltb_main IS NULL AND hidden = 0 AND status NOT IN ('finished', 'abandoned')";
+
+/**
+ * Ask HowLongToBeat again about games with no length, without re-running
+ * everything else. HLTB is the flakiest source, and its breaker trips for a
+ * whole run; until now the only way to fill the gaps afterwards was a full
+ * refresh, re-asking IGDB, RAWG and Steam about games they'd already answered.
+ *
+ * Only games a length is used for: hidden, finished and abandoned games are
+ * never recommended, and a 1,500-game library shouldn't spend half an hour of
+ * HLTB's rate limit on them.
+ */
+export function startLengthsRetry(): { started: boolean; total: number } {
+  if (progress.running) return { started: false, total: 0 };
+  const missing = getDb()
+    .prepare(`SELECT * FROM games WHERE ${MISSING_LENGTH_WHERE}`)
+    .all() as GameRow[];
+  if (!missing.length) return { started: false, total: 0 };
+  // An HLTB error here says nothing about the game's other data, so it must
+  // not mark the row failed the way a full run's error does.
+  startRun("lengths", missing, lengthsOne, () => {});
+  return { started: true, total: missing.length };
+}
+
+/**
+ * Stop the current run between games. The ones already in flight finish —
+ * cutting a game off mid-write would leave half its sources applied — and the
+ * rest keep whatever status they had, so the next run picks them up.
+ */
+export function cancelEnrichment(): { cancelling: boolean } {
+  if (!progress.running) return { cancelling: false };
+  progress.cancelling = true;
+  return { cancelling: true };
+}
+
+function markFailed(game: GameRow, err: unknown): void {
+  getDb()
+    .prepare("UPDATE games SET enrich_status = 'failed', enrich_error = ? WHERE id = ?")
+    .run(String(err), game.id);
+}
+
+function startRun(
+  kind: RunKind,
+  games: GameRow[],
+  work: (game: GameRow) => Promise<void>,
+  onError: (game: GameRow, err: unknown) => void,
+): void {
   progress.running = true;
-  progress.total = pending.length;
+  progress.kind = kind;
+  progress.cancelling = false;
+  progress.lengthsFound = 0;
+  progress.total = games.length;
   progress.done = 0;
   progress.failed = 0;
   progress.lastError = null;
@@ -209,45 +283,47 @@ export function startEnrichment(): { started: boolean } {
   for (const limiter of Object.values(limiters)) limiter.reset();
 
   const startedAt = new Date().toISOString();
-  writeMeta(RUNNING_KEY, JSON.stringify({ startedAt, total: pending.length }));
+  writeMeta(RUNNING_KEY, JSON.stringify({ startedAt, total: games.length }));
 
-  void runQueue(pending).finally(() => {
+  const queue = [...games];
+  const workers = Array.from({ length: CONCURRENCY }, () => worker(queue, work, onError));
+  void Promise.all(workers).finally(() => {
+    const lastRun: LastRun = {
+      finishedAt: new Date().toISOString(),
+      total: progress.total,
+      done: progress.done,
+      failed: progress.failed,
+      kind: progress.kind,
+      cancelled: progress.cancelling,
+      lengthsFound: progress.lengthsFound,
+    };
     progress.running = false;
+    progress.cancelling = false;
     progress.current = null;
     getDb().prepare("DELETE FROM sync_meta WHERE key = ?").run(RUNNING_KEY);
-    writeMeta(
-      LAST_RUN_KEY,
-      JSON.stringify({
-        finishedAt: new Date().toISOString(),
-        total: progress.total,
-        done: progress.done,
-        failed: progress.failed,
-      }),
-    );
+    writeMeta(LAST_RUN_KEY, JSON.stringify(lastRun));
   });
-  return { started: true };
 }
 
-async function runQueue(games: GameRow[]) {
-  const queue = [...games];
-  await Promise.all(Array.from({ length: CONCURRENCY }, () => worker(queue)));
-}
-
-async function worker(queue: GameRow[]) {
+async function worker(
+  queue: GameRow[],
+  work: (game: GameRow) => Promise<void>,
+  onError: (game: GameRow, err: unknown) => void,
+) {
   for (;;) {
+    // Checked before taking a game, never mid-game: see cancelEnrichment.
+    if (progress.cancelling) return;
     const game = queue.shift();
     if (!game) return;
     // With several games in flight this is whichever started most recently.
     progress.current = game.title;
     try {
-      await enrichOne(game);
+      await work(game);
       progress.done++;
     } catch (err) {
       progress.failed++;
       progress.lastError = `${game.title}: ${err instanceof Error ? err.message : String(err)}`;
-      getDb()
-        .prepare("UPDATE games SET enrich_status = 'failed', enrich_error = ? WHERE id = ?")
-        .run(String(err), game.id);
+      onError(game, err);
     }
   }
 }
@@ -310,6 +386,37 @@ function union(...lists: string[][]): string[] {
 }
 
 const MAX_TAGS = 30;
+
+/**
+ * The HLTB half of a game, on its own. Throws when HLTB errored or its breaker
+ * is open, so the run counts the game as failed rather than as checked; a clean
+ * "no match" returns normally. Lengths are COALESCEd like a full run's.
+ */
+async function lengthsOne(game: GameRow): Promise<void> {
+  if (!progress.hltbUnavailable) await limiters.hltb.take();
+  if (progress.hltbUnavailable) throw new Error("HowLongToBeat is unavailable");
+  let hltb;
+  try {
+    hltb = await lookupHltb(game.title);
+    hltbConsecutiveErrors = 0;
+  } catch (err) {
+    progress.hltbError = err instanceof Error ? err.message : String(err);
+    hltbConsecutiveErrors++;
+    if (hltbConsecutiveErrors >= HLTB_UNAVAILABLE_AFTER) progress.hltbUnavailable = true;
+    throw err;
+  }
+  if (hltb?.main == null) return;
+  getDb()
+    .prepare(
+      `UPDATE games SET
+        hltb_main = COALESCE(@main, hltb_main),
+        hltb_extra = COALESCE(@extra, hltb_extra),
+        hltb_completionist = COALESCE(@completionist, hltb_completionist)
+      WHERE id = @id`,
+    )
+    .run({ id: game.id, main: hltb.main, extra: hltb.extra, completionist: hltb.completionist });
+  progress.lengthsFound++;
+}
 
 async function enrichOne(game: GameRow) {
   const db = getDb();

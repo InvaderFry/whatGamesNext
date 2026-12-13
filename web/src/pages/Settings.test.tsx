@@ -14,6 +14,8 @@ vi.mock("../api", async (importOriginal) => {
       settings: vi.fn(),
       syncSteam: vi.fn(),
       startEnrich: vi.fn(),
+      cancelEnrich: vi.fn(),
+      retryLengths: vi.fn(),
       previewRestore: vi.fn(),
       restoreBackup: vi.fn(),
       undoRestore: vi.fn(),
@@ -25,6 +27,8 @@ vi.mock("../api", async (importOriginal) => {
 const syncStatus = vi.mocked(api.syncStatus);
 const syncSteam = vi.mocked(api.syncSteam);
 const startEnrich = vi.mocked(api.startEnrich);
+const cancelEnrich = vi.mocked(api.cancelEnrich);
+const retryLengths = vi.mocked(api.retryLengths);
 const previewRestore = vi.mocked(api.previewRestore);
 const restoreBackup = vi.mocked(api.restoreBackup);
 const undoRestore = vi.mocked(api.undoRestore);
@@ -50,8 +54,9 @@ const RECOVERY = "before-restore-2026-12-13T10-00-00-000Z.json";
 
 function status(
   overrides: Partial<SyncStatus["library"]> = {},
-  rest: Partial<Omit<SyncStatus, "library" | "config">> & {
+  rest: Partial<Omit<SyncStatus, "library" | "config" | "enrichment">> & {
     config?: Partial<SyncStatus["config"]>;
+    enrichment?: Partial<SyncStatus["enrichment"]>;
   } = {},
 ): SyncStatus {
   return {
@@ -63,10 +68,14 @@ function status(
       enriched: 0,
       enrich_failed: 0,
       enrich_pending: 10,
+      missing_length: 0,
       ...overrides,
     },
     enrichment: {
       running: false,
+      kind: "full",
+      cancelling: false,
+      lengthsFound: 0,
       total: 0,
       done: 0,
       failed: 0,
@@ -116,6 +125,10 @@ beforeEach(() => {
     merged: [],
   });
   startEnrich.mockResolvedValue({ started: true });
+  cancelEnrich.mockReset();
+  retryLengths.mockReset();
+  cancelEnrich.mockResolvedValue({ cancelling: true });
+  retryLengths.mockResolvedValue({ started: true, total: 3 });
 });
 
 describe("Settings — API keys", () => {
@@ -422,6 +435,123 @@ describe("Settings", () => {
     expect(
       await screen.findByText(/48 games processed, 2 failed, finished 5 min ago/),
     ).toBeInTheDocument();
+  });
+
+  it("lets a running enrichment be stopped", async () => {
+    const user = userEvent.setup();
+    const running = { running: true, total: 100, done: 40 } as SyncStatus["enrichment"];
+    syncStatus.mockResolvedValue(status({}, { enrichment: running }));
+    render(<Settings />);
+
+    syncStatus.mockResolvedValue(
+      status({}, { enrichment: { ...running, cancelling: true } as SyncStatus["enrichment"] }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Stop enrichment" }));
+    expect(cancelEnrich).toHaveBeenCalled();
+    expect(await screen.findByText(/Stopping after the games in progress/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop enrichment" })).toBeDisabled();
+  });
+
+  it("drops the time-left estimate while a run is stopping", async () => {
+    syncStatus.mockResolvedValue(
+      status(
+        {},
+        { enrichment: { running: true, cancelling: true, total: 22, done: 2, etaSeconds: 26 } },
+      ),
+    );
+    render(<Settings />);
+    expect(await screen.findByText(/Stopping after the games in progress/)).toBeInTheDocument();
+    expect(screen.queryByText(/left$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/26s/)).not.toBeInTheDocument();
+  });
+
+  it("says a stopped run stopped, and that the rest is still queued", async () => {
+    syncStatus.mockResolvedValue(
+      status(
+        { enrich_pending: 60 },
+        {
+          lastRun: {
+            finishedAt: new Date(Date.now() - 60_000).toISOString(),
+            total: 100,
+            done: 40,
+            failed: 0,
+            kind: "full",
+            cancelled: true,
+          },
+        },
+      ),
+    );
+    render(<Settings />);
+    expect(await screen.findByText(/stopped after 40 of 100 games/)).toBeInTheDocument();
+    expect(screen.getByText(/60 still pending/)).toBeInTheDocument();
+  });
+
+  it("offers to retry only the missing lengths", async () => {
+    const user = userEvent.setup();
+    syncStatus.mockResolvedValue(status({ enriched: 10, missing_length: 3 }));
+    render(<Settings />);
+    await user.click(await screen.findByRole("button", { name: "Retry 3 missing lengths" }));
+    expect(retryLengths).toHaveBeenCalled();
+    expect(await screen.findByText(/Looking up lengths for 3 games/)).toBeInTheDocument();
+  });
+
+  it("hides the lengths retry when nothing is missing one", async () => {
+    syncStatus.mockResolvedValue(status({ enriched: 10, missing_length: 0 }));
+    render(<Settings />);
+    await screen.findByRole("button", { name: "Start enrichment" });
+    expect(screen.queryByRole("button", { name: /missing lengths?/ })).not.toBeInTheDocument();
+  });
+
+  it("labels a lengths-only run as one, while it runs and afterwards", async () => {
+    const lengthsRun = {
+      running: true,
+      kind: "lengths",
+      total: 30,
+      done: 10,
+      lengthsFound: 7,
+    } as SyncStatus["enrichment"];
+    syncStatus.mockResolvedValue(status({}, { enrichment: lengthsRun }));
+    const { unmount } = render(<Settings />);
+    expect(await screen.findByText(/Looking up lengths: 10 \/ 30/)).toBeInTheDocument();
+    unmount();
+
+    syncStatus.mockResolvedValue(
+      status(
+        {},
+        {
+          lastRun: {
+            finishedAt: new Date(Date.now() - 60_000).toISOString(),
+            total: 30,
+            done: 28,
+            failed: 2,
+            kind: "lengths",
+            cancelled: false,
+            lengthsFound: 12,
+          },
+        },
+      ),
+    );
+    render(<Settings />);
+    expect(
+      await screen.findByText(/Last lengths retry: found 12 of 30, 2 failed/),
+    ).toBeInTheDocument();
+  });
+
+  it("points a HowLongToBeat outage at the lengths retry, not a full refresh", async () => {
+    syncStatus.mockResolvedValue(
+      status(
+        {},
+        {
+          enrichment: {
+            hltbUnavailable: true,
+            hltbError: "HLTB search 429",
+          } as SyncStatus["enrichment"],
+        },
+      ),
+    );
+    render(<Settings />);
+    const warning = await screen.findByText(/HowLongToBeat lookups keep failing/);
+    expect(warning).toHaveTextContent(/Retry missing lengths/);
   });
 
   it("reports games promoted to playing in the sync message", async () => {

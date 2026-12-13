@@ -31,6 +31,8 @@ const {
   getInterruptedRun,
   retryFailed,
   refreshAll,
+  cancelEnrichment,
+  startLengthsRetry,
 } = await import("./enrich.js");
 
 function seed(games: Partial<GameRow>[]) {
@@ -597,5 +599,146 @@ describe("requeueing", () => {
     for (const title of ["Ok", "Bad", "New"]) {
       expect(row(title).enrich_status).toBe("pending");
     }
+  });
+});
+
+describe("cancelling a run", () => {
+  it("stops between games and leaves the rest pending for next time", async () => {
+    settings.set("rawg_api_key", "key");
+    seed(Array.from({ length: 12 }, (_, i) => ({ title: `Game ${i}` })));
+
+    startEnrichment();
+    await vi.advanceTimersByTimeAsync(3000);
+    const before = getEnrichProgress().done;
+    expect(cancelEnrichment()).toEqual({ cancelling: true });
+    expect(getEnrichProgress()).toMatchObject({ running: true, cancelling: true });
+
+    await vi.runAllTimersAsync();
+    const after = getEnrichProgress();
+    expect(after).toMatchObject({ running: false, cancelling: false });
+    // Games already in flight finish; nothing new is started after the cancel.
+    expect(after.done).toBeLessThanOrEqual(before + 3);
+    expect(after.done).toBeLessThan(12);
+
+    const pending = (
+      getDb().prepare("SELECT COUNT(*) AS n FROM games WHERE enrich_status = 'pending'").get() as {
+        n: number;
+      }
+    ).n;
+    expect(pending).toBe(12 - after.done - after.failed);
+    expect(getLastRun()).toMatchObject({ cancelled: true, done: after.done, total: 12 });
+    // A cancel isn't a crash, so it isn't reported as an interrupted run.
+    expect(getInterruptedRun()).toBeNull();
+  });
+
+  it("says nothing was cancelled when no run is going", () => {
+    expect(cancelEnrichment()).toEqual({ cancelling: false });
+  });
+
+  it("starts the next run uncancelled", async () => {
+    settings.set("rawg_api_key", "key");
+    seed(Array.from({ length: 6 }, (_, i) => ({ title: `Game ${i}` })));
+    startEnrichment();
+    cancelEnrichment();
+    await vi.runAllTimersAsync();
+
+    await runQueue();
+    expect(getEnrichProgress().cancelling).toBe(false);
+    expect(getLastRun()?.cancelled).toBe(false);
+    const pending = getDb()
+      .prepare("SELECT COUNT(*) AS n FROM games WHERE enrich_status = 'pending'")
+      .get() as { n: number };
+    expect(pending.n).toBe(0);
+  });
+});
+
+describe("retrying missing lengths on their own", () => {
+  function setRow(title: string, sql: string) {
+    getDb().prepare(`UPDATE games SET ${sql} WHERE title = ?`).run(title);
+  }
+
+  beforeEach(() => {
+    useIgdb();
+    settings.set("rawg_api_key", "key");
+    seed([
+      { title: "Done No Length", enrich_status: "done" },
+      { title: "Done With Length", enrich_status: "done", hltb_main: 10 },
+      { title: "Pending No Length", enrich_status: "pending" },
+      { title: "Hidden No Length", enrich_status: "done" },
+      { title: "Finished No Length", enrich_status: "done" },
+    ]);
+    setRow("Hidden No Length", "hidden = 1");
+    setRow("Finished No Length", "status = 'finished'");
+  });
+
+  it("asks only HowLongToBeat, only about games still missing a length", async () => {
+    lookupHltb.mockImplementation(async (title: string) =>
+      title === "Done No Length" ? { main: 7, extra: 9, completionist: 12 } : null,
+    );
+    expect(startLengthsRetry()).toEqual({ started: true, total: 2 });
+    await vi.runAllTimersAsync();
+
+    expect(lookupHltb.mock.calls.map((c) => c[0]).sort()).toEqual([
+      "Done No Length",
+      "Pending No Length",
+    ]);
+    expect(lookupIgdb).not.toHaveBeenCalled();
+    expect(lookupRawg).not.toHaveBeenCalled();
+    expect(fetchStoreDetails).not.toHaveBeenCalled();
+
+    expect(row("Done No Length")).toMatchObject({ hltb_main: 7, hltb_extra: 9 });
+    // It doesn't touch enrichment status: a pending game still needs its ratings.
+    expect(row("Done No Length").enrich_status).toBe("done");
+    expect(row("Pending No Length").enrich_status).toBe("pending");
+
+    expect(getLastRun()).toMatchObject({
+      kind: "lengths",
+      total: 2,
+      done: 2,
+      failed: 0,
+      lengthsFound: 1,
+    });
+  });
+
+  it("tries HowLongToBeat again even after the last run tripped its breaker", async () => {
+    lookupHltb.mockRejectedValue(new Error("HLTB 429"));
+    seed(Array.from({ length: 4 }, (_, i) => ({ title: `More ${i}` })));
+    await runQueue();
+    expect(getEnrichProgress().hltbUnavailable).toBe(true);
+
+    lookupHltb.mockReset();
+    lookupHltb.mockResolvedValue({ main: 5, extra: null, completionist: null });
+    startLengthsRetry();
+    await vi.runAllTimersAsync();
+    expect(row("Done No Length").hltb_main).toBe(5);
+  });
+
+  it("counts lookups that error as failed and stops after three in a row", async () => {
+    seed(Array.from({ length: 4 }, (_, i) => ({ title: `Extra ${i}`, enrich_status: "done" })));
+    lookupHltb.mockRejectedValue(new Error("HLTB 429"));
+    startLengthsRetry();
+    await vi.runAllTimersAsync();
+
+    expect(lookupHltb).toHaveBeenCalledTimes(3);
+    expect(getLastRun()).toMatchObject({ kind: "lengths", total: 6, done: 0, failed: 6 });
+    expect(getEnrichProgress().hltbError).toMatch(/429/);
+  });
+
+  it("won't start while another run is going, or when nothing is missing", async () => {
+    startEnrichment();
+    expect(startLengthsRetry()).toEqual({ started: false, total: 0 });
+    await vi.runAllTimersAsync();
+
+    getDb().prepare("UPDATE games SET hltb_main = 1").run();
+    expect(startLengthsRetry()).toEqual({ started: false, total: 0 });
+  });
+
+  it("can be cancelled like a full run", async () => {
+    seed(Array.from({ length: 10 }, (_, i) => ({ title: `Long ${i}`, enrich_status: "done" })));
+    startLengthsRetry();
+    cancelEnrichment();
+    await vi.runAllTimersAsync();
+    expect(getLastRun()).toMatchObject({ kind: "lengths", cancelled: true });
+    expect(lookupHltb.mock.calls.length).toBeLessThan(12);
   });
 });
