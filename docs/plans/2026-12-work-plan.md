@@ -20,17 +20,17 @@ what should I play right now?_
 
 ## Sessions
 
-| #   | Phase                    | Session                       | Status |
-| --- | ------------------------ | ----------------------------- | ------ |
-| 1   | 1 — Reliability          | Data safety (backup vs share) | done   |
-| 2   | 1 — Reliability          | Scoring correctness           | todo   |
-| 3   | 1 — Reliability          | Time-budget modes             | todo   |
-| 4   | 1 — Reliability          | Enrichment polish             | todo   |
-| 5   | 2 — Recommendations      | Recommendation feedback       | todo   |
-| 6   | 2 — Recommendations      | Moods + saved presets         | todo   |
-| 7   | 3 — Continue playing     | Continue-playing dashboard    | todo   |
-| 8   | 4 — Social discovery     | Co-op + library comparison    | todo   |
-| 9+  | 5–7 — Expansion / review | Re-plan when we get here      | later  |
+| #   | Phase                    | Session                       | Status        |
+| --- | ------------------------ | ----------------------------- | ------------- |
+| 1   | 1 — Reliability          | Data safety (backup vs share) | done (PR #17) |
+| 2   | 1 — Reliability          | Scoring correctness           | todo          |
+| 3   | 1 — Reliability          | Time-budget modes             | todo          |
+| 4   | 1 — Reliability          | Enrichment polish             | todo          |
+| 5   | 2 — Recommendations      | Recommendation feedback       | todo          |
+| 6   | 2 — Recommendations      | Moods + saved presets         | todo          |
+| 7   | 3 — Continue playing     | Continue-playing dashboard    | todo          |
+| 8   | 4 — Social discovery     | Co-op + library comparison    | todo          |
+| 9+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
 
 ## Decisions made
 
@@ -51,6 +51,8 @@ what should I play right now?_
 ## Session details
 
 ### 1. Data safety — backup vs shared export
+
+**Done in PR #17.** See "Session notes" for what shipped; the brief below is kept for the record.
 
 **Bug (high):** the restore path (`server/src/lib/backup.ts`, roughly L166–255) accepts the new
 _library export_ files (CSV and JSON) even though the UI says they can't be restored. Applying a
@@ -140,7 +142,7 @@ find shared games without importing their data. Needs stable game identifiers in
 _Each session adds a short entry here: what landed, what surprised it, and anything the next one
 needs._
 
-### Session 1: data safety (branch `claude/quirky-fermat-hkofol`)
+### Session 1: data safety (InvaderFry/whatGamesNext#17, merged)
 
 What landed:
 
@@ -151,11 +153,13 @@ What landed:
   through.
 - `POST /api/import/preview` returns the change plan (`planRestore`) without writing anything.
   Settings shows it field by field, with Apply and Cancel.
-- Before writing, a restore saves the exact prior values of the games it changes to
-  `data/backups/before-restore-<time>.json` (`kind: "whatgamesnext-recovery"`, newest 20 kept).
-  A recovery file is applied exactly, nulls included, so undo can clear what the restore filled
-  in. `POST /api/import/undo {file}` accepts a file name only, never a path. Settings shows
-  "Undo last restore".
+- Before writing, a restore saves a recovery file to
+  `data/backups/before-restore-<time>-<hex>.json` (`kind: "whatgamesnext-recovery"`, newest 20
+  kept). It holds `revert: { field: { from, to } }` for each field the restore changed, including
+  shortlist positions it moved by renumbering. Undo reverts a field only while it still holds
+  `to`, and reports a conflict otherwise (details under the review fixes below).
+  `POST /api/import/undo {file}` accepts a file name only, never a path. Settings shows "Undo last
+  restore".
 - Library export notes are opt-in (`notes=1`; unticked in the UI). CSV and JSON exports now carry
   `steam_appid` and `epic_app_name`, ready for library comparison in session 8.
 - Server tests now run against a temporary `DATA_DIR`. Test files that write to disk call
@@ -191,3 +195,14 @@ Left alone, on purpose:
   `status_changed_at`). This predates the change and fixes itself on the next sync.
 - Success and error notices still appear at the top of Settings, away from the Backup card.
   That's an existing pattern across the page.
+- When two shortlist games want the same position, `compactQueue` breaks the tie by row id, so
+  restoring a game to position 1 can leave it at 2. The preview shows the outcome, so nothing
+  happens unseen.
+
+Useful for later sessions:
+
+- **Test isolation:** a server test file that makes the app write to disk must call
+  `useTempDataDir()` at its top.
+- **Session 8 (library comparison)** should read the library export's JSON or CSV
+  (`kind: "whatgamesnext-library"`, with `steam_appid` / `epic_app_name`). Never route it through
+  restore, which refuses it on purpose.
