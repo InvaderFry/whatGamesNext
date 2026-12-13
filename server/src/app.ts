@@ -10,6 +10,7 @@ import { settingsRouter } from "./routes/settings.js";
 import { statsRouter } from "./routes/stats.js";
 import { backupRouter } from "./routes/backup.js";
 import { libraryExportRouter } from "./routes/libraryExport.js";
+import { presetsRouter } from "./routes/presets.js";
 
 export function createApp(): express.Express {
   const app = express();
@@ -32,6 +33,7 @@ export function createApp(): express.Express {
   app.use("/api", statsRouter);
   app.use("/api", backupRouter);
   app.use("/api", libraryExportRouter);
+  app.use("/api", presetsRouter);
 
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
 

@@ -59,18 +59,29 @@ function describeMissing(notFound: string[]): string {
   return `Not in your library yet: ${names}${rest} — sync first, then restore again.`;
 }
 
-/** Fields an undo left alone because they'd been changed since the restore. */
-function describeConflicts(conflicts: RestoreConflict[]): string {
-  const games = conflicts
-    .slice(0, 5)
-    .map((c) => `${c.title} (${c.fields.map((f) => FIELD_LABEL[f]).join(", ")})`)
-    .join(", ");
-  const rest = conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : "";
-  return `Left alone because you've changed them since the restore: ${games}${rest}.`;
+/** Fields (and presets) an undo left alone because they'd been changed since the restore. */
+function describeConflicts(conflicts: RestoreConflict[], presets: string[] = []): string {
+  const items = [
+    ...conflicts.map((c) => `${c.title} (${c.fields.map((f) => FIELD_LABEL[f]).join(", ")})`),
+    ...presets.map((name) => `preset ${name}`),
+  ];
+  const rest = items.length > 5 ? ` and ${items.length - 5} more` : "";
+  return `Left alone because you've changed them since the restore: ${items.slice(0, 5).join(", ")}${rest}.`;
+}
+
+/**
+ * "3 games", "1 preset", "2 games and 1 preset". Games are always named when
+ * there are no presets, so a backup of games reads as it always did.
+ */
+function countChanges(games: number, presets = 0): string {
+  const g = `${games} game${games === 1 ? "" : "s"}`;
+  const p = `${presets} preset${presets === 1 ? "" : "s"}`;
+  if (!presets) return g;
+  return games ? `${g} and ${p}` : p;
 }
 
 function summarizeRestore(r: RestoreSummary): string {
-  const parts = [`Restored ${r.restored} game${r.restored === 1 ? "" : "s"}.`];
+  const parts = [`Restored ${countChanges(r.restored, r.presetsRestored)}.`];
   if (r.unchanged > 0) parts.push(`${r.unchanged} already matched the backup.`);
   // Naming them beats a count: the usual cause is a store not synced yet, and
   // the titles are what tell you which one.
@@ -267,8 +278,8 @@ export default function Settings() {
       "preview",
       () => api.previewRestore(text),
       (p) => {
-        if (p.games.length) {
-          return `${file.name} would change ${p.games.length} game${p.games.length === 1 ? "" : "s"} — check the list under Backup, then apply it.`;
+        if (p.games.length || p.presets?.length) {
+          return `${file.name} would change ${countChanges(p.games.length, p.presets?.length)} — check the list under Backup, then apply it.`;
         }
         // Nothing to change because nothing matched is the opposite of
         // "already matches": it's what restoring before a first sync looks like.
@@ -278,7 +289,8 @@ export default function Settings() {
         return `${file.name} matches your library already — nothing to restore.`;
       },
     );
-    if (preview?.games.length) setPendingRestore({ fileName: file.name, text, preview });
+    if (preview && (preview.games.length || preview.presets?.length))
+      setPendingRestore({ fileName: file.name, text, preview });
     // Clearing the input means picking the same file again re-runs it, which is
     // what you want after fixing a sync and retrying.
     if (restoreRef.current) restoreRef.current.value = "";
@@ -316,8 +328,10 @@ export default function Settings() {
       () => api.undoRestore(file),
       (r) =>
         [
-          `Restore undone — put back ${r.restored} game${r.restored === 1 ? "" : "s"} as they were.`,
-          ...(r.conflicts.length ? [describeConflicts(r.conflicts)] : []),
+          `Restore undone — put back ${countChanges(r.restored, r.presetsRestored)} as they were.`,
+          ...(r.conflicts.length || r.presetConflicts?.length
+            ? [describeConflicts(r.conflicts, r.presetConflicts)]
+            : []),
         ].join(" "),
     );
     if (r) setLastRecovery(null);
@@ -906,12 +920,14 @@ function RestorePreviewPanel({
   onCancel: () => void;
 }) {
   const { games, unchanged, notFound, conflicts, kind } = pending.preview;
+  const presets = pending.preview.presets ?? [];
+  const presetConflicts = pending.preview.presetConflicts ?? [];
   const hidden = games.length - PREVIEW_GAMES_SHOWN;
   return (
     <div className="restore-preview" role="region" aria-label="Restore preview">
       <p>
-        <strong>{pending.fileName}</strong> would change {games.length} game
-        {games.length === 1 ? "" : "s"}
+        <strong>{pending.fileName}</strong> would change{" "}
+        {countChanges(games.length, presets.length)}
         {unchanged > 0 && `; ${unchanged} already match`}
         {notFound.length > 0 && `; ${notFound.length} aren't in your library`}.
         {kind === "whatgamesnext-recovery" &&
@@ -930,9 +946,17 @@ function RestorePreviewPanel({
           </li>
         ))}
         {hidden > 0 && <li>…and {hidden} more.</li>}
+        {presets.map((p) => (
+          <li key={`preset-${p.name}`}>
+            <strong>Preset {p.name}</strong>:{" "}
+            {p.from == null ? "added" : p.to == null ? "removed" : "replaced"}
+          </li>
+        ))}
       </ul>
       {notFound.length > 0 && <p className="restore-missing">{describeMissing(notFound)}</p>}
-      {conflicts.length > 0 && <p className="restore-missing">{describeConflicts(conflicts)}</p>}
+      {(conflicts.length > 0 || presetConflicts.length > 0) && (
+        <p className="restore-missing">{describeConflicts(conflicts, presetConflicts)}</p>
+      )}
       <div className="row">
         <button className="btn" disabled={busy} onClick={onApply}>
           Apply restore

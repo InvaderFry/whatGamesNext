@@ -624,6 +624,208 @@ describe("GET /api/recommend", () => {
   });
 });
 
+describe("GET /api/recommend?mood=", () => {
+  const titles = (res: { body: { results: { game: { title: string } }[] } }) =>
+    res.body.results.map((r) => r.game.title);
+
+  it("narrows any mode to games that fit the mood, and says so in the reason", async () => {
+    seed([
+      { title: "Cozy Farm", metacritic: 80, hltb_main: 30, tags: ["Cozy"] },
+      { title: "Hard Souls", metacritic: 95, hltb_main: 30, tags: ["Souls-like"] },
+      { title: "Unknown", metacritic: 99, hltb_main: 30 },
+    ]);
+    const res = await request(app).get("/api/recommend?mode=play-next&mood=relaxing");
+    expect(res.status).toBe(200);
+    expect(titles(res)).toEqual(["Cozy Farm"]);
+    expect(res.body.results[0].reason).toMatch(/relaxing$/);
+
+    // A fixed-ranking mode is narrowed the same way.
+    const shame = await request(app).get("/api/recommend?mode=backlog-shame&mood=challenging");
+    expect(titles(shame)).toEqual(["Hard Souls"]);
+  });
+
+  it("keeps Surprise me inside the mood", async () => {
+    seed([
+      { title: "Co-op Shooter", metacritic: 70, hltb_main: 10, tags: ["Co-op"] },
+      ...Array.from({ length: 10 }, (_, i) => ({
+        title: `Solo ${i}`,
+        metacritic: 95,
+        hltb_main: 10,
+        tags: ["Singleplayer"],
+      })),
+    ]);
+    for (let i = 0; i < 5; i++) {
+      const res = await request(app).get("/api/recommend?mode=surprise&mood=friends");
+      expect(titles(res)).toEqual(["Co-op Shooter"]);
+    }
+  });
+
+  it("ranks Something completely different by how unfamiliar a game is, from your playtime", async () => {
+    seed([
+      // What you play: RPGs. Finished games count even though they're never offered.
+      { title: "RPG You Played", status: "finished", genres: ["RPG"], tags: ["Fantasy"] },
+      { title: "Another RPG", playtime_minutes: 600, genres: ["RPG"], tags: ["Story Rich"] },
+      // Candidates.
+      { title: "More RPG", metacritic: 99, hltb_main: 10, genres: ["RPG"], tags: ["Fantasy"] },
+      {
+        title: "Mostly New",
+        metacritic: 95,
+        hltb_main: 10,
+        genres: ["Platformer", "Puzzle"],
+        tags: ["Fantasy"],
+      },
+      { title: "All New", metacritic: 70, hltb_main: 10, genres: ["Racing"], tags: ["Arcade"] },
+    ]);
+    const res = await request(app).get("/api/recommend?mode=play-next&mood=different");
+    // All New outranks the better-rated Mostly New: within this mood, novelty
+    // comes first and the mode's own score orders games equally novel.
+    expect(titles(res)).toEqual(["All New", "Mostly New"]);
+    expect(res.body.results[0].reason).toMatch(/unlike what you usually play$/);
+  });
+
+  it("counts set-aside games only among those that fit the mood", async () => {
+    seed([
+      { title: "Cozy", metacritic: 80, hltb_main: 10, tags: ["Cozy"] },
+      { title: "Hard", metacritic: 80, hltb_main: 10, tags: ["Difficult"] },
+    ]);
+    getDb().prepare("UPDATE games SET never_recommend = 1").run();
+    const res = await request(app).get("/api/recommend?mood=relaxing");
+    expect(res.body.setAside).toBe(1);
+  });
+
+  it("rejects an unknown or repeated mood", async () => {
+    expect((await request(app).get("/api/recommend?mood=sleepy")).status).toBe(400);
+    expect((await request(app).get("/api/recommend?mood=story&mood=relaxing")).status).toBe(400);
+  });
+
+  it("treats an empty mood as no mood", async () => {
+    seed([{ title: "Anything", metacritic: 80, hltb_main: 10 }]);
+    const res = await request(app).get("/api/recommend?mood=");
+    expect(res.status).toBe(200);
+    expect(titles(res)).toEqual(["Anything"]);
+  });
+});
+
+describe("presets", () => {
+  const config = {
+    mode: "quick-wins",
+    timeMode: "play-for",
+    budget: 1.5,
+    weights: { rating: 1.2, unplayed: 0.8, lengthFit: 0.6, recency: 0, taste: 0.7 },
+    genre: "Action",
+    tag: "",
+    maxDifficulty: 3,
+    mood: "mindless",
+  };
+  const names = (res: { body: { presets: { name: string }[] } }) =>
+    res.body.presets.map((p) => p.name);
+
+  it("ships four read-only built-ins, Steam Deck not among them", async () => {
+    const res = await request(app).get("/api/presets");
+    expect(res.status).toBe(200);
+    expect(names(res)).toEqual(["Weeknight", "Weekend", "With friends", "Clear my backlog"]);
+    expect(res.body.presets.every((p: { builtin: boolean }) => p.builtin)).toBe(true);
+    const friends = res.body.presets.find((p: { name: string }) => p.name === "With friends");
+    expect(friends.config.mood).toBe("friends");
+    expect(res.body.hiddenBuiltins).toBe(0);
+  });
+
+  it("saves a preset with everything the tuning controls hold, after the built-ins", async () => {
+    const res = await request(app).post("/api/presets").send({ name: "  Lunch break ", config });
+    expect(res.status).toBe(201);
+    expect(names(res).at(-1)).toBe("Lunch break");
+    const saved = res.body.presets.at(-1);
+    expect(saved).toEqual({ name: "Lunch break", builtin: false, config });
+    // It survives a reload.
+    const again = await request(app).get("/api/presets");
+    expect(again.body.presets.at(-1)).toEqual(saved);
+  });
+
+  it("fills in what an older or partial config leaves out with the defaults", async () => {
+    const res = await request(app)
+      .post("/api/presets")
+      .send({ name: "Bare", config: { mode: "tonight" } });
+    expect(res.status).toBe(201);
+    expect(res.body.presets.at(-1).config).toEqual({
+      mode: "tonight",
+      timeMode: "finish-within",
+      budget: null,
+      weights: { rating: 1, unplayed: 0.8, lengthFit: 0.6, recency: 0.3, taste: 0.7 },
+      genre: "",
+      tag: "",
+      maxDifficulty: null,
+      mood: null,
+    });
+  });
+
+  it("refuses a name that's taken unless asked to replace it", async () => {
+    await request(app).post("/api/presets").send({ name: "Lunch", config });
+    const clash = await request(app)
+      .post("/api/presets")
+      .send({ name: "lunch", config: { ...config, mode: "tonight" } });
+    expect(clash.status).toBe(409);
+    expect(clash.body.error).toMatch(/already/);
+
+    const replaced = await request(app)
+      .post("/api/presets")
+      .send({ name: "lunch", config: { ...config, mode: "tonight" }, replace: true });
+    expect(replaced.status).toBe(200);
+    // One preset, still under its original name.
+    expect(names(replaced).filter((n: string) => n.toLowerCase() === "lunch")).toEqual(["Lunch"]);
+    expect(replaced.body.presets.at(-1).config.mode).toBe("tonight");
+  });
+
+  it("won't save over a built-in, even one you've deleted", async () => {
+    const res = await request(app).post("/api/presets").send({ name: "weekend", config });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/built-in/);
+    await request(app).delete("/api/presets/Weekend");
+    const after = await request(app)
+      .post("/api/presets")
+      .send({ name: "Weekend", config, replace: true });
+    expect(after.status).toBe(400);
+  });
+
+  it("rejects a config the recommend route would refuse", async () => {
+    const bad = [
+      { name: "x", config: { ...config, mode: "bogus" } },
+      { name: "x", config: { ...config, timeMode: "later" } },
+      { name: "x", config: { ...config, budget: -1 } },
+      { name: "x", config: { ...config, weights: { ...config.weights, rating: 3 } } },
+      { name: "x", config: { ...config, maxDifficulty: 6 } },
+      { name: "x", config: { ...config, mood: "sleepy" } },
+      { name: "x", config: { ...config, genre: 4 } },
+      { name: "x", config: { ...config, extra: true } },
+      { name: "", config },
+      { name: "x".repeat(41), config },
+      { name: "x" },
+    ];
+    for (const body of bad) {
+      const res = await request(app).post("/api/presets").send(body);
+      expect(res.status, JSON.stringify(body)).toBe(400);
+    }
+  });
+
+  it("deletes your own presets for good, and built-ins until you restore them", async () => {
+    await request(app).post("/api/presets").send({ name: "Mine", config });
+    const gone = await request(app).delete("/api/presets/mine");
+    expect(gone.status).toBe(200);
+    expect(names(gone)).not.toContain("Mine");
+
+    const builtin = await request(app).delete(`/api/presets/${encodeURIComponent("With friends")}`);
+    expect(names(builtin)).not.toContain("With friends");
+    expect(builtin.body.hiddenBuiltins).toBe(1);
+
+    const restored = await request(app).post("/api/presets/restore-builtins");
+    expect(names(restored)).toEqual(["Weeknight", "Weekend", "With friends", "Clear my backlog"]);
+    expect(restored.body.hiddenBuiltins).toBe(0);
+    // Your own deleted preset stays deleted.
+    expect(names(restored)).not.toContain("Mine");
+
+    expect((await request(app).delete("/api/presets/nothing")).status).toBe(404);
+  });
+});
+
 describe("GET /api/recommend?mode=tonight", () => {
   it("only offers games already under way, closest to done first", async () => {
     seed([

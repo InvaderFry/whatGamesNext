@@ -1,5 +1,13 @@
 import type { GameRow } from "../db.js";
 import { isSetAside } from "./feedback.js";
+import {
+  EMPTY_FAMILIARITY,
+  fitsMood,
+  MOOD_PHRASES,
+  novelty,
+  type Familiarity,
+  type Mood,
+} from "./mood.js";
 import { tasteScore, EMPTY_PROFILE, type TasteProfile } from "./taste.js";
 import {
   describeTime,
@@ -144,6 +152,16 @@ export type RecommendMode =
   | "classics-missed"
   | "surprise";
 
+export const RECOMMEND_MODES: RecommendMode[] = [
+  "play-next",
+  "tonight",
+  "quick-wins",
+  "backlog-shame",
+  "hidden-gems",
+  "classics-missed",
+  "surprise",
+];
+
 export interface RecommendOptions {
   budgetHours?: number | null;
   /**
@@ -162,6 +180,13 @@ export interface RecommendOptions {
   excludeId?: number | null;
   /** The clock snoozes are read against; tests pin it. */
   now?: Date;
+  /** A hard filter on top of the mode (see mood.ts). */
+  mood?: Mood | null;
+  /**
+   * What you usually play, for Something completely different. Built from the
+   * whole library by the caller, like `taste`.
+   */
+  familiarity?: Familiarity;
 }
 
 /**
@@ -204,12 +229,39 @@ function playable(games: GameRow[], now: Date): GameRow[] {
   );
 }
 
+/**
+ * Games the filters would offer that fit the mood. Exported so the route's
+ * set-aside count is taken over the same games the mood leaves in.
+ */
+export function fitsMoodFilter(mood: Mood | null | undefined, familiarity: Familiarity) {
+  return (g: GameRow) => !mood || fitsMood(g, mood, { rating: effectiveRating(g), familiarity });
+}
+
 export function recommend(
   games: GameRow[],
   mode: RecommendMode,
   opts: RecommendOptions = {},
 ): Scored[] {
-  const pool = playable(games, opts.now ?? new Date());
+  const results = rank(games, mode, opts);
+  // Surprise me ranks through `recommend` itself, so its pick already carries
+  // the mood; doing it again would say "relaxing" twice.
+  if (!opts.mood || mode === "surprise") return results;
+  const mood = opts.mood;
+  const phrased = results.map((r) => ({ ...r, reason: `${r.reason}, ${MOOD_PHRASES[mood]}` }));
+  if (mood !== "different") return phrased;
+  // "Completely different" is a question of degree, so it orders too: most
+  // unfamiliar first, and the mode's own ranking among games equally novel
+  // (sort is stable). Like Quick wins putting rated games first, this groups
+  // rather than blends, because novelty and a score aren't on one scale.
+  const familiarity = opts.familiarity ?? EMPTY_FAMILIARITY;
+  const n = (r: Scored) => novelty(r.game, familiarity) ?? 0;
+  return phrased.sort((a, b) => n(b) - n(a));
+}
+
+function rank(games: GameRow[], mode: RecommendMode, opts: RecommendOptions): Scored[] {
+  const pool = playable(games, opts.now ?? new Date()).filter(
+    fitsMoodFilter(opts.mood, opts.familiarity ?? EMPTY_FAMILIARITY),
+  );
   const budget = opts.budgetHours ?? null;
   const weights = opts.weights ?? DEFAULT_WEIGHTS;
   const taste = opts.taste ?? EMPTY_PROFILE;

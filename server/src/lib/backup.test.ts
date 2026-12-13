@@ -19,6 +19,7 @@ import {
 } from "./backup.js";
 import { exportLibrary, toLibraryCsv, toLibraryMarkdown } from "./libraryExport.js";
 import { useTempDataDir } from "../test-data-dir.js";
+import { listPresets, savePreset, parsePresetConfig } from "./presets.js";
 
 // Restores here write recovery files, and beforeEach deletes them. Both must
 // happen in a throwaway folder, whichever config Vitest was started with.
@@ -124,7 +125,7 @@ describe("recommendation feedback in backups", () => {
     expect(backup.games.map((g) => g.title)).toEqual(["Hades", "Celeste"]);
     expect(backup.games[0]).toMatchObject({ never_recommend: 1, taste_feedback: null });
     expect(backup.games[1]).toMatchObject({ never_recommend: 0, taste_feedback: -1 });
-    expect(backup.version).toBe(2);
+    expect(backup.version).toBe(3);
   });
 
   it.each(["json", "csv"])("restores them from a %s backup", (format) => {
@@ -677,5 +678,99 @@ describe("two restores in the same millisecond", () => {
     expect(readRecoveryFile(first.recoveryFile!).games[0].revert).toEqual({
       personal_rating: { from: 6, to: 7 },
     });
+  });
+});
+
+describe("presets in backups", () => {
+  const lunch = parsePresetConfig({ mode: "quick-wins", timeMode: "play-for", budget: 1 });
+  const friday = parsePresetConfig({ mode: "play-next", mood: "story" });
+  const mine = () =>
+    listPresets()
+      .presets.filter((p) => !p.builtin)
+      .map((p) => [p.name, p.config.mode]);
+
+  it("carries your own presets, not the built-ins", () => {
+    savePreset("Lunch", lunch);
+    const backup = exportBackup();
+    expect(backup.presets).toEqual([{ name: "Lunch", config: lunch }]);
+  });
+
+  it("restores them into a fresh library, and previews them first", () => {
+    savePreset("Lunch", lunch);
+    const text = JSON.stringify(exportBackup());
+    setDbForTests(new Database(":memory:"));
+
+    const plan = planRestore(parseBackup(text));
+    expect(plan.presets).toEqual([{ name: "Lunch", from: null, to: lunch }]);
+    expect(mine()).toEqual([]);
+
+    const summary = importBackup(parseBackup(text));
+    expect(summary.presetsRestored).toBe(1);
+    expect(mine()).toEqual([["Lunch", "quick-wins"]]);
+  });
+
+  it("replaces a preset of the same name and leaves the others alone", () => {
+    savePreset("Lunch", lunch);
+    const text = JSON.stringify(exportBackup());
+    savePreset("lunch", friday, true);
+    savePreset("Friday", friday);
+
+    importBackup(parseBackup(text));
+    expect(mine()).toEqual([
+      ["Lunch", "quick-wins"],
+      ["Friday", "play-next"],
+    ]);
+    // A second restore changes nothing.
+    expect(planRestore(parseBackup(text)).presets).toEqual([]);
+  });
+
+  it("is undone by the recovery file: added presets go, replaced ones come back", () => {
+    savePreset("Lunch", lunch);
+    savePreset("Friday", friday);
+    const text = JSON.stringify(exportBackup());
+    setDbForTests(new Database(":memory:"));
+    savePreset("Lunch", friday);
+
+    const summary = importBackup(parseBackup(text));
+    expect(summary.recoveryFile).not.toBeNull();
+    importBackup(readRecoveryFile(summary.recoveryFile!));
+    expect(mine()).toEqual([["Lunch", "play-next"]]);
+  });
+
+  it("leaves a preset you changed after the restore alone on undo, and says so", () => {
+    savePreset("Lunch", lunch);
+    const text = JSON.stringify(exportBackup());
+    setDbForTests(new Database(":memory:"));
+    const summary = importBackup(parseBackup(text));
+    savePreset("Lunch", friday, true);
+
+    const undo = importBackup(readRecoveryFile(summary.recoveryFile!));
+    expect(undo.presetConflicts).toEqual(["Lunch"]);
+    expect(mine()).toEqual([["Lunch", "play-next"]]);
+  });
+
+  it("still restores a version 2 backup and a CSV, which have no presets", () => {
+    seed([{ title: "Hades" }]);
+    savePreset("Lunch", lunch);
+    importBackup(
+      parseBackup(JSON.stringify({ version: 2, games: [{ title: "Hades", notes: "x" }] })),
+    );
+    importBackup(parseBackup("title,notes\nHades,y"));
+    expect(mine()).toEqual([["Lunch", "quick-wins"]]);
+  });
+
+  it("refuses a preset the app wouldn't save, naming it", () => {
+    const bad = (presets: unknown) =>
+      JSON.stringify({ kind: BACKUP_KIND, version: 3, games: [], presets });
+    expect(() => parseBackup(bad([{ name: "Lunch", config: { mode: "nope" } }]))).toThrow(
+      /preset "Lunch": mode must be/,
+    );
+    expect(() => parseBackup(bad([{ name: "Weekend", config: {} }]))).toThrow(/built-in/);
+    expect(() => parseBackup(bad("lots"))).toThrow(/presets/);
+  });
+
+  it("keeps presets out of a library export, which is for sharing", () => {
+    savePreset("Lunch", lunch);
+    expect(JSON.stringify(exportLibrary({ includeNotes: true }))).not.toMatch(/Lunch|preset/i);
   });
 });

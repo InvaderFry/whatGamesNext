@@ -218,6 +218,9 @@ export interface RestoreSummary {
   recoveryFile: string | null;
   /** Undo only: games with fields changed since the restore, which it left alone. */
   conflicts: RestoreConflict[];
+  presetsRestored?: number;
+  /** Undo only: presets changed since the restore, which it left alone. */
+  presetConflicts?: string[];
 }
 
 export interface RestoreConflict {
@@ -238,6 +241,55 @@ export type RestoreField =
   | "never_recommend"
   | "taste_feedback";
 
+/** The moods the server knows (server/src/lib/mood.ts), with what the page calls them. */
+export type Mood =
+  "relaxing" | "story" | "challenging" | "mindless" | "explore" | "short" | "friends" | "different";
+
+export const MOOD_LABELS: [Mood, string][] = [
+  ["relaxing", "Relaxing"],
+  ["story", "Story-driven"],
+  ["challenging", "Challenging"],
+  ["mindless", "Mindless"],
+  ["explore", "Explore a world"],
+  ["short", "Short and satisfying"],
+  ["friends", "Play with friends"],
+  ["different", "Something completely different"],
+];
+
+export type TimeMode = "play-for" | "finish-within" | "start-new";
+
+/** Everything the Recommend page's controls hold, as a preset saves it. */
+export interface PresetConfig {
+  mode: string;
+  timeMode: TimeMode;
+  budget: number | null;
+  weights: Weights;
+  genre: string;
+  tag: string;
+  maxDifficulty: number | null;
+  mood: Mood | null;
+}
+
+export interface Preset {
+  name: string;
+  /** Ships with the app: can't be overwritten, and deleting one only hides it. */
+  builtin: boolean;
+  config: PresetConfig;
+}
+
+export interface PresetList {
+  presets: Preset[];
+  /** Built-ins you deleted, which Restore built-ins brings back. */
+  hiddenBuiltins: number;
+}
+
+/** A preset a restore adds (`from` null), replaces, or on undo removes (`to` null). */
+export interface PlannedPreset {
+  name: string;
+  from: PresetConfig | null;
+  to: PresetConfig | null;
+}
+
 export interface RestorePreview {
   /** A recovery file undoes one restore, field by field, and can clear fields as well as set them. */
   kind: "whatgamesnext-backup" | "whatgamesnext-recovery";
@@ -250,6 +302,10 @@ export interface RestorePreview {
   notFound: string[];
   /** Undo only: fields changed since the restore, which it will leave alone. */
   conflicts: RestoreConflict[];
+  /** Presets the file would add, replace or remove. CSV backups carry none. */
+  presets?: PlannedPreset[];
+  /** Undo only: presets changed since the restore, which it will leave alone. */
+  presetConflicts?: string[];
   /** Sent back with the apply, which is refused if the library changed since. */
   fingerprint: string;
 }
@@ -328,8 +384,21 @@ export const api = {
       weightsFallback?: boolean;
       /** Games the filters would offer that a snooze or Never recommend is keeping out. */
       setAside?: number;
+      mood?: Mood | null;
       results: Recommendation[];
     }>(`/api/recommend?${params}`),
+  presets: () => request<PresetList>("/api/presets"),
+  /** Refused (409) when the name is taken, unless `replace` is set. */
+  savePreset: (name: string, config: PresetConfig, replace = false) =>
+    request<PresetList>("/api/presets", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, config, replace }),
+    }),
+  deletePreset: (name: string) =>
+    request<PresetList>(`/api/presets/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  restoreBuiltinPresets: () =>
+    request<PresetList>("/api/presets/restore-builtins", { method: "POST" }),
   syncStatus: () => request<SyncStatus>("/api/sync/status"),
   syncSteam: () => request<SyncResult>("/api/sync/steam", { method: "POST" }),
   syncEpic: () => request<SyncResult>("/api/sync/epic", { method: "POST" }),

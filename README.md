@@ -38,6 +38,21 @@ game. Your own rating, or finishing or abandoning the game, overrides the click.
 **only set aside** filter lists every snoozed and never-recommended game, each with an × to take
 it back.
 
+A **mood** narrows any mode to games that fit how you feel. Pick one at a time: **Relaxing**,
+**Story-driven**, **Challenging**, **Mindless**, **Explore a world**, **Short and satisfying** (six
+hours or less left, rated 75+ or not rated yet), **Play with friends** or **Something completely
+different**. Moods read the genres, tags and difficulty estimate the app already has, so a game
+with no genres or tags yet can't be matched to one. Something completely different looks at what
+you actually play (games with two hours or more, or finished) and keeps games where most of the
+genres and tags are ones you've barely touched, the least familiar first.
+
+**Presets** save everything on the page under a name: mode, time reading and budget, weights,
+filters and mood. Four come built in: **Weeknight** (play for an hour), **Weekend** (play for four),
+**With friends** (Play with friends, two hours) and **Clear my backlog** (Tonight, finish within
+10h). Built-ins can't be overwritten; deleting one hides it until **Restore built-ins**. Your own
+presets are saved with **Save as preset**, and saving under a name you already use asks before
+replacing it.
+
 The **Library** page lets you sort by rating / Metacritic / Steam review % / length / difficulty /
 playtime / release date, and filter by store, status, length bucket, genre, and tag. Each game can
 be marked playing / finished / abandoned, hidden, or given a manual difficulty override. Filters,
@@ -184,8 +199,9 @@ a `.env` file (`cp .env.example .env`) — the Settings values win when both are
 ### Backup and restore
 
 **Settings → Backup** downloads your statuses, 1–10 ratings, notes, shortlist, finish dates, hidden
-games, difficulty overrides, Never recommend and More/Less like this. Snoozes are left out: they
-last a few months at most. Everything else — ratings, lengths, review scores, cover art,
+games, difficulty overrides, Never recommend and More/Less like this, plus your own Recommend
+presets (JSON only; built-ins ship with the app). Snoozes are left out: they last a few months at
+most. Everything else — ratings, lengths, review scores, cover art,
 playtime — comes back on its own by re-syncing and re-enriching, so it isn't in the file; games
 carrying nothing you wrote are left out entirely. JSON round-trips exactly. CSV holds the same data
 for a spreadsheet, quoted properly, so a note with commas or line breaks in it survives the trip.

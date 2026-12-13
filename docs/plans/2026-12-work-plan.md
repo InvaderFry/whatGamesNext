@@ -27,7 +27,7 @@ what should I play right now?_
 | 3   | 1 — Reliability          | Time-budget modes             | done (PR #18) |
 | 4   | 1 — Reliability          | Enrichment polish             | done (PR #19) |
 | 5   | 2 — Recommendations      | Recommendation feedback       | done (PR #20) |
-| 6   | 2 — Recommendations      | Moods + saved presets         | todo          |
+| 6   | 2 — Recommendations      | Moods + saved presets         | done (PR #21) |
 | 7   | 3 — Continue playing     | Continue-playing dashboard    | todo          |
 | 8   | 4 — Social discovery     | Co-op + library comparison    | todo          |
 | 9+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
@@ -454,3 +454,88 @@ Left alone, on purpose:
 For session 6 (moods and presets): presets should probably not store feedback. Snoozes and Never
 are per game and apply to every preset already. The `feedback` prop on `GameCard` is the switch
 for the recommendation-only buttons.
+
+### Session 6: moods and saved presets (InvaderFry/whatGamesNext#21)
+
+Started from `main` at `6f21026`. Each behaviour got a failing test first, and I watched each
+new test fail before writing its change. The version 2 / CSV backup test and the library-export
+test passed from the start, as guards should.
+
+Decisions the owner made at the start (the plan didn't settle them):
+
+- **One mood at a time, as a hard filter** on top of any mode, not a score boost. A game with no
+  genres or tags can't be judged, so tag-based moods leave it out, as the genre filter does.
+- **The mapping** (all in `server/src/lib/mood.ts`, matched case-insensitively on genres and tags):
+  Relaxing = a cozy/casual/walking-sim/farming tag or difficulty ≤ 2, never a souls-like, Difficult,
+  horror or bullet hell game. Story-driven = Story Rich, Visual Novel, Narrative, Detective,
+  Choices Matter. Challenging = difficulty ≥ 4 or a hard tag (Roguelike, not roguelite). Mindless =
+  session 3's dip-in markers, difficulty ≤ 3, and no Story Rich/Puzzle/Detective/Mystery. Explore a
+  world = Open World, Exploration, Sandbox, Space, Metroidvania, Survival. Short and satisfying =
+  ≤ 6h _left_ (`remainingHours`) and rated 75+ or unrated. Play with friends = co-op, multiplayer,
+  PvP, split screen, party, MMO tags. Your difficulty override wins over the estimate.
+- **Something completely different = unlike what you play.** Familiarity comes from playtime, not
+  taste: a genre or tag is familiar once it's on 10% of the games you've played (2h+, or finished
+  or abandoned), with a floor of one game. A game qualifies when a strict majority of its genres
+  and tags are unfamiliar. Within the mood, results group by novelty (most unfamiliar first) and
+  keep the mode's own order inside each group, the way Quick wins groups rated before unrated.
+- **Presets save the whole page** (mode, time mode, budget, weights, genre, tag, max difficulty,
+  mood), not feedback. They're stored in the database (`presets` table) and go in JSON backups.
+- **Four built-ins:** Weeknight (Play next, play for 1h), Weekend (play for 4h), With friends (play
+  for 2h, Play with friends) and Clear my backlog (Tonight, finish within 10h). No Steam Deck
+  preset, since the owner has no Deck. Built-ins are read-only, and their names are reserved even
+  when hidden. Deleting one hides it (`sync_meta` key `presets:hidden_builtins`) until Restore
+  built-ins. Your own presets can be saved, replaced (after a 409 and a "Replace it" click) and
+  deleted.
+
+What landed:
+
+- `lib/mood.ts`: `MOODS`, `fitsMood`, `computeFamiliarity`, `novelty`, `MOOD_PHRASES`.
+  `recommend()` filters the pool by mood before any mode ranks it, so Surprise me picks inside the
+  mood. Each reason ends with the mood's phrase ("…, relaxing").
+- `/api/recommend?mood=` takes one of the eight, or empty for none. An unknown or repeated value
+  gets a 400. The response echoes `mood`, and the set-aside count covers only games in the mood.
+  `RECOMMEND_MODES` now lives in `score.ts`, shared by the route and the preset parser.
+- `lib/presets.ts` and `routes/presets.ts`: `GET /api/presets`, `POST /api/presets {name, config,
+replace?}` (201 created, 200 replaced, 409 taken, 400 for a built-in name or bad config),
+  `DELETE /api/presets/:name` (404 when unknown) and `POST /api/presets/restore-builtins`. Each
+  returns the whole list. A stored config is refused rather than clamped when it's out of range.
+  Missing fields take the defaults, so a preset saved by an older build still loads.
+- Backups are now version 3, with `presets` (your own only). Restore follows the game rules: the
+  file wins for every preset it names, and never deletes one it doesn't name. The plan and preview
+  list each preset as added or replaced. The recovery file records `{name, from, to}`, and undo
+  puts a preset back only while it still equals `to`, reporting `presetConflicts` otherwise. CSV
+  backups carry no presets. Version 2 files still restore.
+- UI: a Presets row above the mode tabs (applying one sets every control; it shows as pressed while
+  the page still matches it), Save as preset with an inline name form, Delete preset for the one
+  that's on, and Restore built-ins when any are hidden. A Mood row (Any mood plus the eight) sits
+  under the mode description. The empty state names the mood when a mood is set. The Settings
+  restore preview lists preset changes, and the undo message names preset conflicts.
+
+Checked in Chromium on the demo library (scratch `DATA_DIR`, wide and at 390px). Relaxing gave
+A Short Hike, Vampire Survivors, Disco Elysium, Untitled Goose Game, Firewatch and Stardew. With
+friends gave Portal 2 and Deep Rock Galactic. Something completely different gave Celeste,
+Cuphead, Sekiro, Vampire Survivors, Outer Wilds, Goose and Dark Souls III. Saving, the name-clash
+prompt, Replace, deleting a built-in, Restore built-ins and a reload all worked. A real export
+carried the preset, and its preview listed it. The only console error was the expected 409. The
+check caught the save form rendering as a bare unstyled input (the shared styles key on
+`type="text"`) and a lone "Delete" button that didn't say what it deleted. Both are fixed.
+
+Left alone, on purpose:
+
+- **Disco Elysium counts as Relaxing** through its Easy difficulty estimate (Point and Click),
+  as the agreed mapping says. Vampire Survivors gets in on its Casual tag. A per-game mood override
+  would be the fix if that grates, and it's the same per-game flag session 3 wanted for "good to
+  dip into".
+- **Obra Dinn and Lorelei aren't "completely different"** on the demo: exactly half their tags
+  are unfamiliar, and the rule is a strict majority.
+- **Hidden built-ins aren't in backups.** After a fresh start, a built-in you deleted comes back.
+  It costs one click to delete again, and leaving it out kept the restore plan to your own presets.
+- **The phone layout is tall before the first card**: presets, modes and moods each wrap to two or
+  three rows at 390px. Everything fits and nothing clips. Collapsing moods into a select on narrow
+  screens is a possible follow-up.
+- **Presets aren't in the URL**, for the same reason the time mode isn't (session 3).
+
+For session 7 (continue-playing dashboard): `remainingHours` and `fitsMood(…, "short")` already
+answer "what's nearly done". For session 8 (co-op and library comparison), the Play with friends
+mood is the co-op filter the plan asks for. Its tag list is `FRIENDS` in `lib/mood.ts`, so session 8
+should reuse it rather than start a second list.

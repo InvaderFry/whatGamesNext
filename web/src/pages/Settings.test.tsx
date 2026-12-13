@@ -728,6 +728,64 @@ describe("restore", () => {
     ).toBeInTheDocument();
   });
 
+  it("lists presets a backup would add, replace or (on undo) remove", async () => {
+    const config = {
+      mode: "play-next",
+      timeMode: "play-for" as const,
+      budget: 1,
+      weights: { rating: 1, unplayed: 0.8, lengthFit: 0.6, recency: 0.3, taste: 0.7 },
+      genre: "",
+      tag: "",
+      maxDifficulty: null,
+      mood: null,
+    };
+    previewRestore.mockResolvedValue(
+      preview(0, {
+        presets: [
+          { name: "Lunch", from: null, to: config },
+          { name: "Friday", from: config, to: { ...config, mood: "story" } },
+          { name: "Old", from: config, to: null },
+        ],
+      }),
+    );
+    restoreBackup.mockResolvedValue({
+      restored: 0,
+      unchanged: 0,
+      notFound: [],
+      recoveryFile: RECOVERY,
+      conflicts: [],
+      presetsRestored: 3,
+      presetConflicts: [],
+    });
+    undoRestore.mockResolvedValue({
+      restored: 0,
+      unchanged: 0,
+      notFound: [],
+      recoveryFile: "z",
+      conflicts: [],
+      presetsRestored: 2,
+      presetConflicts: ["Friday"],
+    });
+
+    // A backup that changes only presets still gets a preview to apply.
+    const user = await pick();
+    const panel = await screen.findByRole("region", { name: "Restore preview" });
+    expect(panel).toHaveTextContent(/would change 3 presets\./);
+    expect(panel).toHaveTextContent("Preset Lunch: added");
+    expect(panel).toHaveTextContent("Preset Friday: replaced");
+    expect(panel).toHaveTextContent("Preset Old: removed");
+
+    await user.click(screen.getByRole("button", { name: "Apply restore" }));
+    expect(await screen.findByText(/Restored 3 presets\./)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Undo last restore" }));
+    expect(
+      await screen.findByText(
+        "Restore undone — put back 2 presets as they were. Left alone because you've changed them since the restore: preset Friday.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("cancels without touching anything", async () => {
     previewRestore.mockResolvedValue(preview());
     const user = await pick();
