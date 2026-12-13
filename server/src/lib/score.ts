@@ -64,6 +64,21 @@ function recencyScore(releaseDate: string | null, now = new Date()): number {
 
 export type ScoreBreakdown = Record<keyof Weights, number>;
 
+/** True when every weight is zero, i.e. nothing is left to rank on. */
+export function allWeightsOff(weights: Weights): boolean {
+  return (Object.keys(weights) as (keyof Weights)[]).every((k) => weights[k] === 0);
+}
+
+/**
+ * Turning every slider to zero leaves nothing to rank on: each game scores 0,
+ * the order is whatever the database returned, and Surprise me always lands on
+ * the first row. Rather than serve that as if it meant something, rank on the
+ * defaults — the route reports `weightsFallback` so the UI can say so.
+ */
+function usableWeights(weights: Weights): Weights {
+  return allWeightsOff(weights) ? DEFAULT_WEIGHTS : weights;
+}
+
 function componentScores(
   g: GameRow,
   budgetHours: number | null,
@@ -85,6 +100,7 @@ export function compositeScore(
   budgetHours: number | null = null,
   taste: TasteProfile = EMPTY_PROFILE,
 ): number {
+  weights = usableWeights(weights);
   const scores = componentScores(g, budgetHours, taste);
   const keys = Object.keys(scores) as (keyof Weights)[];
   const totalWeight = keys.reduce((a, k) => a + weights[k], 0);
@@ -102,6 +118,7 @@ export function scoreBreakdown(
   budgetHours: number | null = null,
   taste: TasteProfile = EMPTY_PROFILE,
 ): ScoreBreakdown | null {
+  weights = usableWeights(weights);
   const scores = componentScores(g, budgetHours, taste);
   const keys = Object.keys(scores) as (keyof Weights)[];
   const total = keys.reduce((a, k) => a + weights[k] * scores[k], 0);
@@ -125,6 +142,12 @@ export interface RecommendOptions {
   weights?: Weights;
   /** Built from the whole library by the caller — see routes/recommend.ts. */
   taste?: TasteProfile;
+  /**
+   * Surprise me only: the game the last roll landed on. A reroll that hands back
+   * the same game reads as a broken button, so it's left out whenever anything
+   * else is available.
+   */
+  excludeId?: number | null;
 }
 
 /**
@@ -135,6 +158,16 @@ export interface RecommendOptions {
  * ratings arrive on.
  */
 const QUICK_WIN_MIN_RATING = 70;
+
+/** Quick wins' length cap when no budget is set: an evening or two's worth. */
+const QUICK_WIN_DEFAULT_MAX_HOURS = 12;
+
+/**
+ * Stand-in rating for unrated Quick wins candidates. It sinks them below
+ * anything rated 70+ without pretending to know they're bad. Internal only:
+ * it must never reach a reason string, where it would read as a real score.
+ */
+const QUICK_WIN_UNRATED_SCORE = 40;
 
 interface Scored {
   game: GameRow;
@@ -191,28 +224,40 @@ export function recommend(
     // "Short and highly rated" is the promise, so a game already known to be
     // poorly reviewed doesn't belong here however short it is. An *unrated*
     // game does: without IGDB or RAWG set up almost nothing has a rating, and a hard
-    // floor would empty the mode entirely. Unknowns score 40 below, which sinks
-    // them beneath anything rated without pretending to know they're bad.
-    case "quick-wins":
+    // floor would empty the mode entirely. Unknowns score as
+    // QUICK_WIN_UNRATED_SCORE, which sinks them beneath anything rated.
+    case "quick-wins": {
+      // A zero budget means "no budget", as it does in lengthFitScore.
+      const maxHours = budget != null && budget > 0 ? budget : QUICK_WIN_DEFAULT_MAX_HOURS;
       return pool
         .filter((g) => {
           const rating = effectiveRating(g);
           return (
             (rating == null || rating >= QUICK_WIN_MIN_RATING) &&
             g.hltb_main != null &&
-            g.hltb_main <= (budget ?? 12) &&
+            g.hltb_main <= maxHours &&
             g.playtime_minutes < 120
           );
         })
         .map((g) => {
-          const rating = effectiveRating(g) ?? 40;
+          const rating = effectiveRating(g);
+          // Shorter is better, but measured against the cap the filter used, not
+          // a fixed 40h: that went negative for anything longer, which flipped
+          // the rating term so the *worse* game won. Relative to the cap the
+          // factor stays in [0.5, 1], so length can halve a score but never
+          // invert it, and a higher rating always wins at equal length.
+          const shortness = 1 - (0.5 * (g.hltb_main ?? 0)) / maxHours;
           return {
             game: g,
-            score: (rating / 100) * (1 - (g.hltb_main ?? 0) / 40),
-            reason: `${g.hltb_main}h main story, rated ${Math.round(rating)}`,
+            score: ((rating ?? QUICK_WIN_UNRATED_SCORE) / 100) * shortness,
+            reason:
+              rating != null
+                ? `${g.hltb_main}h main story, rated ${Math.round(rating)}`
+                : `${g.hltb_main}h main story, not rated yet`,
           };
         })
         .sort((a, b) => b.score - a.score);
+    }
 
     case "backlog-shame":
       return pool
@@ -265,16 +310,24 @@ export function recommend(
         .sort((a, b) => b.score - a.score);
 
     case "surprise": {
-      // Weighted-random pick among the top composite candidates.
-      const ranked = recommend(games, "play-next", opts).slice(0, 20);
+      // Weighted-random pick among the top composite candidates, leaving out
+      // the previous pick unless it's the only one there is.
+      const top = recommend(games, "play-next", opts).slice(0, 20);
+      const others = top.filter((r) => r.game.id !== opts.excludeId);
+      const ranked = others.length ? others : top;
       if (!ranked.length) return [];
+      const pick = (r: Scored) => [{ ...r, reason: `surprise pick — ${r.reason}` }];
       const total = ranked.reduce((a, r) => a + r.score, 0);
+      // Every candidate scoring 0 would make the roll 0 and always land on the
+      // first; pick evenly instead.
+      if (total <= 0) return pick(ranked[Math.floor(Math.random() * ranked.length)]);
       let roll = Math.random() * total;
       for (const r of ranked) {
         roll -= r.score;
-        if (roll <= 0) return [{ ...r, reason: `surprise pick — ${r.reason}` }];
+        if (roll <= 0) return pick(r);
       }
-      return [ranked[0]];
+      // Floating-point leftovers can carry the roll past the last candidate.
+      return pick(ranked[ranked.length - 1]);
     }
   }
 }

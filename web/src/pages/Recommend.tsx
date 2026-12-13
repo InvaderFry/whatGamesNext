@@ -31,6 +31,11 @@ const MODES: [string, string, string][] = [
 // for them would imply control that doesn't exist.
 const WEIGHTED_MODES = ["play-next", "surprise"];
 
+// Modes whose ranking reads the time budget: the composite's length fit (Play
+// next, Surprise me), time left (Tonight) and the length cap (Quick wins). The
+// others rank on rating and reviews alone, so a slider there would do nothing.
+const BUDGET_MODES = ["play-next", "tonight", "quick-wins", "surprise"];
+
 // The time-budget slider walks these stops rather than a fixed step, so the
 // short end — "I've got half an hour" — is reachable without making the long
 // end a 200-position crawl. Above 2h it's the same 2h steps as before.
@@ -50,6 +55,10 @@ export default function Recommend() {
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [roll, setRoll] = useState(0);
+  const [weightsFallback, setWeightsFallback] = useState(false);
+  // Set by the Reroll button only, so a reroll can ask the server to skip the
+  // game on screen. A card edit also refetches, and shouldn't force a new pick.
+  const rerollFrom = useRef<number | null>(null);
 
   const [showTuning, setShowTuning] = useState(false);
   const [weights, setWeights] = useState<Weights>(DEFAULT_WEIGHTS);
@@ -86,7 +95,11 @@ export default function Recommend() {
   useEffect(() => {
     let stale = false;
     const params = new URLSearchParams({ mode });
-    if (useBudget) params.set("budget", String(budget));
+    if (useBudget && BUDGET_MODES.includes(mode)) params.set("budget", String(budget));
+    if (mode === "surprise" && rerollFrom.current != null) {
+      params.set("exclude", String(rerollFrom.current));
+    }
+    rerollFrom.current = null;
     if (genre) params.set("genre", genre);
     if (tag) params.set("tag", tag);
     if (maxDifficulty) params.set("maxDifficulty", maxDifficulty);
@@ -97,6 +110,7 @@ export default function Recommend() {
         if (stale) return;
         setResults(res.results);
         setTotal(res.total);
+        setWeightsFallback(!!res.weightsFallback);
         setError(null);
       })
       .catch((err) => {
@@ -109,6 +123,7 @@ export default function Recommend() {
 
   const modeInfo = MODES.find(([k]) => k === mode);
   const showWeights = WEIGHTED_MODES.includes(mode);
+  const showBudget = BUDGET_MODES.includes(mode);
   const weightsChanged = WEIGHT_LABELS.some(([k]) => weights[k] !== DEFAULT_WEIGHTS[k]);
   const filtered = !!(genre || tag || maxDifficulty);
 
@@ -144,28 +159,38 @@ export default function Recommend() {
       )}
 
       <div className="slider-row">
-        <label>
-          <input
-            type="checkbox"
-            checked={useBudget}
-            onChange={(e) => setUseBudget(e.target.checked)}
-          />{" "}
-          I have about
-        </label>
-        <input
-          type="range"
-          min={0}
-          max={BUDGET_STOPS.length - 1}
-          step={1}
-          aria-label="Time budget"
-          aria-valuetext={formatBudget(budget)}
-          value={budgetIndex}
-          disabled={!useBudget}
-          onChange={(e) => setBudgetIndex(Number(e.target.value))}
-        />
-        <b style={{ color: "var(--text)" }}>{formatBudget(budget)}</b> to spend on my next game
+        {showBudget && (
+          <>
+            <label>
+              <input
+                type="checkbox"
+                checked={useBudget}
+                onChange={(e) => setUseBudget(e.target.checked)}
+              />{" "}
+              I have about
+            </label>
+            <input
+              type="range"
+              min={0}
+              max={BUDGET_STOPS.length - 1}
+              step={1}
+              aria-label="Time budget"
+              aria-valuetext={formatBudget(budget)}
+              value={budgetIndex}
+              disabled={!useBudget}
+              onChange={(e) => setBudgetIndex(Number(e.target.value))}
+            />
+            <b style={{ color: "var(--text)" }}>{formatBudget(budget)}</b> to spend on my next game
+          </>
+        )}
         {mode === "surprise" && (
-          <button className="btn" onClick={reload}>
+          <button
+            className="btn"
+            onClick={() => {
+              rerollFrom.current = results?.[0]?.game.id ?? null;
+              reload();
+            }}
+          >
             🎲 Reroll
           </button>
         )}
@@ -244,6 +269,12 @@ export default function Recommend() {
                   <b style={{ color: "var(--text)" }}>{weights[key].toFixed(1)}</b>
                 </div>
               ))}
+              {weightsFallback && (
+                <p className="notice" role="status">
+                  All weights are off, so there&rsquo;s nothing to rank on. Using the default
+                  weights until you turn one back up.
+                </p>
+              )}
               <div className="row">
                 <button
                   className="btn secondary"

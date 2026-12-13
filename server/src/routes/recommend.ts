@@ -4,6 +4,7 @@ import { boundedNumber } from "../lib/params.js";
 import { computeTasteProfile } from "../lib/taste.js";
 import {
   recommend,
+  allWeightsOff,
   DEFAULT_WEIGHTS,
   effectiveRating,
   type RecommendMode,
@@ -46,6 +47,12 @@ const WEIGHT_BOUNDS = { min: 0, max: 2 };
  * `slice(0, limit)` into "everything except the last few".
  */
 const LIMIT_BOUNDS = { min: 1, max: 200, fallback: 25 };
+
+/**
+ * Surprise me's previous pick, sent back on a reroll. Any positive row id; an
+ * unreadable one just means nothing is excluded.
+ */
+const EXCLUDE_BOUNDS = { min: 1, max: Number.MAX_SAFE_INTEGER, fallback: null };
 
 const MODES: RecommendMode[] = [
   "play-next",
@@ -96,7 +103,8 @@ recommendRouter.get("/recommend", (req, res) => {
   const taste = computeTasteProfile(listGames({ includeHidden: true }));
 
   const limit = boundedNumber(q.limit, LIMIT_BOUNDS);
-  const scored = recommend(games, mode, { budgetHours, weights, taste });
+  const excludeId = boundedNumber(q.exclude, EXCLUDE_BOUNDS);
+  const scored = recommend(games, mode, { budgetHours, weights, taste, excludeId });
   const results = scored.slice(0, limit);
   res.json({
     mode,
@@ -104,6 +112,9 @@ recommendRouter.get("/recommend", (req, res) => {
     // Pre-slice, so callers can say how many games actually matched the filters
     // rather than just how many fit on the page.
     total: scored.length,
+    // Every weight at zero ranks on the defaults instead (see score.ts); this
+    // lets the UI say so rather than pretend the sliders did something.
+    weightsFallback: allWeightsOff(weights),
     results: results.map((r) => ({
       score: Math.round(r.score * 1000) / 1000,
       reason: r.reason,

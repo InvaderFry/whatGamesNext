@@ -312,6 +312,34 @@ describe("GET /api/recommend", () => {
     expect(byRecency.body.results[0].game.title).toBe("New Good");
   });
 
+  it("falls back to the default weights, and says so, when every weight is zero", async () => {
+    seed([
+      { title: "Panned", metacritic: 45, hltb_main: 10 },
+      { title: "Acclaimed", metacritic: 95, hltb_main: 10 },
+    ]);
+    const off = "w_rating=0&w_unplayed=0&w_lengthFit=0&w_recency=0&w_taste=0";
+    const res = await request(app).get(`/api/recommend?${off}`);
+    expect(res.body.weightsFallback).toBe(true);
+    expect(res.body.results[0].game.title).toBe("Acclaimed");
+    expect(res.body.results[0].score).toBeGreaterThan(0);
+
+    const tuned = await request(app).get("/api/recommend?w_rating=2");
+    expect(tuned.body.weightsFallback).toBe(false);
+  });
+
+  it("rerolls surprise away from the game named in exclude", async () => {
+    seed([
+      { title: "One", metacritic: 90, hltb_main: 10 },
+      { title: "Two", metacritic: 85, hltb_main: 10 },
+    ]);
+    const first = await request(app).get("/api/recommend?mode=surprise");
+    const id = first.body.results[0].game.id;
+    for (let i = 0; i < 20; i++) {
+      const next = await request(app).get(`/api/recommend?mode=surprise&exclude=${id}`);
+      expect(next.body.results[0].game.id).not.toBe(id);
+    }
+  });
+
   it("clamps an absurd limit instead of serializing the whole library", async () => {
     seed(
       Array.from({ length: 210 }, (_, i) => ({
@@ -894,6 +922,25 @@ describe("play history and stats", () => {
       unknownLength: 2,
       medianLength: 10,
       estimatedHours: 135,
+    });
+  });
+
+  it("averages the two middle lengths when the count is even", async () => {
+    seed([
+      { title: "Short", hltb_main: 4 },
+      { title: "Medium", hltb_main: 10 },
+      { title: "Long", hltb_main: 20 },
+      { title: "Epic", hltb_main: 100 },
+      { title: "Unsized" },
+    ]);
+    const res = await request(app).get("/api/stats");
+
+    // (10 + 20) / 2 = 15. Taking the upper middle alone said 20.
+    expect(res.body.backlog).toMatchObject({
+      knownHours: 134,
+      unknownLength: 1,
+      medianLength: 15,
+      estimatedHours: 149,
     });
   });
 

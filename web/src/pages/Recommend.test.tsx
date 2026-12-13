@@ -212,4 +212,58 @@ describe("Recommend", () => {
 
     expect(await screen.findByText(/with your current filters/)).toBeInTheDocument();
   });
+
+  it("hides the time budget in modes that ignore it, and keeps it where it counts", async () => {
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await screen.findByText("Hades");
+
+    for (const name of ["Backlog shame", "Hidden gems", "Classics you missed"]) {
+      await user.click(screen.getByRole("tab", { name }));
+      expect(screen.queryByLabelText("Time budget"), name).not.toBeInTheDocument();
+      expect(recommend.mock.calls.at(-1)![0].get("budget"), name).toBeNull();
+    }
+    for (const name of ["Play next", "Tonight", "Quick wins", "Surprise me"]) {
+      await user.click(screen.getByRole("tab", { name }));
+      expect(screen.getByLabelText("Time budget"), name).toBeInTheDocument();
+    }
+  });
+
+  it("asks a surprise reroll to skip the game it just showed", async () => {
+    const user = userEvent.setup();
+    recommend.mockResolvedValue({
+      mode: "surprise",
+      count: 1,
+      total: 1,
+      results: [
+        { score: 0.9, reason: "surprise pick", breakdown: null, game: makeGame({ id: 7 }) },
+      ],
+    });
+    render(<Recommend />);
+    await screen.findByText("Hades");
+    await user.click(screen.getByRole("tab", { name: "Surprise me" }));
+    await waitFor(() => expect(recommend.mock.calls.at(-1)![0].get("mode")).toBe("surprise"));
+    await screen.findByText("Hades");
+
+    await user.click(screen.getByRole("button", { name: /Reroll/ }));
+    await waitFor(() => expect(recommend.mock.calls.at(-1)![0].get("exclude")).toBe("7"));
+  });
+
+  it("says the defaults are in use when every weight is zero", async () => {
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await screen.findByText("Hades");
+    await user.click(screen.getByRole("button", { name: "Tune" }));
+    expect(screen.queryByText(/All weights are off/)).not.toBeInTheDocument();
+
+    recommend.mockResolvedValue({
+      mode: "play-next",
+      count: 1,
+      total: 1,
+      weightsFallback: true,
+      results: [{ score: 0.9, reason: "rated 93", breakdown: null, game: makeGame() }],
+    });
+    fireEvent.change(screen.getByLabelText("Rating weight"), { target: { value: "0" } });
+    expect(await screen.findByText(/All weights are off/)).toBeInTheDocument();
+  });
 });

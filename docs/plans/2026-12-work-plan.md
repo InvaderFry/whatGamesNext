@@ -23,7 +23,7 @@ what should I play right now?_
 | #   | Phase                    | Session                       | Status        |
 | --- | ------------------------ | ----------------------------- | ------------- |
 | 1   | 1 — Reliability          | Data safety (backup vs share) | done (PR #17) |
-| 2   | 1 — Reliability          | Scoring correctness           | todo          |
+| 2   | 1 — Reliability          | Scoring correctness           | done (PR #18) |
 | 3   | 1 — Reliability          | Time-budget modes             | todo          |
 | 4   | 1 — Reliability          | Enrichment polish             | todo          |
 | 5   | 2 — Recommendations      | Recommendation feedback       | todo          |
@@ -206,3 +206,42 @@ Useful for later sessions:
 - **Session 8 (library comparison)** should read the library export's JSON or CSV
   (`kind: "whatgamesnext-library"`, with `steam_appid` / `epic_app_name`). Never route it through
   restore, which refuses it on purpose.
+
+### Session 2: scoring correctness (InvaderFry/whatGamesNext#18)
+
+What landed (each bug got a failing test first, and each test failed before its fix):
+
+- **Quick wins no longer goes negative.** Length is now measured against the mode's own cap (the
+  budget, or 12h with none) rather than a fixed 40h, so the shortness factor stays in [0.5, 1]. A
+  higher rating always beats a lower one at the same length. Tests cover 30m, 1h, 5h and 60h budgets
+  at several lengths across Play next, Quick wins and Tonight, plus the review's 60h/50h repro. A
+  zero budget now means "no budget" in Quick wins too, as it already did in `lengthFitScore`.
+- **No more "rated 40".** Unrated Quick wins say "not rated yet". The 40 is now a named internal
+  constant (`QUICK_WIN_UNRATED_SCORE`) that only feeds the score.
+- **All-zero weights** rank on `DEFAULT_WEIGHTS` (the owner chose this over equal weights or an
+  empty list). `/api/recommend` returns `weightsFallback: true`, and Tune shows "All weights are
+  off… using the default weights" under the sliders.
+- **Backlog median** averages the two middle values for an even count, rounded to one decimal so
+  Stats never prints "12.75h".
+- **Surprise reroll** sends `exclude=<id of the game on screen>`. The server leaves that game out
+  unless it's the only candidate. Only the Reroll button sends it; a card edit's refetch doesn't
+  force a new pick. If every candidate scores 0, the pick is uniform rather than always the first.
+- **Time slider hidden** in Backlog shame, Hidden gems and Classics you missed, and `budget` isn't
+  sent there. Reroll and Tune stay in that row.
+
+Checked in Chromium against the demo library: 15 rerolls in a row with no repeats, the slider gone
+in Backlog shame, the zero-weights notice visible, and no page errors.
+
+Left alone, on purpose:
+
+- **Play next with the Length fit weight at 0 still shows the slider**, which then does nothing.
+  Hiding it per weight felt like UI churn for little gain. Session 3 reworks the budget controls
+  anyway.
+- **Quick wins at a 30m or 1h budget still returns nothing** on the demo, because the filter caps
+  total length at the budget. That's session 3's _Play for_ / _Finish within_ question, so the
+  filter is unchanged.
+- **A card edit in Surprise me still refetches** and so rerolls at random, as before.
+
+For session 3: `RecommendOptions` now has `excludeId`, and `BUDGET_MODES` in
+`web/src/pages/Recommend.tsx` lists the modes that show the time controls. Update it when the new
+modes land.
