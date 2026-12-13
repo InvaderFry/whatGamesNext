@@ -2,6 +2,7 @@ import { Router } from "express";
 import { listGames } from "../lib/library.js";
 import { boundedNumber } from "../lib/params.js";
 import { computeTasteProfile } from "../lib/taste.js";
+import { TIME_MODES, type TimeMode } from "../lib/time.js";
 import {
   recommend,
   allWeightsOff,
@@ -84,7 +85,15 @@ recommendRouter.get("/recommend", (req, res) => {
   if (!MODES.includes(mode)) {
     return res.status(400).json({ error: `mode must be one of: ${MODES.join(", ")}` });
   }
-  const budgetHours = boundedNumber(q.budget, BUDGET_BOUNDS);
+  // Absent means finish-within: the reading the budget always had for a game
+  // not yet started, so an old bookmark or script ranks the way it used to.
+  const timeMode = (typeof q.time === "string" ? q.time : "finish-within") as TimeMode;
+  if (!TIME_MODES.includes(timeMode)) {
+    return res.status(400).json({ error: `time must be one of: ${TIME_MODES.join(", ")}` });
+  }
+  // Start something new has no budget; one sent anyway is ignored rather than
+  // left to leak into a reason string.
+  const budgetHours = timeMode === "start-new" ? null : boundedNumber(q.budget, BUDGET_BOUNDS);
 
   const weights: Weights = { ...DEFAULT_WEIGHTS };
   for (const k of Object.keys(weights) as (keyof Weights)[]) {
@@ -107,7 +116,13 @@ recommendRouter.get("/recommend", (req, res) => {
 
   const limit = boundedNumber(q.limit, LIMIT_BOUNDS);
   const excludeId = boundedNumber(q.exclude, EXCLUDE_BOUNDS);
-  const scored = recommend(games, mode, { budgetHours, weights, taste, excludeId });
+  const scored = recommend(games, mode, {
+    budgetHours,
+    timeMode,
+    weights,
+    taste,
+    excludeId,
+  });
   const results = scored.slice(0, limit);
   res.json({
     mode,

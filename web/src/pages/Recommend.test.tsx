@@ -34,6 +34,7 @@ describe("Recommend", () => {
     expect(await screen.findByText("Hades")).toBeInTheDocument();
     const params = recommend.mock.calls[0][0];
     expect(params.get("mode")).toBe("play-next");
+    expect(params.get("time")).toBe("finish-within");
     expect(params.get("budget")).toBe("20");
   });
 
@@ -47,14 +48,81 @@ describe("Recommend", () => {
     expect(params.get("mode")).toBe("quick-wins");
   });
 
-  it("omits the budget when the checkbox is unticked", async () => {
+  it("sends no budget and hides the slider for Start something new", async () => {
     const user = userEvent.setup();
     render(<Recommend />);
     await screen.findByText("Hades");
 
-    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Start something new" }));
     const params = recommend.mock.calls.at(-1)![0];
+    expect(params.get("time")).toBe("start-new");
     expect(params.get("budget")).toBeNull();
+    expect(screen.queryByLabelText("Time budget")).not.toBeInTheDocument();
+    expect(screen.getByText(/commit to something long/)).toBeInTheDocument();
+  });
+
+  it("reads the budget as a session for Play for, from 30 minutes to 8 hours", async () => {
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await screen.findByText("Hades");
+
+    await user.click(screen.getByRole("button", { name: "Play for" }));
+    expect(screen.getByRole("button", { name: "Play for" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    let params = recommend.mock.calls.at(-1)![0];
+    expect(params.get("time")).toBe("play-for");
+    expect(params.get("budget")).toBe("1");
+    expect(screen.getByText(/right now/)).toBeInTheDocument();
+
+    const slider = screen.getByLabelText("Time budget");
+    fireEvent.change(slider, { target: { value: slider.getAttribute("max")! } });
+    await waitFor(() => expect(recommend.mock.calls.at(-1)![0].get("budget")).toBe("8"));
+    params = recommend.mock.calls.at(-1)![0];
+    expect(params.get("time")).toBe("play-for");
+  });
+
+  it("keeps a separate budget for each time mode", async () => {
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await screen.findByText("Hades");
+
+    fireEvent.change(screen.getByLabelText("Time budget"), { target: { value: "0" } });
+    await user.click(screen.getByRole("button", { name: "Play for" }));
+    expect(recommend.mock.calls.at(-1)![0].get("budget")).toBe("1");
+    await user.click(screen.getByRole("button", { name: "Finish within" }));
+    expect(recommend.mock.calls.at(-1)![0].get("budget")).toBe("0.5");
+  });
+
+  it("doesn't offer Start something new in Tonight and Quick wins, and remembers it", async () => {
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await screen.findByText("Hades");
+    await user.click(screen.getByRole("button", { name: "Start something new" }));
+
+    for (const name of ["Tonight", "Quick wins"]) {
+      await user.click(screen.getByRole("tab", { name }));
+      expect(screen.getByRole("button", { name: "Start something new" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Finish within" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(recommend.mock.calls.at(-1)![0].get("time")).toBe("finish-within");
+    }
+
+    await user.click(screen.getByRole("tab", { name: "Play next" }));
+    expect(recommend.mock.calls.at(-1)![0].get("time")).toBe("start-new");
+  });
+
+  it("suggests Play for when nothing in Quick wins can be finished in time", async () => {
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await screen.findByText("Hades");
+
+    recommend.mockResolvedValue({ mode: "quick-wins", count: 0, total: 0, results: [] });
+    await user.click(screen.getByRole("tab", { name: "Quick wins" }));
+    expect(await screen.findByText(/can be finished in 20h/)).toBeInTheDocument();
   });
 
   it("lets the budget go down to half an hour and one hour", async () => {

@@ -450,10 +450,26 @@ describe("GET /api/recommend?mode=tonight", () => {
     expect(res.body.results[0].reason).toMatch(/5h left of 20h/);
   });
 
+  it("ranks a game that fits the budget above one played past its estimate", async () => {
+    seed([
+      { title: "Overrun", status: "playing", metacritic: 95, hltb_main: 10, playtime_minutes: 900 },
+      {
+        title: "Two Hours Left",
+        status: "playing",
+        metacritic: 60,
+        hltb_main: 10,
+        playtime_minutes: 480,
+      },
+    ]);
+    const res = await request(app).get("/api/recommend?mode=tonight&budget=3");
+    const titles = res.body.results.map((r: { game: { title: string } }) => r.game.title);
+    expect(titles).toEqual(["Two Hours Left", "Overrun"]);
+  });
+
   it("says so when a game is past its main story", async () => {
     seed([{ title: "Overrun", status: "playing", hltb_main: 10, playtime_minutes: 900 }]);
     const res = await request(app).get("/api/recommend?mode=tonight");
-    expect(res.body.results[0].reason).toMatch(/past the 10h main story/);
+    expect(res.body.results[0].reason).toMatch(/past the 10h estimate — time left unknown/);
   });
 
   it("copes with a game of unknown length", async () => {

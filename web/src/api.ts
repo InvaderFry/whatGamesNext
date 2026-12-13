@@ -62,7 +62,7 @@ export const DEFAULT_WEIGHTS: Weights = {
 export const WEIGHT_LABELS: [keyof Weights, string][] = [
   ["rating", "Rating"],
   ["unplayed", "Untouched"],
-  ["lengthFit", "Length fit"],
+  ["lengthFit", "Time fit"],
   ["recency", "Recency"],
   ["taste", "Your taste"],
 ];

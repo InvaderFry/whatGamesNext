@@ -7,15 +7,27 @@ A local, cross-platform web app (Windows / macOS / Linux — anywhere Node runs)
 libraries, enriches every game with ratings, completion times, and an estimated difficulty, then
 ranks your backlog in several ways:
 
-| Mode                    | What it does                                                                                                            |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| **Play next**           | Weighted blend of rating, how untouched the game is, fit with your time budget, and recency — with a time-budget slider |
-| **Tonight**             | Games you're already partway through, ranked by how much is _left_ rather than how good they are                        |
-| **Quick wins**          | Short, highly rated games you haven't started                                                                           |
-| **Backlog shame**       | Acclaimed games (80+) you've barely played                                                                              |
-| **Hidden gems**         | ≥90% positive on Steam but with few reviews                                                                             |
-| **Classics you missed** | 8+ year old greats still unplayed                                                                                       |
-| **Surprise me**         | One weighted-random pick, with a reroll button                                                                          |
+| Mode                    | What it does                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------------ |
+| **Play next**           | Weighted blend of rating, how untouched the game is, fit with your time budget, and recency      |
+| **Tonight**             | Games you're already partway through, ranked by how much is _left_ rather than how good they are |
+| **Quick wins**          | Short, highly rated games you haven't started                                                    |
+| **Backlog shame**       | Acclaimed games (80+) you've barely played                                                       |
+| **Hidden gems**         | ≥90% positive on Steam but with few reviews                                                      |
+| **Classics you missed** | 8+ year old greats still unplayed                                                                |
+| **Surprise me**         | One weighted-random pick, with a reroll button                                                   |
+
+The time budget has three readings, picked beside the slider:
+
+- **Play for**: the time you have right now. Games good to dip into (roguelikes, card games, sims
+  and the like, by their tags and genres), or short enough to finish in the sitting, come first.
+  Long story games sink at short sessions.
+- **Finish within**: complete something in N hours, measured on what's _left_. A game played past
+  its HowLongToBeat estimate has an unknown amount left, not zero.
+- **Start something new**: no budget. Longer games you haven't started come first.
+
+Play next and Surprise me use all three. Tonight and Quick wins use the first two, and the other
+modes ignore the budget, so the slider is hidden there.
 
 The **Library** page lets you sort by rating / Metacritic / Steam review % / length / difficulty /
 playtime / release date, and filter by store, status, length bucket, genre, and tag. Each game can
