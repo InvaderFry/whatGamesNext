@@ -88,10 +88,12 @@ describe("exportLibrary", () => {
       },
       { title: "Untouched" },
     ]);
-    const [hades, untouched] = exportLibrary().games;
+    const [hades, untouched] = exportLibrary({ includeNotes: true }).games;
     expect(hades).toEqual({
       title: "Hades",
       store: "steam",
+      steam_appid: null,
+      epic_app_name: null,
       status: "playing",
       hours_played: 12.6,
       length_hours: 22.5,
@@ -121,9 +123,11 @@ describe("exportLibrary", () => {
     expect(exportLibrary({ unfinishedOnly: true }).games.map((g) => g.title)).toEqual(["A", "B"]);
   });
 
-  it("drops notes when asked", () => {
+  it("leaves notes out unless they're asked for", () => {
     seed([{ title: "A", notes: "private" }]);
-    const data = exportLibrary({ includeNotes: false });
+    // The file is made to be handed to someone else; notes can be personal.
+    expect(exportLibrary().options.includeNotes).toBe(false);
+    const data = exportLibrary();
     expect(data.games[0].notes).toBeNull();
     expect(toLibraryCsv(data)).not.toContain("notes");
     expect(toLibraryMarkdown(data)).not.toContain("Notes");
@@ -133,7 +137,7 @@ describe("exportLibrary", () => {
 describe("toLibraryCsv", () => {
   it("keeps lists and awkward notes in one cell each", () => {
     seed([{ title: "A", tags: ["Co-op", "Funny"], notes: 'stuck, "the swamp"\nretry' }]);
-    const csv = toLibraryCsv(exportLibrary());
+    const csv = toLibraryCsv(exportLibrary({ includeNotes: true }));
     const records = splitCsvRecords(csv.trim());
     expect(records).toHaveLength(2);
     const header = splitCsvLine(records[0]);
@@ -150,7 +154,7 @@ describe("toLibraryCsv", () => {
         notes: "@SUM(A1)",
       },
     ]);
-    const records = splitCsvRecords(toLibraryCsv(exportLibrary()).trim());
+    const records = splitCsvRecords(toLibraryCsv(exportLibrary({ includeNotes: true })).trim());
     const header = splitCsvLine(records[0]);
     const row = splitCsvLine(records[1]);
     expect(row[header.indexOf("title")]).toBe('\'=HYPERLINK("http://evil","click")');
@@ -172,7 +176,7 @@ describe("toLibraryCsv", () => {
 describe("toLibraryMarkdown", () => {
   it("explains its columns and keeps every row on one line", () => {
     seed([{ title: "Pipe | Dream", notes: "line one\nline two" }]);
-    const md = toLibraryMarkdown(exportLibrary());
+    const md = toLibraryMarkdown(exportLibrary({ includeNotes: true }));
     expect(md).toContain("# My game library (1 game,");
     expect(md).toContain("**Length**: HowLongToBeat");
     const row = md.split("\n").find((l) => l.startsWith("| Pipe"));
@@ -206,8 +210,10 @@ describe("GET /api/library-export", () => {
     const md = await request(app).get("/api/library-export?format=md");
     expect(md.headers["content-disposition"]).toBeUndefined();
     expect(md.text).toContain("| A | unplayed |");
-    const json = await request(app).get("/api/library-export?format=json&unfinished=1&notes=0");
-    expect(JSON.parse(json.text).options).toEqual({ unfinishedOnly: true, includeNotes: false });
+    const json = await request(app).get("/api/library-export?format=json&unfinished=1&notes=1");
+    expect(JSON.parse(json.text).options).toEqual({ unfinishedOnly: true, includeNotes: true });
+    const bare = await request(app).get("/api/library-export?format=json");
+    expect(JSON.parse(bare.text).options.includeNotes).toBe(false);
   });
 
   it("refuses an unknown format", async () => {

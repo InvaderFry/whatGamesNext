@@ -1,4 +1,9 @@
+import { createHash, randomBytes } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { getDb, type GameRow, type Store } from "../db.js";
+import { env } from "../env.js";
+import { LIBRARY_KIND } from "./libraryExport.js";
 import { findExistingGame } from "./library.js";
 import { normalizeTitle } from "./match.js";
 import { compactQueue } from "./queue.js";
@@ -14,6 +19,20 @@ import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
  */
 
 export const BACKUP_VERSION = 1;
+
+/**
+ * What a file says it is. A backup and a library export both carry titles,
+ * statuses and notes, so without this a friend's export restores as if it were
+ * yours: their statuses and notes over the top of your own.
+ *
+ * A recovery file is the safety copy a restore writes before it changes
+ * anything (see `writeRecoveryFile`). It isn't a backup: it records, for each
+ * field the restore changed, the value before and the value written, so that
+ * undoing it reverts that restore and nothing else.
+ */
+export const BACKUP_KIND = "whatgamesnext-backup";
+export const RECOVERY_KIND = "whatgamesnext-recovery";
+type BackupKind = typeof BACKUP_KIND | typeof RECOVERY_KIND;
 
 export interface BackupGame {
   // Identity, so a restore can find the game again after a fresh sync.
@@ -34,9 +53,16 @@ export interface BackupGame {
   queue_position: number | null;
   hidden: 0 | 1 | null;
   difficulty_override: number | null;
+  /**
+   * Recovery files only: each field one restore changed, as it was before
+   * (`from`) and as the restore left it (`to`). The authored fields above are
+   * all null in a recovery file; this is what undo applies.
+   */
+  revert?: Partial<Record<AuthoredField, { from: unknown; to: unknown }>>;
 }
 
 export interface Backup {
+  kind: BackupKind;
   version: number;
   exportedAt: string;
   games: BackupGame[];
@@ -47,9 +73,21 @@ export interface RestoreSummary {
   unchanged: number;
   /** Titles in the backup with nothing in the library to attach them to. */
   notFound: string[];
+  /**
+   * File name, under data/backups, of what the changed games looked like just
+   * before. Null when nothing changed, so there was nothing to save.
+   */
+  recoveryFile: string | null;
+  /** Undo only: games with fields changed since the restore, which it left alone. */
+  conflicts: Conflict[];
 }
 
-const COLUMNS: (keyof BackupGame)[] = [
+export interface Conflict {
+  title: string;
+  fields: AuthoredField[];
+}
+
+const COLUMNS: Exclude<keyof BackupGame, "revert">[] = [
   "title",
   "normalized_title",
   "store",
@@ -101,7 +139,12 @@ export function exportBackup(): Backup {
   const games = getDb()
     .prepare(`SELECT ${COLUMNS.join(", ")} FROM games WHERE ${AUTHORED_FILTER} ORDER BY id`)
     .all() as BackupGame[];
-  return { version: BACKUP_VERSION, exportedAt: new Date().toISOString(), games };
+  return {
+    kind: BACKUP_KIND,
+    version: BACKUP_VERSION,
+    exportedAt: new Date().toISOString(),
+    games,
+  };
 }
 
 export function toCsv(backup: Backup): string {
@@ -164,6 +207,72 @@ function toBackupGame(raw: Record<string, unknown>): BackupGame {
   };
 }
 
+const KNOWN_COLUMNS = new Set<string>(COLUMNS);
+
+/**
+ * Columns only a library export has. Finding one is how a file with no `kind`
+ * (any CSV, or a JSON export from before kinds existed) is recognised as the
+ * wrong sort of file rather than reported as merely having odd columns.
+ */
+const LIBRARY_EXPORT_COLUMNS = [
+  "hours_played",
+  "length_hours",
+  "my_score",
+  "shortlist_position",
+  "steam_review_pct",
+  "release_year",
+];
+
+const NOT_A_BACKUP_LIBRARY =
+  "this is a library export (the one for sharing or AI chats), not a backup, so it can't be restored — use a file from Backup → Download instead";
+
+/**
+ * Refuse a file carrying columns a backup doesn't have. They used to be
+ * ignored, which is exactly how a library export got through: its title,
+ * status and notes columns look like a backup's, and the rest was dropped.
+ */
+function checkColumns(columns: string[]) {
+  if (columns.some((c) => LIBRARY_EXPORT_COLUMNS.includes(c))) fail(NOT_A_BACKUP_LIBRARY);
+  const unknown = columns.filter((c) => !KNOWN_COLUMNS.has(c));
+  if (unknown.length) {
+    fail(
+      `a backup doesn't have ${unknown.length === 1 ? "a column" : "columns"} called ${unknown
+        .map((c) => `\`${c}\``)
+        .join(", ")} — remove ${unknown.length === 1 ? "it" : "them"} and try again`,
+    );
+  }
+}
+
+const IDENTITY = ["title", "normalized_title", "store", "steam_appid", "epic_app_name"];
+
+/**
+ * One game from a recovery file. The values are checked the same way a
+ * backup's are, so a hand-edited file can't put a rating of 50 in the
+ * database, but applied as written: they came from the database to begin with.
+ */
+function toRecoveryGame(raw: Record<string, unknown>): BackupGame {
+  const revert = raw.revert as Record<string, { from?: unknown; to?: unknown }> | undefined;
+  const title = asText(raw.title) ?? "a game";
+  if (!revert || typeof revert !== "object") fail(`${title}: a recovery entry needs \`revert\``);
+  const extra = Object.keys(raw).filter((k) => k !== "revert" && !IDENTITY.includes(k));
+  if (extra.length) fail(`${title}: a recovery entry doesn't have ${extra.join(", ")}`);
+  const fields = Object.keys(revert);
+  const unknown = fields.filter((f) => !(AUTHORED as readonly string[]).includes(f));
+  if (unknown.length) fail(`${title}: can't revert ${unknown.join(", ")}`);
+
+  const identity = Object.fromEntries(IDENTITY.map((k) => [k, raw[k]]));
+  const pick = (side: "from" | "to") =>
+    Object.fromEntries(fields.map((f) => [f, revert[f]?.[side] ?? null]));
+  const game = toBackupGame({ ...identity, ...pick("from") });
+  toBackupGame({ ...identity, ...pick("to") });
+  const out: BackupGame["revert"] = {};
+  for (const f of fields as AuthoredField[]) {
+    out[f] = { from: revert[f].from ?? null, to: revert[f].to ?? null };
+  }
+  for (const f of AUTHORED) (game as unknown as Record<string, unknown>)[f] = null;
+  return { ...game, revert: out };
+}
+
 /** Accepts either format: JSON round-trips exactly, CSV opens in a spreadsheet. */
 export function parseBackup(text: string): Backup {
   const trimmed = text.trim();
@@ -176,7 +285,18 @@ export function parseBackup(text: string): Backup {
     } catch {
       fail("that doesn't look like a backup file — the JSON wouldn't parse");
     }
-    const body = parsed as Partial<Backup>;
+    const body = parsed as Omit<Partial<Backup>, "kind"> & { kind?: unknown; options?: unknown };
+    if (body.kind === LIBRARY_KIND || (body.kind == null && body.options != null)) {
+      fail(NOT_A_BACKUP_LIBRARY);
+    }
+    if (body.kind != null && body.kind !== BACKUP_KIND && body.kind !== RECOVERY_KIND) {
+      fail(`this file says it's a "${String(body.kind)}", not a whatGamesNext backup`);
+    }
+    // Backups written before `kind` existed all carry a version, so a JSON file
+    // with neither is something else that happens to have a games list.
+    if (body.kind == null && typeof body.version !== "number") {
+      fail("that doesn't look like a whatGamesNext backup — it has no `kind` or `version`");
+    }
     if (!Array.isArray(body.games)) fail("a backup needs a `games` array");
     // Refusing beats guessing. A newer file may carry columns this build would
     // drop on the floor, and a restore that silently loses half your notes is
@@ -186,73 +306,294 @@ export function parseBackup(text: string): Backup {
         `this backup is version ${body.version}, but this version of whatGamesNext only understands version ${BACKUP_VERSION} — update the app first`,
       );
     }
+    const games = body.games as unknown[];
+    if (body.kind === RECOVERY_KIND) {
+      return {
+        kind: RECOVERY_KIND,
+        version: typeof body.version === "number" ? body.version : BACKUP_VERSION,
+        exportedAt: typeof body.exportedAt === "string" ? body.exportedAt : "",
+        games: games.map((g) => toRecoveryGame(g as Record<string, unknown>)),
+      };
+    }
+    checkColumns([
+      ...new Set(games.flatMap((g) => (g && typeof g === "object" ? Object.keys(g) : []))),
+    ]);
     return {
+      kind: BACKUP_KIND,
       version: typeof body.version === "number" ? body.version : BACKUP_VERSION,
       exportedAt: typeof body.exportedAt === "string" ? body.exportedAt : "",
-      games: body.games.map((g) => toBackupGame(g as unknown as Record<string, unknown>)),
+      games: games.map((g) => toBackupGame(g as Record<string, unknown>)),
     };
   }
+
+  // The Markdown export, for an AI chat. Not a table this could read anyway,
+  // but worth naming, since "needs a title column" wouldn't say why.
+  if (trimmed.startsWith("# My game library")) fail(NOT_A_BACKUP_LIBRARY);
 
   const records = splitCsvRecords(trimmed);
   const header = splitCsvLine(records[0]).map((c) => c.trim().toLowerCase());
   if (!header.includes("title")) fail("a CSV backup needs a header row with a `title` column");
+  checkColumns(header);
   const games = records.slice(1).map((record) => {
     const cells = splitCsvLine(record);
     const raw: Record<string, unknown> = {};
     header.forEach((name, i) => (raw[name] = cells[i]));
     return toBackupGame(raw);
   });
-  return { version: BACKUP_VERSION, exportedAt: "", games };
+  return { kind: BACKUP_KIND, version: BACKUP_VERSION, exportedAt: "", games };
+}
+
+type AuthoredField = (typeof AUTHORED)[number];
+
+export interface FieldChange {
+  field: AuthoredField;
+  from: unknown;
+  to: unknown;
+}
+
+export interface PlannedGame {
+  id: number;
+  title: string;
+  changes: FieldChange[];
+}
+
+/** What a restore would do, worked out without writing anything. */
+export interface RestorePlan {
+  games: PlannedGame[];
+  unchanged: number;
+  notFound: string[];
+  /** Undo only: fields changed since the restore, which it will leave alone. */
+  conflicts: Conflict[];
 }
 
 /**
- * Apply a backup to the library.
+ * Work out every change a backup would make.
  *
- * The rule is one sentence: the backup wins for every field it carries a value
- * for, and a null in it never clears something the row already has. That makes
- * restoring onto a fresh sync exact, and a hand-trimmed CSV safe to paste.
+ * The rule for a backup is one sentence: it wins for every field it carries a
+ * value for, and a null in it never clears something the row already has. That
+ * makes restoring onto a fresh sync exact, and a hand-trimmed CSV safe to
+ * paste.
+ *
+ * A recovery file (undo) works field by field instead: a field goes back to
+ * what it was only while it still holds what the restore wrote. One you've
+ * changed since is yours, so it's left alone and reported as a conflict.
  *
  * Games it can't match are reported, not created. A backup carries no ratings,
  * lengths or cover art, so a row invented here would be a bare title pretending
  * to be a game you own.
  */
-export function importBackup(backup: Backup): RestoreSummary {
+export function planRestore(backup: Backup): RestorePlan {
   const db = getDb();
-  const summary: RestoreSummary = { restored: 0, unchanged: 0, notFound: [] };
+  const notFound: string[] = [];
+  const conflicts = new Map<number, Conflict>();
+  // Keyed by row, so a file naming the same game twice is planned the way it
+  // will be applied: in order, the later entry building on the earlier one.
+  const before = new Map<number, { title: string; values: Record<string, unknown> }>();
+  const after = new Map<number, Record<string, unknown>>();
+  /** Rows the file named, as opposed to ones pulled in by the shortlist below. */
+  const matched = new Set<number>();
+  const load = (id: number) => {
+    if (before.has(id)) return;
+    const row = db
+      .prepare(`SELECT title, ${AUTHORED.join(", ")} FROM games WHERE id = ?`)
+      .get(id) as Record<string, unknown> & { title: string };
+    const values: Record<string, unknown> = {};
+    for (const f of AUTHORED) values[f] = row[f];
+    before.set(id, { title: row.title, values });
+    after.set(id, { ...values });
+  };
+
+  for (const entry of backup.games) {
+    const match = findExistingGame({
+      // The same normalizer the library was built with. Lowercasing alone
+      // isn't it: `normalized_title` has had punctuation folded, roman
+      // numerals mapped and edition suffixes stripped, so a hand-written
+      // "Control: Ultimate Edition" would never match the "Control" row it
+      // obviously means.
+      normalizedTitle: entry.normalized_title || normalizeTitle(entry.title),
+      steamAppid: entry.steam_appid,
+      epicAppName: entry.epic_app_name,
+    });
+    if (!match) {
+      notFound.push(entry.title);
+      continue;
+    }
+    load(match.id);
+    matched.add(match.id);
+    const current = after.get(match.id)!;
+    const target: Record<string, unknown> = { ...current };
+    if (entry.revert) {
+      for (const [field, { from, to }] of Object.entries(entry.revert) as [
+        AuthoredField,
+        { from: unknown; to: unknown },
+      ][]) {
+        if (current[field] === to) target[field] = from;
+        else if (current[field] !== from) {
+          const conflict = conflicts.get(match.id) ?? {
+            title: before.get(match.id)!.title,
+            fields: [],
+          };
+          conflict.fields.push(field);
+          conflicts.set(match.id, conflict);
+        }
+      }
+    } else {
+      for (const field of AUTHORED) target[field] = entry[field] ?? current[field];
+    }
+    after.set(match.id, target);
+  }
+
+  // The shortlist is renumbered after a restore (`compactQueue`), and that
+  // moves games the file never named: put Hades at 1 and whatever was at 1
+  // drops to 2. Worked out here, the same way, so the preview shows those
+  // moves and the recovery file holds those games, or undo can't put the
+  // order back.
+  const queued = db.prepare("SELECT id FROM games WHERE queue_position IS NOT NULL").all() as {
+    id: number;
+  }[];
+  for (const { id } of queued) load(id);
+  [...after.entries()]
+    .filter(([, v]) => v.queue_position != null)
+    .sort(([a, x], [b, y]) => (x.queue_position as number) - (y.queue_position as number) || a - b)
+    .forEach(([, v], i) => (v.queue_position = i + 1));
+
+  const plan: RestorePlan = {
+    games: [],
+    unchanged: 0,
+    notFound,
+    conflicts: [...conflicts.values()],
+  };
+  for (const [id, { title, values }] of before) {
+    const target = after.get(id)!;
+    const changes = AUTHORED.filter((f) => target[f] !== values[f]).map((field) => ({
+      field,
+      from: values[field],
+      to: target[field],
+    }));
+    if (changes.length) plan.games.push({ id, title, changes });
+    else if (matched.has(id) && !conflicts.has(id)) plan.unchanged++;
+  }
+  return plan;
+}
+
+/**
+ * A short digest of a plan. The preview hands it out and the apply sends it
+ * back: if the library changed in between (a sync, an edit in another tab),
+ * the plan no longer matches what was shown, and the restore is refused
+ * rather than applying changes nobody saw.
+ */
+export function planFingerprint(plan: RestorePlan): string {
+  return createHash("sha256").update(JSON.stringify(plan)).digest("hex").slice(0, 16);
+}
+
+/** Thrown when an apply's fingerprint no longer matches; carries the new plan to show instead. */
+export class StalePreviewError extends Error {
+  constructor(readonly plan: RestorePlan) {
+    super(
+      "your library changed since that preview, so the restore wasn't applied — check the updated list and apply again",
+    );
+  }
+}
+
+/** Recovery files kept before the oldest is deleted. Each holds only the games one restore touched. */
+export const RECOVERY_FILES_KEPT = 20;
+/** A timestamp, then a random suffix: two restores in the same millisecond must not share a file. */
+const RECOVERY_NAME = /^before-restore-[\dTZ-]+-[0-9a-f]{8}\.json$/;
+
+export function recoveryDir(): string {
+  return path.join(env.dataDir, "backups");
+}
+
+/**
+ * Save how to undo a restore, before it touches the database: if this can't
+ * be saved, the restore doesn't happen.
+ *
+ * It holds each changed field's value before and after, not a snapshot of the
+ * games. A snapshot would put back every field on undo, including a note you
+ * wrote after the restore, on a game the restore only moved down the
+ * shortlist.
+ */
+function writeRecoveryFile(plan: RestorePlan, now: string): string {
+  const db = getDb();
+  const identity = db.prepare(`SELECT ${IDENTITY.join(", ")} FROM games WHERE id = ?`);
+  const games = plan.games.map((g) => ({
+    ...(identity.get(g.id) as Record<string, unknown>),
+    revert: Object.fromEntries(g.changes.map((c) => [c.field, { from: c.from, to: c.to }])),
+  }));
+  const file = { kind: RECOVERY_KIND, version: BACKUP_VERSION, exportedAt: now, games };
+
+  const dir = recoveryDir();
+  fs.mkdirSync(dir, { recursive: true });
+  // Colons and dots out, so the name is valid on every filesystem. The suffix
+  // makes a clash vanishingly unlikely, and "wx" makes one an error to retry
+  // rather than a silent overwrite of another restore's undo.
+  const stamp = now.replace(/[:.]/g, "-");
+  let name = "";
+  for (let attempt = 0; ; attempt++) {
+    name = `before-restore-${stamp}-${randomBytes(4).toString("hex")}.json`;
+    try {
+      fs.writeFileSync(path.join(dir, name), JSON.stringify(file, null, 2), { flag: "wx" });
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST" || attempt >= 4) throw err;
+    }
+  }
+
+  // Timestamps sort as text, so the oldest are first.
+  const old = fs
+    .readdirSync(dir)
+    .filter((f) => RECOVERY_NAME.test(f))
+    .sort();
+  for (const f of old.slice(0, Math.max(0, old.length - RECOVERY_FILES_KEPT))) {
+    fs.rmSync(path.join(dir, f), { force: true });
+  }
+  return name;
+}
+
+/** Read back a recovery file by the name a restore returned, and nothing else. */
+export function readRecoveryFile(name: string): Backup {
+  // The name arrives from a request, so it must not be a path.
+  if (!RECOVERY_NAME.test(name)) fail("that isn't the name of a recovery file");
+  let text: string;
+  try {
+    text = fs.readFileSync(path.join(recoveryDir(), name), "utf8");
+  } catch {
+    fail(`recovery file ${name} is gone — it may have been cleaned up`);
+  }
+  const backup = parseBackup(text);
+  if (backup.kind !== RECOVERY_KIND) fail(`${name} isn't a recovery file`);
+  return backup;
+}
+
+/** Apply a backup to the library, saving a recovery file first. See `planRestore` for the rules. */
+export function importBackup(
+  backup: Backup,
+  options: { expectedFingerprint?: string } = {},
+): RestoreSummary {
+  const db = getDb();
+  const now = new Date().toISOString();
+  // Synchronous from here to the end, so nothing can change the library
+  // between planning the restore and applying it.
+  const plan = planRestore(backup);
+  if (options.expectedFingerprint && planFingerprint(plan) !== options.expectedFingerprint) {
+    throw new StalePreviewError(plan);
+  }
+  const summary: RestoreSummary = {
+    restored: plan.games.length,
+    unchanged: plan.unchanged,
+    notFound: plan.notFound,
+    conflicts: plan.conflicts,
+    recoveryFile: plan.games.length ? writeRecoveryFile(plan, now) : null,
+  };
 
   // All or nothing: a half-applied restore is harder to reason about than one
   // that refused, and the parse above has already rejected bad values.
   db.transaction(() => {
-    for (const entry of backup.games) {
-      const match = findExistingGame({
-        // The same normalizer the library was built with. Lowercasing alone
-        // isn't it: `normalized_title` has had punctuation folded, roman
-        // numerals mapped and edition suffixes stripped, so a hand-written
-        // "Control: Ultimate Edition" would never match the "Control" row it
-        // obviously means.
-        normalizedTitle: entry.normalized_title || normalizeTitle(entry.title),
-        steamAppid: entry.steam_appid,
-        epicAppName: entry.epic_app_name,
-      });
-      if (!match) {
-        summary.notFound.push(entry.title);
-        continue;
-      }
-
-      const current = db
-        .prepare(`SELECT ${AUTHORED.join(", ")} FROM games WHERE id = ?`)
-        .get(match.id) as Record<string, unknown>;
-      const target: Record<string, unknown> = {};
-      for (const field of AUTHORED) target[field] = entry[field] ?? current[field];
-
-      if (AUTHORED.every((f) => target[f] === current[f])) {
-        summary.unchanged++;
-        continue;
-      }
-      db.prepare(
-        `UPDATE games SET ${AUTHORED.map((f) => `${f} = @${f}`).join(", ")} WHERE id = @id`,
-      ).run({ ...target, id: match.id });
-      summary.restored++;
+    for (const game of plan.games) {
+      const sets = game.changes.map((c) => `${c.field} = @${c.field}`).join(", ");
+      const params: Record<string, unknown> = { id: game.id };
+      for (const c of game.changes) params[c.field] = c.to;
+      db.prepare(`UPDATE games SET ${sets} WHERE id = @id`).run(params);
     }
     compactQueue(db);
   })();

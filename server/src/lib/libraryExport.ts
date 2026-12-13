@@ -9,19 +9,31 @@ import { toCsvLine } from "./import.js";
  * This is not the backup (`lib/backup.ts`). A backup carries only what you
  * wrote, because everything else comes back by re-syncing; this carries what
  * a reader needs to judge a game — lengths, ratings, genres, tags — and it
- * can't be restored from.
+ * can't be restored from. It says so in `kind`, and the restore refuses it.
  */
+
+export const LIBRARY_KIND = "whatgamesnext-library";
 
 export interface ExportOptions {
   /** Only unplayed and playing games: what's still up for "what next". */
   unfinishedOnly?: boolean;
-  /** Notes can be personal, so sharing a list can leave them out. */
+  /**
+   * Notes can be personal, and this file is made to be handed to someone else,
+   * so they stay out unless asked for.
+   */
   includeNotes?: boolean;
 }
 
 export interface ExportGame {
   title: string;
   store: GameRow["store"];
+  /**
+   * Store ids, so two exports can be compared game by game rather than by
+   * title, which goes wrong for DOOM (1993) and DOOM (2016). Not personal:
+   * they identify the game, not you.
+   */
+  steam_appid: number | null;
+  epic_app_name: string | null;
   status: GameRow["status"];
   hours_played: number;
   /** HowLongToBeat main story, in hours. */
@@ -41,6 +53,7 @@ export interface ExportGame {
 }
 
 export interface LibraryExport {
+  kind: typeof LIBRARY_KIND;
   exportedAt: string;
   options: Required<ExportOptions>;
   games: ExportGame[];
@@ -60,7 +73,7 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 export function exportLibrary(options: ExportOptions = {}): LibraryExport {
   const opts: Required<ExportOptions> = {
     unfinishedOnly: options.unfinishedOnly ?? false,
-    includeNotes: options.includeNotes ?? true,
+    includeNotes: options.includeNotes ?? false,
   };
   // Hidden games are the ones you asked never to see suggested; handing them
   // to an AI asked for suggestions would undo that.
@@ -78,6 +91,8 @@ export function exportLibrary(options: ExportOptions = {}): LibraryExport {
     return {
       title: g.title,
       store: g.store,
+      steam_appid: g.steam_appid,
+      epic_app_name: g.epic_app_name,
       status: g.status,
       hours_played: round1(g.playtime_minutes / 60),
       length_hours: g.hltb_main != null ? round1(g.hltb_main) : null,
@@ -92,12 +107,14 @@ export function exportLibrary(options: ExportOptions = {}): LibraryExport {
       notes: opts.includeNotes ? g.notes : null,
     };
   });
-  return { exportedAt: new Date().toISOString(), options: opts, games };
+  return { kind: LIBRARY_KIND, exportedAt: new Date().toISOString(), options: opts, games };
 }
 
 const CSV_COLUMNS: (keyof ExportGame)[] = [
   "title",
   "store",
+  "steam_appid",
+  "epic_app_name",
   "status",
   "hours_played",
   "length_hours",

@@ -4,7 +4,7 @@ import { exportLibrary, toLibraryCsv, toLibraryMarkdown } from "../lib/libraryEx
 export const libraryExportRouter = Router();
 
 /**
- * GET /api/library-export?format=csv|md|json&unfinished=1&notes=0&download=1
+ * GET /api/library-export?format=csv|md|json&unfinished=1&notes=1&download=1
  *
  * `download=1` makes the browser save it as a file; without it the text comes
  * back inline, which is how "Copy for AI" reads it onto the clipboard.
@@ -16,7 +16,8 @@ libraryExportRouter.get("/library-export", (req, res) => {
   }
   const data = exportLibrary({
     unfinishedOnly: req.query.unfinished === "1",
-    includeNotes: req.query.notes !== "0",
+    // Opt-in: the file is for someone else, and notes can be personal.
+    includeNotes: req.query.notes === "1",
   });
   if (req.query.download === "1") {
     const date = new Date().toISOString().slice(0, 10);

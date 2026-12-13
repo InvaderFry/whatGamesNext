@@ -169,11 +169,25 @@ rows for them — sync first if you're restoring into an empty library. The file
 a value, and anything it has no value for is left as it is, so restoring onto a fresh sync is exact
 and a hand-trimmed CSV is safe to paste.
 
+Picking a file only previews it: you see each game it would change, field by field, and nothing is
+written until you press **Apply restore**. Before applying, the app records each field it changes,
+before and after, in `data/backups/before-restore-<time>-<id>.json` (the last 20 are kept), and
+**Undo last restore** reverts exactly those fields. A field you've edited since the restore is left
+as you have it, and the undo tells you which. You can also restore one of those files later to undo
+an older restore.
+The preview includes shortlist games a restored position pushes along, so undo puts the whole order
+back. If the library changes between the preview and **Apply** (a sync, an edit in another tab),
+nothing is applied and the preview refreshes to show the changes as they now stand.
+
+Restore only takes backup files. A library export (below) is refused, so a friend's file can never
+overwrite your statuses or notes, and so is a file with columns a backup doesn't have.
+
 ### Export your library
 
 **Settings → Export library** is for reading your library somewhere else, not for restoring it.
 It has every game you haven't hidden, with status, hours played, HowLongToBeat length, rating,
-your own score, difficulty, release year, genres, tags, shortlist position and notes.
+your own score, difficulty, release year, genres, tags and shortlist position. The CSV and JSON also
+carry each game's Steam appid or Epic id, so two people's files can be matched game by game.
 
 - **Copy for AI** puts a compact Markdown table on the clipboard, with a short header explaining
   each column, to paste into an AI chat and ask what to play next. Tags are cut to eight a game,
@@ -181,9 +195,9 @@ your own score, difficulty, release year, genres, tags, shortlist position and n
 - **Save as CSV** has every tag, for a spreadsheet: put yours next to a friend's to see what you
   both own.
 
-Two checkboxes narrow it: only games you haven't finished or dropped, and whether to include your
-notes. Leave notes out before sharing the file. The same data is at
-`/api/library-export?format=csv|md|json`.
+Two checkboxes change it: only games you haven't finished or dropped, and whether to include your
+notes. Notes are left out unless you tick the box, since the file is made to be shared. The same
+data is at `/api/library-export?format=csv|md|json` (add `notes=1` for notes).
 
 ### Demo mode
 

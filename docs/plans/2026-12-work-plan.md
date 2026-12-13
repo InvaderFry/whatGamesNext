@@ -1,0 +1,208 @@
+# Work plan — December 2026
+
+The active plan for this round of work. It comes from an external review of `main` at `8075f0d`
+(rated 4/5 overall; 357 tests green). Long-term ideas, coding conventions and the shipped log stay
+in [`ROADMAP.md`](../../ROADMAP.md). Read its "How this codebase likes to be worked on" section
+before writing code.
+
+**The question the work aims at:** _given how I feel, how much time I have and what I already own,
+what should I play right now?_
+
+## How to use this file
+
+- One session = one row below = one branch and one PR. Don't start the next row in the same
+  session.
+- Starting a session: read this file and `ROADMAP.md`, then do the first row whose status is
+  `todo`.
+- Finishing a session: set the row to `done (PR #n)`, write anything the next session needs under
+  "Session notes", and move finished items into `ROADMAP.md`'s shipped table.
+- CI must stay green: `npm test`, `npm run typecheck`, `npm run lint`, `npm run format:check`.
+
+## Sessions
+
+| #   | Phase                    | Session                       | Status        |
+| --- | ------------------------ | ----------------------------- | ------------- |
+| 1   | 1 — Reliability          | Data safety (backup vs share) | done (PR #17) |
+| 2   | 1 — Reliability          | Scoring correctness           | todo          |
+| 3   | 1 — Reliability          | Time-budget modes             | todo          |
+| 4   | 1 — Reliability          | Enrichment polish             | todo          |
+| 5   | 2 — Recommendations      | Recommendation feedback       | todo          |
+| 6   | 2 — Recommendations      | Moods + saved presets         | todo          |
+| 7   | 3 — Continue playing     | Continue-playing dashboard    | todo          |
+| 8   | 4 — Social discovery     | Co-op + library comparison    | todo          |
+| 9+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
+
+## Decisions made
+
+- **Time budget means both things**, as explicit modes (session 3): _Play for_ (time available
+  right now), _Finish within_ (complete a game within N hours) and _Start something new_ (happy to
+  commit to something long).
+- **Audience:** a personal tool that may be open-sourced later. Keep setup simple and don't commit
+  personal data or keys; nothing needs to scale past one user.
+- **Steam Deck:** the owner doesn't have one. Deck compatibility stays a possible feature for after
+  everything else is done.
+- **AI:** _Copy for AI_ is enough. No AI calls from inside the app and no MCP server.
+- **Local and private:** everything stays local. Friend comparison works by exchanging export files
+  by hand, with no accounts, no hosted service and no public-profile scraping. Shared exports
+  should leak as little as possible by default.
+
+---
+
+## Session details
+
+### 1. Data safety — backup vs shared export
+
+**Done in PR #17.** See "Session notes" for what shipped; the brief below is kept for the record.
+
+**Bug (high):** the restore path (`server/src/lib/backup.ts`, roughly L166–255) accepts the new
+_library export_ files (CSV and JSON) even though the UI says they can't be restored. Applying a
+friend's export changed a game from Playing → Finished, replaced "My notes" with the friend's notes,
+and left the finish date empty. That's an inconsistent record and lost notes.
+
+- Give backups and shared exports explicit, distinct file kinds, and have restore reject anything
+  that isn't a backup, with a clear message.
+- Show a preview (what changes, per game) before a restore is applied.
+- Write an automatic recovery backup before applying a restore.
+- Make personal notes **opt-in** in shared exports (off by default).
+- Tests: cross-feature tests that feed each export format to restore and expect rejection, plus
+  preview and recovery-backup tests.
+
+### 2. Scoring correctness
+
+All in `server/src/lib/score.ts` (Quick wins around L191–215) and stats unless noted.
+
+- **Quick wins goes negative past 40h**, which inverts the ranking. Reproduced at a 60h budget: Game
+  A (rated 70, 50h) scored −0.175 and Game B (rated 95, 50h) scored −0.2375, so the worse game won.
+- **"rated 40" shown for unrated games.** 40 is an internal neutral fallback and must never appear
+  in a reason string.
+- **All-zero scoring weights** should be handled gracefully, not divide by zero or produce NaN.
+- **Median in backlog stats** is wrong for even-sized samples.
+- **Surprise me rerolls** can return the same game twice in a row when alternatives exist.
+- **Hide the time slider** in modes that ignore it.
+- Tests: scoring across a range of budgets (30 min, 1h, 5h, 60h) asserting that a higher rating never
+  loses to a lower one at the same length.
+
+### 3. Time-budget modes
+
+What the review saw with a 30-minute budget on the demo library: Play next put Baldur's Gate 3 (72h)
+first; Tonight put Stardew Valley first, already played past its estimated length; Quick wins
+returned nothing. The app only understands total game length.
+
+- Add the three modes from "Decisions made". _Play for_ needs a notion of session length and
+  "good to dip into" games. _Finish within_ uses remaining time (length minus playtime, handled sanely
+  once playtime exceeds the estimate). _Start something new_ favours unstarted, longer games.
+- Make sure the demo library shows each mode working, and check it in a real browser.
+
+### 4. Enrichment polish
+
+- **Cancel a running enrichment:** a flag the workers check between games (see `ROADMAP.md`).
+- **Retry missing HowLongToBeat data** on its own, without re-running everything.
+- **Edit historical completion dates.**
+- If there's room: **preview ambiguous title matches** during Epic/manual imports.
+
+### 5. Recommendation feedback
+
+Per-recommendation actions: _Not tonight_ (temporary suppress), _Ask me later_ (snooze for a chosen
+period), _Never recommend_, _Already completed_ (sets status), _More like this_ / _Less like this_
+(feed the taste model). Today a disliked recommendation teaches the model nothing.
+
+### 6. Moods and saved presets
+
+- Moods: Relaxing, Story-driven, Challenging, Mindless, Explore a world, Short and satisfying, Play
+  with friends, Something completely different. Map them onto the existing genre, tag and difficulty
+  data.
+- Presets save a recommendation configuration (e.g. Weeknight, Weekend, Steam Deck, With friends,
+  Clear my backlog). Built on the existing tuning controls.
+
+### 7. Continue-playing dashboard
+
+Games under way: recently played, estimated time left, last played where known, notes, manual
+progress estimate, one-click Steam launch, and games stalled for months. Includes Steam
+`GetRecentlyPlayedGames` (split out from achievements; see `ROADMAP.md` #1).
+
+### 8. Co-op and library comparison
+
+Co-op/multiplayer filtering from the tags already stored. Then load a friend's _library export_ to
+find shared games without importing their data. Needs stable game identifiers in the export (session
+1 is a good moment to add them) and careful handling of ambiguous title matches.
+
+### 9+. Later phases (re-plan before starting)
+
+- **5 — Library expansion:** tracker imports, Steam Deck compatibility, metadata correction and
+  confidence (show sources, last refresh, allow corrections).
+- **6 — Long-term engagement:** activity snapshots (needed because cumulative playtime can't
+  rebuild the past), history and annual review, on-launch weekly recap, achievements as supporting
+  evidence.
+- **7 — Optional:** wishlist / "buy or play" comparison, PWA, multiple profiles.
+
+---
+
+## Session notes
+
+_Each session adds a short entry here: what landed, what surprised it, and anything the next one
+needs._
+
+### Session 1: data safety (InvaderFry/whatGamesNext#17, merged)
+
+What landed:
+
+- Backups now say `kind: "whatgamesnext-backup"`, and library exports say
+  `kind: "whatgamesnext-library"`. Restore refuses library exports in JSON, CSV and Markdown, and
+  that includes exports made before `kind` existed. It also refuses any column a backup doesn't
+  have. The old behaviour of silently dropping unknown columns is how a friend's export got
+  through.
+- `POST /api/import/preview` returns the change plan (`planRestore`) without writing anything.
+  Settings shows it field by field, with Apply and Cancel.
+- Before writing, a restore saves a recovery file to
+  `data/backups/before-restore-<time>-<hex>.json` (`kind: "whatgamesnext-recovery"`, newest 20
+  kept). It holds `revert: { field: { from, to } }` for each field the restore changed, including
+  shortlist positions it moved by renumbering. Undo reverts a field only while it still holds
+  `to`, and reports a conflict otherwise (details under the review fixes below).
+  `POST /api/import/undo {file}` accepts a file name only, never a path. Settings shows "Undo last
+  restore".
+- Library export notes are opt-in (`notes=1`; unticked in the UI). CSV and JSON exports now carry
+  `steam_appid` and `epic_app_name`, ready for library comparison in session 8.
+- Server tests now run against a temporary `DATA_DIR`. Test files that write to disk call
+  `useTempDataDir()` (`server/src/test-data-dir.ts`) themselves, because running Vitest from the
+  repo root skips `server/vitest.config.ts` and its setup file. The recovery-file cleanup also
+  refuses to delete anything outside that temp folder.
+
+Fixed after PR review (InvaderFry/whatGamesNext#17):
+
+- **Undo lost the shortlist order.** `compactQueue` renumbers games the file never named, and
+  they weren't in the plan or the recovery file. `planRestore` now runs the same ranking (position,
+  then id) over the whole shortlist, so the preview shows every move and the recovery file holds
+  every moved game.
+- **Stale preview.** The preview returns a `fingerprint` of its plan, and Apply sends it back. If
+  the recalculated plan differs, the server answers 409 with the new preview, nothing is written,
+  and the UI shows the updated list.
+- **Undo overwrote later edits** (second review round). Recovery files used to snapshot every
+  authored field of each affected game. They now hold `revert: { field: { from, to } }` for
+  changed fields only. Undo sets a field back only while it still equals `to`, and reports any
+  other value as a conflict, leaving it alone. Undo writes its own recovery file, so undoing an
+  undo works the same way.
+- **Same-millisecond recovery files overwrote each other.** Names now end in a random 8-hex
+  suffix and are written with `flag: "wx"`, retried on `EEXIST`.
+- **"Already matches" for a file that matched nothing.** Missing titles are now named, with
+  "sync first" guidance, both when nothing matched and inside the preview.
+
+Left alone, on purpose:
+
+- A restored status keeps the file's `status_changed_at`. A hand-typed CSV that changes a status
+  without one leaves the status unprotected, as before. Playtime inference only promotes
+  `unplayed` games, so the gap is small.
+- A backup's `status` is applied even when the backup row never marked it as authored (it has no
+  `status_changed_at`). This predates the change and fixes itself on the next sync.
+- Success and error notices still appear at the top of Settings, away from the Backup card.
+  That's an existing pattern across the page.
+- When two shortlist games want the same position, `compactQueue` breaks the tie by row id, so
+  restoring a game to position 1 can leave it at 2. The preview shows the outcome, so nothing
+  happens unseen.
+
+Useful for later sessions:
+
+- **Test isolation:** a server test file that makes the app write to disk must call
+  `useTempDataDir()` at its top.
+- **Session 8 (library comparison)** should read the library export's JSON or CSV
+  (`kind: "whatgamesnext-library"`, with `steam_appid` / `epic_app_name`). Never route it through
+  restore, which refuses it on purpose.

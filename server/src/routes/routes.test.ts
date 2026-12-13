@@ -3,6 +3,11 @@ import Database from "better-sqlite3";
 import request from "supertest";
 import { setDbForTests, getDb } from "../db.js";
 import { createApp } from "../app.js";
+import { useTempDataDir } from "../test-data-dir.js";
+
+// Restores write recovery files; keep them out of the real data/ however
+// Vitest was started.
+useTempDataDir();
 
 vi.mock("../sources/steam.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../sources/steam.js")>();
@@ -1073,5 +1078,94 @@ describe("backup and restore", () => {
 
     expect(res.status).toBe(413);
     expect(res.body.error).toMatch(/too large/);
+  });
+
+  it("refuses a friend's library export instead of putting their notes over yours", async () => {
+    seed([{ title: "Hades" }]);
+    await author(1);
+    const theirs = (await request(app).get("/api/library-export?format=csv&notes=1")).text;
+    await request(app).patch("/api/games/1").send({ status: "playing", notes: "my notes" });
+
+    for (const path of ["/api/import/preview", "/api/import"]) {
+      const res = await request(app).post(path).send({ text: theirs });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/library export/);
+    }
+    const games = await request(app).get("/api/games");
+    expect(games.body.games[0]).toMatchObject({ status: "playing", notes: "my notes" });
+  });
+
+  it("previews a restore without changing anything", async () => {
+    seed([{ title: "Hades" }]);
+    await author(1);
+    const backup = (await request(app).get("/api/export")).text;
+    await request(app).patch("/api/games/1").send({ notes: "changed since" });
+
+    const res = await request(app).post("/api/import/preview").send({ text: backup });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      kind: "whatgamesnext-backup",
+      unchanged: 0,
+      notFound: [],
+      games: [
+        {
+          title: "Hades",
+          changes: [{ field: "notes", from: "changed since", to: "one more run" }],
+        },
+      ],
+    });
+    const games = await request(app).get("/api/games");
+    expect(games.body.games[0].notes).toBe("changed since");
+  });
+
+  it("undoes a restore from the recovery file it saved", async () => {
+    seed([{ title: "Hades" }]);
+    await author(1);
+    const backup = (await request(app).get("/api/export")).text;
+    await request(app).patch("/api/games/1").send({ notes: "newer note" });
+
+    const restored = await request(app).post("/api/import").send({ text: backup });
+    expect(restored.body.recoveryFile).toMatch(/^before-restore-.*\.json$/);
+
+    const undone = await request(app)
+      .post("/api/import/undo")
+      .send({ file: restored.body.recoveryFile });
+
+    expect(undone.status).toBe(200);
+    expect(undone.body.restored).toBe(1);
+    const games = await request(app).get("/api/games");
+    expect(games.body.games[0].notes).toBe("newer note");
+  });
+
+  it("refuses an apply whose preview is out of date, and sends the new one", async () => {
+    seed([{ title: "Hades" }]);
+    await author(1);
+    const backup = (await request(app).get("/api/export")).text;
+    await request(app).patch("/api/games/1").send({ notes: "changed since" });
+    const preview = (await request(app).post("/api/import/preview").send({ text: backup })).body;
+    await request(app).patch("/api/games/1").send({ notes: "changed again" });
+
+    const res = await request(app)
+      .post("/api/import")
+      .send({ text: backup, fingerprint: preview.fingerprint });
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/changed since that preview/);
+    expect(res.body.preview.games[0].changes[0]).toMatchObject({ from: "changed again" });
+    expect(res.body.preview.fingerprint).not.toBe(preview.fingerprint);
+    const games = await request(app).get("/api/games");
+    expect(games.body.games[0].notes).toBe("changed again");
+
+    const retried = await request(app)
+      .post("/api/import")
+      .send({ text: backup, fingerprint: res.body.preview.fingerprint });
+    expect(retried.status).toBe(200);
+  });
+
+  it("won't undo from a path", async () => {
+    const res = await request(app).post("/api/import/undo").send({ file: "../games.db" });
+    expect(res.status).toBe(400);
+    expect((await request(app).post("/api/import/undo").send({})).status).toBe(400);
   });
 });

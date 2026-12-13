@@ -181,6 +181,42 @@ export interface RestoreSummary {
   unchanged: number;
   /** Titles in the file with nothing in the library to attach them to. */
   notFound: string[];
+  /** What the changed games looked like before, saved under data/backups; null if nothing changed. */
+  recoveryFile: string | null;
+  /** Undo only: games with fields changed since the restore, which it left alone. */
+  conflicts: RestoreConflict[];
+}
+
+export interface RestoreConflict {
+  title: string;
+  fields: RestoreField[];
+}
+
+/** The fields a restore can write, as the server names them. */
+export type RestoreField =
+  | "status"
+  | "status_changed_at"
+  | "finished_at"
+  | "personal_rating"
+  | "notes"
+  | "queue_position"
+  | "hidden"
+  | "difficulty_override";
+
+export interface RestorePreview {
+  /** A recovery file undoes one restore, field by field, and can clear fields as well as set them. */
+  kind: "whatgamesnext-backup" | "whatgamesnext-recovery";
+  games: {
+    id: number;
+    title: string;
+    changes: { field: RestoreField; from: string | number | null; to: string | number | null }[];
+  }[];
+  unchanged: number;
+  notFound: string[];
+  /** Undo only: fields changed since the restore, which it will leave alone. */
+  conflicts: RestoreConflict[];
+  /** Sent back with the apply, which is refused if the library changed since. */
+  fingerprint: string;
 }
 
 export type LibraryExportFormat = "csv" | "md" | "json";
@@ -190,11 +226,26 @@ export interface LibraryExportOptions {
   includeNotes: boolean;
 }
 
+/** An error the server answered with, carrying its status and body for callers that need more than the message. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown,
+  ) {
+    super(message);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error((body as { error?: string }).error ?? `${res.status} ${res.statusText}`);
+    throw new ApiError(
+      (body as { error?: string }).error ?? `${res.status} ${res.statusText}`,
+      res.status,
+      body,
+    );
   }
   return body as T;
 }
@@ -266,7 +317,7 @@ export const api = {
   libraryExportUrl: (format: LibraryExportFormat, opts: LibraryExportOptions, download = true) => {
     const params = new URLSearchParams({ format });
     if (opts.unfinishedOnly) params.set("unfinished", "1");
-    if (!opts.includeNotes) params.set("notes", "0");
+    if (opts.includeNotes) params.set("notes", "1");
     if (download) params.set("download", "1");
     return `/api/library-export?${params}`;
   },
@@ -276,11 +327,28 @@ export const api = {
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
     return res.text();
   },
-  restoreBackup: (text: string) =>
-    request<RestoreSummary>("/api/import", {
+  /** What a restore would change. Writes nothing. */
+  previewRestore: (text: string) =>
+    request<RestorePreview>("/api/import/preview", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
+    }),
+  /**
+   * With the preview's fingerprint, the server refuses (409, with the new
+   * preview in the body) if the library changed since it was shown.
+   */
+  restoreBackup: (text: string, fingerprint?: string) =>
+    request<RestoreSummary>("/api/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, fingerprint }),
+    }),
+  undoRestore: (file: string) =>
+    request<RestoreSummary>("/api/import/undo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ file }),
     }),
 };
 

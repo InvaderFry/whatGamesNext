@@ -3,8 +3,9 @@
 Handoff notes for whatever picks this up next. Everything here comes out of a feature review of the
 whole codebase; the items already built are listed at the bottom for context.
 
-**Branch:** `claude/roadmap-items-e8hb10`.
-**Suite:** 296 tests — 201 server, 95 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
+**Active plan:** [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md) sets the
+order of current work; this file stays the long-term reference.
+**Suite:** 395 tests — 283 server, 112 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
 `npm run format:check`; all four should stay green.
 
 ---
@@ -54,6 +55,12 @@ Worth reading before writing anything, so new work doesn't look bolted on.
 ---
 
 ## Feature ideas still open
+
+> **Superseded for ordering by [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md).**
+> Its decisions also override the details here. Everything stays local and private, so friend
+> comparison uses exchanged export files, not `GetFriendList`. There's no Steam Deck work until
+> the plan's other phases are done. The notes below are still the best technical background for
+> each item.
 
 Ranked by what I'd do next. Export/import used to sit at #2 here and was done first: it protects the
 only data in the app that can't be re-derived, and it was verifiable end to end in a sandbox that
@@ -168,6 +175,7 @@ For context on what's been touched, and so nothing gets built twice.
 | R20 | Library responses can no longer land out of order                 | `74b46fb`            |
 | R21 | `%` and `_` in the search box are characters, not wildcards       | `92a28b1`            |
 | R22 | API keys masked, with a per-field reveal toggle                   | `128e9ac`, `c7ac599` |
+| S1  | Restore refuses library exports; preview, recovery file and undo  | PR #17               |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 
