@@ -5,7 +5,7 @@ whole codebase; the items already built are listed at the bottom for context.
 
 **Active plan:** [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md) sets the
 order of current work; this file stays the long-term reference.
-**Suite:** 357 tests — 252 server, 105 web (as of `8075f0d`). CI runs `npm test`, `npm run typecheck`, `npm run lint`,
+**Suite:** 380 tests — 272 server, 108 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
 `npm run format:check`; all four should stay green.
 
 ---
@@ -169,6 +169,7 @@ For context on what's been touched, and so nothing gets built twice.
 | R20 | Library responses can no longer land out of order                 | `74b46fb`            |
 | R21 | `%` and `_` in the search box are characters, not wildcards       | `92a28b1`            |
 | R22 | API keys masked, with a per-field reveal toggle                   | `128e9ac`, `c7ac599` |
+| S1  | Restore refuses library exports; preview, recovery file and undo  | Dec 2026 plan, #1    |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 

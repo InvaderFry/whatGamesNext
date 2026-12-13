@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Settings from "./Settings";
-import { api, type SyncStatus } from "../api";
+import { api, type RestorePreview, type SyncStatus } from "../api";
 
 vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
@@ -14,7 +14,9 @@ vi.mock("../api", async (importOriginal) => {
       settings: vi.fn(),
       syncSteam: vi.fn(),
       startEnrich: vi.fn(),
+      previewRestore: vi.fn(),
       restoreBackup: vi.fn(),
+      undoRestore: vi.fn(),
       libraryMarkdown: vi.fn(),
     },
   };
@@ -23,7 +25,26 @@ vi.mock("../api", async (importOriginal) => {
 const syncStatus = vi.mocked(api.syncStatus);
 const syncSteam = vi.mocked(api.syncSteam);
 const startEnrich = vi.mocked(api.startEnrich);
+const previewRestore = vi.mocked(api.previewRestore);
 const restoreBackup = vi.mocked(api.restoreBackup);
+const undoRestore = vi.mocked(api.undoRestore);
+
+/** A preview in which `n` games would change. */
+function preview(n = 1, extra: Partial<RestorePreview> = {}): RestorePreview {
+  return {
+    kind: "whatgamesnext-backup",
+    games: Array.from({ length: n }, (_, i) => ({
+      id: i + 1,
+      title: i === 0 ? "Hades" : `Game ${i + 1}`,
+      changes: [{ field: "personal_rating" as const, from: 6, to: 9 }],
+    })),
+    unchanged: 0,
+    notFound: [],
+    ...extra,
+  };
+}
+
+const RECOVERY = "before-restore-2026-12-13T10-00-00-000Z.json";
 
 function status(
   overrides: Partial<SyncStatus["library"]> = {},
@@ -73,7 +94,9 @@ beforeEach(() => {
   syncStatus.mockReset();
   syncSteam.mockReset();
   startEnrich.mockReset();
+  previewRestore.mockReset();
   restoreBackup.mockReset();
+  undoRestore.mockReset();
   syncStatus.mockResolvedValue(status());
   vi.mocked(api.settings).mockResolvedValue({
     steam_api_key: { configured: true, source: "settings", preview: "…1234" },
@@ -451,7 +474,7 @@ describe("Settings", () => {
       promoted: 0,
       merged: [{ title: "Control", into: "Control", store: "epic" }],
     });
-    restoreBackup.mockResolvedValue({ restored: 1, unchanged: 0, notFound: [] });
+    previewRestore.mockResolvedValue(preview());
     render(<Settings />);
     await screen.findByText(/10 games total/);
 
@@ -463,56 +486,120 @@ describe("Settings", () => {
       screen.getByLabelText("Restore"),
       new File(["{}"], "backup.json", { type: "application/json" }),
     );
-    await screen.findByText(/Restored 1 game/);
+    await screen.findByRole("region", { name: "Restore preview" });
     expect(screen.queryByText(/Control → Control/)).not.toBeInTheDocument();
   });
+});
 
-  it("restores a backup file and says what came back", async () => {
+describe("restore", () => {
+  async function pick(name = "backup.json", text = '{"version":1,"games":[]}') {
     const user = userEvent.setup();
-    restoreBackup.mockResolvedValue({ restored: 12, unchanged: 3, notFound: [] });
     render(<Settings />);
     await screen.findByText(/10 games total/);
+    await user.upload(
+      screen.getByLabelText("Restore"),
+      new File([text], name, { type: "application/json" }),
+    );
+    return user;
+  }
 
-    const file = new File(['{"version":1,"games":[]}'], "backup.json", {
-      type: "application/json",
+  it("shows what a file would change before changing anything", async () => {
+    previewRestore.mockResolvedValue(
+      preview(1, {
+        games: [
+          {
+            id: 1,
+            title: "Hades",
+            changes: [
+              { field: "status", from: "playing", to: "finished" },
+              { field: "notes", from: "my notes", to: "x".repeat(80) },
+            ],
+          },
+        ],
+        unchanged: 2,
+        notFound: ["Celeste"],
+      }),
+    );
+
+    await pick();
+
+    expect(previewRestore).toHaveBeenCalledWith('{"version":1,"games":[]}');
+    expect(restoreBackup).not.toHaveBeenCalled();
+    const panel = await screen.findByRole("region", { name: "Restore preview" });
+    expect(panel).toHaveTextContent(
+      /would change 1 game; 2 already match; 1 aren't in your library/,
+    );
+    // Long notes are cut so one game stays one line.
+    expect(panel).toHaveTextContent(
+      `Hades: status playing → finished; notes “my notes” → “${"x".repeat(60)}…”`,
+    );
+  });
+
+  it("applies only when asked, then offers to undo it", async () => {
+    previewRestore.mockResolvedValue(preview(12));
+    restoreBackup.mockResolvedValue({
+      restored: 12,
+      unchanged: 3,
+      notFound: [],
+      recoveryFile: RECOVERY,
     });
-    await user.upload(screen.getByLabelText("Restore"), file);
+    undoRestore.mockResolvedValue({ restored: 12, unchanged: 0, notFound: [], recoveryFile: "x" });
+
+    const user = await pick();
+    await user.click(await screen.findByRole("button", { name: "Apply restore" }));
 
     expect(restoreBackup).toHaveBeenCalledWith('{"version":1,"games":[]}');
-    expect(await screen.findByText(/Restored 12 games/)).toBeInTheDocument();
-    expect(screen.getByText(/3 already matched the backup/)).toBeInTheDocument();
+    expect(await screen.findByText(/Restored 12 games/)).toHaveTextContent(
+      `3 already matched the backup. What they looked like before is saved in data/backups/${RECOVERY}.`,
+    );
+    expect(screen.queryByRole("region", { name: "Restore preview" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Undo last restore" }));
+    expect(undoRestore).toHaveBeenCalledWith(RECOVERY);
+    expect(await screen.findByText(/Restore undone — put back 12 games/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo last restore" })).not.toBeInTheDocument();
+  });
+
+  it("cancels without touching anything", async () => {
+    previewRestore.mockResolvedValue(preview());
+    const user = await pick();
+
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("region", { name: "Restore preview" })).not.toBeInTheDocument();
+    expect(restoreBackup).not.toHaveBeenCalled();
+  });
+
+  it("says so when there's nothing to restore, and offers nothing to apply", async () => {
+    previewRestore.mockResolvedValue(preview(0, { unchanged: 4 }));
+    await pick("same.json");
+
+    expect(await screen.findByText(/same.json matches your library already/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Apply restore" })).not.toBeInTheDocument();
   });
 
   it("names the games a restore couldn't place, so you know to sync first", async () => {
-    const user = userEvent.setup();
+    previewRestore.mockResolvedValue(preview());
     restoreBackup.mockResolvedValue({
       restored: 1,
       unchanged: 0,
       notFound: ["Hades", "Celeste"],
+      recoveryFile: RECOVERY,
     });
-    render(<Settings />);
-    await screen.findByText(/10 games total/);
-
-    await user.upload(
-      screen.getByLabelText("Restore"),
-      new File(["{}"], "backup.json", { type: "application/json" }),
-    );
+    const user = await pick();
+    await user.click(await screen.findByRole("button", { name: "Apply restore" }));
 
     expect(await screen.findByText(/Not in your library yet: Hades, Celeste/)).toBeInTheDocument();
   });
 
-  it("surfaces a rejected backup file rather than failing quietly", async () => {
-    const user = userEvent.setup();
-    restoreBackup.mockRejectedValue(new Error("Hades: personal_rating must be between 1 and 10"));
-    render(<Settings />);
-    await screen.findByText(/10 games total/);
-
-    await user.upload(
-      screen.getByLabelText("Restore"),
-      new File(["bad"], "backup.csv", { type: "text/csv" }),
+  it("surfaces a file the server refuses, such as a friend's library export", async () => {
+    previewRestore.mockRejectedValue(
+      new Error("this is a library export (the one for sharing or AI chats), not a backup"),
     );
+    await pick("library.csv", "title,store,hours_played");
 
-    expect(await screen.findByText(/personal_rating must be between 1 and 10/)).toBeInTheDocument();
+    expect(await screen.findByText(/this is a library export/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Apply restore" })).not.toBeInTheDocument();
   });
 });
 
@@ -528,10 +615,12 @@ describe("library export", () => {
     );
 
     await user.click(screen.getByLabelText("Only games I haven't finished or dropped"));
+    // Notes start unticked: the file is for someone else.
+    expect(screen.getByLabelText("Include my notes")).not.toBeChecked();
     await user.click(screen.getByLabelText("Include my notes"));
     expect(screen.getByRole("link", { name: "Save as Markdown" })).toHaveAttribute(
       "href",
-      "/api/library-export?format=md&unfinished=1&notes=0&download=1",
+      "/api/library-export?format=md&unfinished=1&notes=1&download=1",
     );
   });
 
@@ -549,7 +638,7 @@ describe("library export", () => {
     expect(await screen.findByText(/Library copied/)).toBeInTheDocument();
     expect(api.libraryMarkdown).toHaveBeenCalledWith({
       unfinishedOnly: false,
-      includeNotes: false,
+      includeNotes: true,
     });
     expect(writeText).toHaveBeenCalledWith("# My game library");
   });

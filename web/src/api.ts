@@ -181,6 +181,31 @@ export interface RestoreSummary {
   unchanged: number;
   /** Titles in the file with nothing in the library to attach them to. */
   notFound: string[];
+  /** What the changed games looked like before, saved under data/backups; null if nothing changed. */
+  recoveryFile: string | null;
+}
+
+/** The fields a restore can write, as the server names them. */
+export type RestoreField =
+  | "status"
+  | "status_changed_at"
+  | "finished_at"
+  | "personal_rating"
+  | "notes"
+  | "queue_position"
+  | "hidden"
+  | "difficulty_override";
+
+export interface RestorePreview {
+  /** A recovery file is applied exactly, so it can clear fields as well as set them. */
+  kind: "whatgamesnext-backup" | "whatgamesnext-recovery";
+  games: {
+    id: number;
+    title: string;
+    changes: { field: RestoreField; from: string | number | null; to: string | number | null }[];
+  }[];
+  unchanged: number;
+  notFound: string[];
 }
 
 export type LibraryExportFormat = "csv" | "md" | "json";
@@ -266,7 +291,7 @@ export const api = {
   libraryExportUrl: (format: LibraryExportFormat, opts: LibraryExportOptions, download = true) => {
     const params = new URLSearchParams({ format });
     if (opts.unfinishedOnly) params.set("unfinished", "1");
-    if (!opts.includeNotes) params.set("notes", "0");
+    if (opts.includeNotes) params.set("notes", "1");
     if (download) params.set("download", "1");
     return `/api/library-export?${params}`;
   },
@@ -276,11 +301,24 @@ export const api = {
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
     return res.text();
   },
+  /** What a restore would change. Writes nothing. */
+  previewRestore: (text: string) =>
+    request<RestorePreview>("/api/import/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    }),
   restoreBackup: (text: string) =>
     request<RestoreSummary>("/api/import", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
+    }),
+  undoRestore: (file: string) =>
+    request<RestoreSummary>("/api/import/undo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ file }),
     }),
 };
 

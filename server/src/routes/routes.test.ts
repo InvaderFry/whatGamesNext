@@ -1074,4 +1074,68 @@ describe("backup and restore", () => {
     expect(res.status).toBe(413);
     expect(res.body.error).toMatch(/too large/);
   });
+
+  it("refuses a friend's library export instead of putting their notes over yours", async () => {
+    seed([{ title: "Hades" }]);
+    await author(1);
+    const theirs = (await request(app).get("/api/library-export?format=csv&notes=1")).text;
+    await request(app).patch("/api/games/1").send({ status: "playing", notes: "my notes" });
+
+    for (const path of ["/api/import/preview", "/api/import"]) {
+      const res = await request(app).post(path).send({ text: theirs });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/library export/);
+    }
+    const games = await request(app).get("/api/games");
+    expect(games.body.games[0]).toMatchObject({ status: "playing", notes: "my notes" });
+  });
+
+  it("previews a restore without changing anything", async () => {
+    seed([{ title: "Hades" }]);
+    await author(1);
+    const backup = (await request(app).get("/api/export")).text;
+    await request(app).patch("/api/games/1").send({ notes: "changed since" });
+
+    const res = await request(app).post("/api/import/preview").send({ text: backup });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      kind: "whatgamesnext-backup",
+      unchanged: 0,
+      notFound: [],
+      games: [
+        {
+          title: "Hades",
+          changes: [{ field: "notes", from: "changed since", to: "one more run" }],
+        },
+      ],
+    });
+    const games = await request(app).get("/api/games");
+    expect(games.body.games[0].notes).toBe("changed since");
+  });
+
+  it("undoes a restore from the recovery file it saved", async () => {
+    seed([{ title: "Hades" }]);
+    await author(1);
+    const backup = (await request(app).get("/api/export")).text;
+    await request(app).patch("/api/games/1").send({ notes: "newer note" });
+
+    const restored = await request(app).post("/api/import").send({ text: backup });
+    expect(restored.body.recoveryFile).toMatch(/^before-restore-.*\.json$/);
+
+    const undone = await request(app)
+      .post("/api/import/undo")
+      .send({ file: restored.body.recoveryFile });
+
+    expect(undone.status).toBe(200);
+    expect(undone.body.restored).toBe(1);
+    const games = await request(app).get("/api/games");
+    expect(games.body.games[0].notes).toBe("newer note");
+  });
+
+  it("won't undo from a path", async () => {
+    const res = await request(app).post("/api/import/undo").send({ file: "../games.db" });
+    expect(res.status).toBe(400);
+    expect((await request(app).post("/api/import/undo").send({})).status).toBe(400);
+  });
 });

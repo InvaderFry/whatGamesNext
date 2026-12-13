@@ -529,6 +529,29 @@ button.btn:disabled {
   margin-top: 10px;
   flex-wrap: wrap;
 }
+/* What a restore would change, shown before it does. Capped in height so a
+   restore touching hundreds of games doesn't push Apply off the screen. */
+.restore-preview {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: 13px;
+}
+.restore-preview p {
+  margin: 0 0 8px;
+}
+.restore-preview ul {
+  margin: 0;
+  padding-left: 20px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.restore-preview li {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
 .settings-card label.check {
   display: flex;
   align-items: center;

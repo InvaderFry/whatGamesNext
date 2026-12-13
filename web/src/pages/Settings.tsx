@@ -4,6 +4,8 @@ import {
   STORE_LABEL,
   type LibraryExportOptions,
   type MergeNote,
+  type RestoreField,
+  type RestorePreview,
   type RestoreSummary,
   type SettingsMap,
   type SyncResult,
@@ -37,7 +39,44 @@ function summarizeRestore(r: RestoreSummary): string {
     const rest = r.notFound.length > 5 ? ` and ${r.notFound.length - 5} more` : "";
     parts.push(`Not in your library yet: ${names}${rest} — sync first, then restore again.`);
   }
+  if (r.recoveryFile) {
+    parts.push(`What they looked like before is saved in data/backups/${r.recoveryFile}.`);
+  }
   return parts.join(" ");
+}
+
+const FIELD_LABEL: Record<RestoreField, string> = {
+  status: "status",
+  status_changed_at: "status set on",
+  finished_at: "finished on",
+  personal_rating: "your rating",
+  notes: "notes",
+  queue_position: "shortlist position",
+  hidden: "hidden",
+  difficulty_override: "difficulty",
+};
+
+/** Long enough to recognise a note, short enough that one game stays one line. */
+const PREVIEW_NOTE_CHARS = 60;
+
+function formatRestoreValue(field: RestoreField, value: string | number | null): string {
+  if (value == null || value === "") return "none";
+  if (field === "hidden") return value ? "yes" : "no";
+  if (field === "status_changed_at" || field === "finished_at") return String(value).slice(0, 10);
+  if (field === "notes") {
+    const text = String(value).replace(/\s+/g, " ");
+    return `“${text.length > PREVIEW_NOTE_CHARS ? `${text.slice(0, PREVIEW_NOTE_CHARS)}…` : text}”`;
+  }
+  return String(value);
+}
+
+/** Games listed in the preview before the rest are summed up as a count. */
+const PREVIEW_GAMES_SHOWN = 50;
+
+interface PendingRestore {
+  fileName: string;
+  text: string;
+  preview: RestorePreview;
 }
 
 interface SettingField {
@@ -101,8 +140,12 @@ export default function Settings() {
   const restoreRef = useRef<HTMLInputElement | null>(null);
   const [exportOpts, setExportOpts] = useState<LibraryExportOptions>({
     unfinishedOnly: false,
-    includeNotes: true,
+    // Off by default: this file is made for someone else to read.
+    includeNotes: false,
   });
+  const [pendingRestore, setPendingRestore] = useState<PendingRestore | null>(null);
+  /** The recovery file of the last restore this page applied, for its Undo button. */
+  const [lastRecovery, setLastRecovery] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -173,13 +216,46 @@ export default function Settings() {
     setMerged(r?.merged ?? []);
   }
 
-  async function restore(file: File | undefined) {
+  /**
+   * Picking a file only previews it. A restore overwrites what you wrote, so
+   * you see exactly what it would change before anything does.
+   */
+  async function previewRestore(file: File | undefined) {
     if (!file) return;
     const text = await file.text();
-    await run("restore", () => api.restoreBackup(text), summarizeRestore);
+    setPendingRestore(null);
+    const preview = await run(
+      "preview",
+      () => api.previewRestore(text),
+      (p) =>
+        p.games.length
+          ? `${file.name} would change ${p.games.length} game${p.games.length === 1 ? "" : "s"} — check the list under Backup, then apply it.`
+          : `${file.name} matches your library already — nothing to restore.`,
+    );
+    if (preview?.games.length) setPendingRestore({ fileName: file.name, text, preview });
     // Clearing the input means picking the same file again re-runs it, which is
     // what you want after fixing a sync and retrying.
     if (restoreRef.current) restoreRef.current.value = "";
+  }
+
+  async function applyRestore() {
+    if (!pendingRestore) return;
+    const r = await run("restore", () => api.restoreBackup(pendingRestore.text), summarizeRestore);
+    if (!r) return;
+    setPendingRestore(null);
+    setLastRecovery(r.recoveryFile);
+  }
+
+  async function undoRestore() {
+    if (!lastRecovery) return;
+    const file = lastRecovery;
+    const r = await run(
+      "undo",
+      () => api.undoRestore(file),
+      (r) =>
+        `Restore undone — put back ${r.restored} game${r.restored === 1 ? "" : "s"} as they were.`,
+    );
+    if (r) setLastRecovery(null);
   }
 
   async function copyForAi() {
@@ -501,8 +577,8 @@ export default function Settings() {
         <p className="hint">
           Every game you own, with its status, playtime, length, ratings, genres and tags — for
           comparing with a friend in a spreadsheet, or pasting into an AI chat to ask what to play
-          next. Hidden games are left out. This is for reading elsewhere; it can't be restored — use
-          Backup below for that.
+          next. Hidden games are left out. This is for reading elsewhere; it can't be restored, and
+          Restore refuses it — use Backup below for that.
         </p>
         <div className="row">
           <label className="check">
@@ -535,7 +611,7 @@ export default function Settings() {
         </div>
         <p className="hint">
           Tags are trimmed to eight a game in the AI version, co-op and multiplayer first, to keep
-          it short; the CSV has all of them. Uncheck notes before sharing if yours are personal.
+          it short; the CSV has all of them. Notes stay out unless you tick the box.
         </p>
       </div>
 
@@ -564,13 +640,34 @@ export default function Settings() {
               disabled={busy !== null}
               ref={restoreRef}
               style={{ flex: 1 }}
-              onChange={(e) => void restore(e.target.files?.[0])}
+              onChange={(e) => void previewRestore(e.target.files?.[0])}
             />
           </label>
         </div>
+        {pendingRestore && (
+          <RestorePreviewPanel
+            pending={pendingRestore}
+            busy={busy !== null}
+            onApply={() => void applyRestore()}
+            onCancel={() => setPendingRestore(null)}
+          />
+        )}
+        {lastRecovery && !pendingRestore && (
+          <div className="row">
+            <button
+              className="btn secondary"
+              disabled={busy !== null}
+              onClick={() => void undoRestore()}
+            >
+              {busy === "undo" ? "Undoing…" : "Undo last restore"}
+            </button>
+          </div>
+        )}
         <p className="hint">
           A restore only fills in games you already have, so sync first if you're starting from an
-          empty library. Anything the file doesn't have a value for is left alone.
+          empty library. Anything the file doesn't have a value for is left alone. You'll see what
+          it would change before it changes anything, and the games it changes are saved as they
+          were in data/backups first, so a restore can be undone.
         </p>
       </div>
 
@@ -702,5 +799,54 @@ export default function Settings() {
         {enrich?.lastError && <p className="hint status-warn">Last error: {enrich.lastError}</p>}
       </div>
     </>
+  );
+}
+
+function RestorePreviewPanel({
+  pending,
+  busy,
+  onApply,
+  onCancel,
+}: {
+  pending: PendingRestore;
+  busy: boolean;
+  onApply: () => void;
+  onCancel: () => void;
+}) {
+  const { games, unchanged, notFound, kind } = pending.preview;
+  const hidden = games.length - PREVIEW_GAMES_SHOWN;
+  return (
+    <div className="restore-preview" role="region" aria-label="Restore preview">
+      <p>
+        <strong>{pending.fileName}</strong> would change {games.length} game
+        {games.length === 1 ? "" : "s"}
+        {unchanged > 0 && `; ${unchanged} already match`}
+        {notFound.length > 0 && `; ${notFound.length} aren't in your library`}.
+        {kind === "whatgamesnext-recovery" &&
+          " This is a recovery file, so it puts games back exactly as they were, clearing anything added since."}
+      </p>
+      <ul>
+        {games.slice(0, PREVIEW_GAMES_SHOWN).map((g) => (
+          <li key={g.id}>
+            <strong>{g.title}</strong>:{" "}
+            {g.changes
+              .map(
+                (c) =>
+                  `${FIELD_LABEL[c.field]} ${formatRestoreValue(c.field, c.from)} → ${formatRestoreValue(c.field, c.to)}`,
+              )
+              .join("; ")}
+          </li>
+        ))}
+        {hidden > 0 && <li>…and {hidden} more.</li>}
+      </ul>
+      <div className="row">
+        <button className="btn" disabled={busy} onClick={onApply}>
+          Apply restore
+        </button>
+        <button className="btn secondary" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }

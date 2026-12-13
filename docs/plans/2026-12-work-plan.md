@@ -22,7 +22,7 @@ what should I play right now?_
 
 | #   | Phase                    | Session                       | Status |
 | --- | ------------------------ | ----------------------------- | ------ |
-| 1   | 1 — Reliability          | Data safety (backup vs share) | todo   |
+| 1   | 1 — Reliability          | Data safety (backup vs share) | done   |
 | 2   | 1 — Reliability          | Scoring correctness           | todo   |
 | 3   | 1 — Reliability          | Time-budget modes             | todo   |
 | 4   | 1 — Reliability          | Enrichment polish             | todo   |
@@ -37,15 +37,14 @@ what should I play right now?_
 - **Time budget means both things**, as explicit modes (session 3): _Play for_ (time available
   right now), _Finish within_ (complete a game within N hours) and _Start something new_ (happy to
   commit to something long).
-
-## Open questions (answers change phases 4–7)
-
-1. **Audience:** a personal tool, an open-source tool for other gamers, or something to
-   commercialize eventually?
-2. **Steam Deck:** is it a main device? If so, move Deck compatibility up from phase 5.
-3. **AI in the app:** integrate optional AI recommendations directly, building on _Copy for AI_?
-4. **Local and private:** keep everything local? This decides how friend comparison, mobile/PWA and
-   sharing work.
+- **Audience:** a personal tool that may be open-sourced later. Keep setup simple and don't commit
+  personal data or keys; nothing needs to scale past one user.
+- **Steam Deck:** the owner doesn't have one. Deck compatibility stays a possible feature for after
+  everything else is done.
+- **AI:** _Copy for AI_ is enough. No AI calls from inside the app and no MCP server.
+- **Local and private:** everything stays local. Friend comparison works by exchanging export files
+  by hand, with no accounts, no hosted service and no public-profile scraping. Shared exports
+  should leak as little as possible by default.
 
 ---
 
@@ -140,3 +139,34 @@ find shared games without importing their data. Needs stable game identifiers in
 
 _Each session adds a short entry here: what landed, what surprised it, and anything the next one
 needs._
+
+### Session 1: data safety (branch `claude/quirky-fermat-hkofol`)
+
+What landed:
+
+- Backups now say `kind: "whatgamesnext-backup"`, and library exports say
+  `kind: "whatgamesnext-library"`. Restore refuses library exports in JSON, CSV and Markdown, and
+  that includes exports made before `kind` existed. It also refuses any column a backup doesn't
+  have. The old behaviour of silently dropping unknown columns is how a friend's export got
+  through.
+- `POST /api/import/preview` returns the change plan (`planRestore`) without writing anything.
+  Settings shows it field by field, with Apply and Cancel.
+- Before writing, a restore saves the exact prior values of the games it changes to
+  `data/backups/before-restore-<time>.json` (`kind: "whatgamesnext-recovery"`, newest 20 kept).
+  A recovery file is applied exactly, nulls included, so undo can clear what the restore filled
+  in. `POST /api/import/undo {file}` accepts a file name only, never a path. Settings shows
+  "Undo last restore".
+- Library export notes are opt-in (`notes=1`; unticked in the UI). CSV and JSON exports now carry
+  `steam_appid` and `epic_app_name`, ready for library comparison in session 8.
+- Server tests now run against a temporary `DATA_DIR` (`server/src/test-setup.ts`). Before this
+  change, a restore in a test would have written into the real `data/`.
+
+Left alone, on purpose:
+
+- A restored status keeps the file's `status_changed_at`. A hand-typed CSV that changes a status
+  without one leaves the status unprotected, as before. Playtime inference only promotes
+  `unplayed` games, so the gap is small.
+- A backup's `status` is applied even when the backup row never marked it as authored (it has no
+  `status_changed_at`). This predates the change and fixes itself on the next sync.
+- Success and error notices still appear at the top of Settings, away from the Backup card.
+  That's an existing pattern across the page.
