@@ -689,6 +689,27 @@ describe("presets in backups", () => {
       .presets.filter((p) => !p.builtin)
       .map((p) => [p.name, p.config.mode]);
 
+  it("rejects duplicate names before a restore could make undo ambiguous", () => {
+    const presets = [
+      { name: "Lunch", config: lunch },
+      { name: " lunch ", config: friday },
+    ];
+    expect(() => parseBackup(JSON.stringify({ ...exportBackup(), presets }))).toThrow(/duplicate/i);
+  });
+
+  it("round-trips names distinct under SQLite NOCASE", () => {
+    savePreset("Été", lunch);
+    savePreset("été", friday);
+    const backup = parseBackup(JSON.stringify(exportBackup()));
+    expect(planRestore(backup).presets).toEqual([]);
+    setDbForTests(new Database(":memory:"));
+    importBackup(backup);
+    expect(mine()).toEqual([
+      ["Été", lunch.mode],
+      ["été", friday.mode],
+    ]);
+  });
+
   it("carries your own presets, not the built-ins", () => {
     savePreset("Lunch", lunch);
     const backup = exportBackup();

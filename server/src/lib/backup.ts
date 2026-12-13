@@ -332,15 +332,22 @@ function toRecoveryGame(raw: Record<string, unknown>): BackupGame {
   return { ...game, revert: out };
 }
 
+// SQLite NOCASE folds ASCII only. Unicode lowercasing can merge distinct saved names.
+const presetKey = (name: string) => name.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
 /** Every preset in a file, checked the way saving one from the page is. */
 function toBackupPresets(raw: unknown, kind: BackupKind): BackupPreset[] | undefined {
   if (raw === undefined) return undefined;
   if (!Array.isArray(raw)) fail("`presets` must be a list");
+  const seen = new Set<string>();
   return raw.map((entry: unknown) => {
     const e = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
     const name = parsePresetName(e.name);
     try {
       checkUserPresetName(name);
+      const key = presetKey(name);
+      if (seen.has(key)) fail("duplicate preset name");
+      seen.add(key);
       if (kind === RECOVERY_KIND) {
         const side = (v: unknown) => (v == null ? null : parsePresetConfig(v));
         return { name, from: side(e.from), to: side(e.to) };
@@ -469,9 +476,9 @@ const sameConfig = (a: PresetConfig | null, b: PresetConfig | null) =>
 function planPresets(entries: BackupPreset[] | undefined) {
   const presets: PlannedPreset[] = [];
   const presetConflicts: string[] = [];
-  const current = new Map(userPresets().map((p) => [p.name.toLowerCase(), p]));
+  const current = new Map(userPresets().map((p) => [presetKey(p.name), p]));
   for (const entry of entries ?? []) {
-    const existing = current.get(entry.name.toLowerCase());
+    const existing = current.get(presetKey(entry.name));
     const now = existing?.config ?? null;
     // An existing preset keeps its own spelling of the name.
     const name = existing?.name ?? entry.name;
@@ -484,9 +491,6 @@ function planPresets(entries: BackupPreset[] | undefined) {
     }
     if (sameConfig(now, target)) continue;
     presets.push({ name, from: now, to: target });
-    // A file naming one preset twice is planned the way it'll be applied.
-    if (target) current.set(name.toLowerCase(), { name, builtin: false, config: target });
-    else current.delete(name.toLowerCase());
   }
   return { presets, presetConflicts };
 }

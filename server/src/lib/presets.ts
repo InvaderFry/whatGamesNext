@@ -164,6 +164,8 @@ export function parsePresetName(raw: unknown): string {
   if (typeof raw !== "string") fail("a preset needs a name");
   const name = raw.trim().replace(/\s+/g, " ");
   if (!name) fail("a preset needs a name");
+  // Dot segments disappear from DELETE URLs and SQLite truncates names at NUL.
+  if (name === "." || name === ".." || name.includes("\0")) fail("choose another preset name");
   if (name.length > PRESET_NAME_MAX) fail(`keep the name to ${PRESET_NAME_MAX} characters`);
   return name;
 }

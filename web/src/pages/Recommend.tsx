@@ -168,9 +168,12 @@ export default function Recommend() {
     maxDifficulty: maxDifficulty ? Number(maxDifficulty) : null,
     mood,
   };
-  const activePreset = presetList?.presets.find((p) => sameConfig(p.config, current)) ?? null;
+  const [selectedName, setSelectedName] = useState<string | null>(null);
+  const matches = presetList?.presets.filter((p) => sameConfig(p.config, current));
+  const activePreset = matches?.find((p) => p.name === selectedName) ?? matches?.[0] ?? null;
 
   function applyPreset(p: Preset) {
+    setSelectedName(p.name);
     const c = p.config;
     setMode(c.mode);
     setTimeChoice(c.timeMode);
@@ -542,8 +545,14 @@ export default function Recommend() {
             <>
               Nothing here fits {moodLabel} in {modeInfo?.[1]}.
               <br />
-              Try another mode or mood. Games with no genres or tags yet can&rsquo;t be matched to a
-              mood, so enriching your library in <b>Settings</b> helps too.
+              {mood === "short" ? (
+                "Look for games with a time estimate and six hours or less left."
+              ) : (
+                <>
+                  Try another mode or mood. Games with no genres or tags yet can&rsquo;t be matched
+                  to a mood, so enriching your library in <b>Settings</b> helps too.
+                </>
+              )}
             </>
           ) : mode === "quick-wins" && timeMode === "finish-within" && !filtered ? (
             <>

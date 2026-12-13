@@ -451,6 +451,19 @@ describe("moods", () => {
 });
 
 describe("presets", () => {
+  it("deletes the selected preset even when another has identical settings", async () => {
+    presets.mockResolvedValue({
+      presets: [...BUILTINS, { name: "Lunch", builtin: false, config: BUILTINS[0].config }],
+      hiddenBuiltins: 0,
+    });
+    deletePreset.mockResolvedValue({ presets: BUILTINS, hiddenBuiltins: 0 });
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await user.click(await screen.findByRole("button", { name: "Lunch" }));
+    await user.click(screen.getByRole("button", { name: /Delete preset/ }));
+    expect(deletePreset).toHaveBeenCalledWith("Lunch");
+  });
+
   it("lists the presets and applies one: mode, time, budget and mood", async () => {
     const user = userEvent.setup();
     render(<Recommend />);
