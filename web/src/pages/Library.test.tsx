@@ -54,6 +54,25 @@ describe("Library", () => {
     expect(games.mock.calls.length).toBeGreaterThan(callsBefore);
   });
 
+  it("lists only set-aside games on request, and keeps that in the URL", async () => {
+    const user = userEvent.setup();
+    render(<Library />);
+    await screen.findByText("Hades");
+
+    await user.click(screen.getByLabelText("only set aside"));
+    const params = games.mock.calls.at(-1)![0];
+    expect(params.get("setAside")).toBe("1");
+    expect(window.location.search).toContain("setAside=1");
+  });
+
+  it("opens on set-aside games from the Recommend page's link", async () => {
+    window.history.replaceState(null, "", "/?view=library&setAside=1");
+    render(<Library />);
+    await screen.findByText("Hades");
+    expect(games.mock.calls[0][0].get("setAside")).toBe("1");
+    expect(screen.getByLabelText("only set aside")).toBeChecked();
+  });
+
   it("shows the empty state when the library is empty", async () => {
     games.mockResolvedValue({ count: 0, games: [] });
     render(<Library />);

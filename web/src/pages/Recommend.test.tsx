@@ -335,3 +335,34 @@ describe("Recommend", () => {
     expect(await screen.findByText(/All weights are off/)).toBeInTheDocument();
   });
 });
+
+describe("Recommend feedback", () => {
+  it("puts feedback buttons on recommendation cards", async () => {
+    render(<Recommend />);
+    expect(
+      await screen.findByRole("button", { name: "Not tonight for Hades" }),
+    ).toBeInTheDocument();
+  });
+
+  it("says how many games feedback set aside, and links to them", async () => {
+    recommend.mockResolvedValue({
+      mode: "play-next",
+      count: 1,
+      total: 1,
+      setAside: 2,
+      results: [{ score: 0.9, reason: "rated 93", breakdown: null, game: makeGame() }],
+    });
+    render(<Recommend />);
+    expect(await screen.findByText(/2 games set aside/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See them in the Library" })).toHaveAttribute(
+      "href",
+      "?view=library&setAside=1",
+    );
+  });
+
+  it("says nothing when no game is set aside", async () => {
+    render(<Recommend />);
+    await screen.findByText("Hades");
+    expect(screen.queryByText(/set aside/)).toBeNull();
+  });
+});

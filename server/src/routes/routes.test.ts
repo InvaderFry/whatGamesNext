@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import request from "supertest";
 import { setDbForTests, getDb } from "../db.js";
@@ -296,6 +296,133 @@ describe("PATCH /api/games/:id", () => {
     expect((await request(app).patch("/api/games/1").send({ hidden: true })).body.hidden).toBe(
       true,
     );
+  });
+});
+
+describe("recommendation feedback", () => {
+  const id = () =>
+    (getDb().prepare("SELECT id FROM games WHERE title = 'Hades'").get() as { id: number }).id;
+  const row = () =>
+    getDb()
+      .prepare("SELECT snoozed_until, never_recommend, taste_feedback FROM games WHERE id = ?")
+      .get(id()) as {
+      snoozed_until: string | null;
+      never_recommend: number;
+      taste_feedback: number;
+    };
+
+  beforeEach(() => {
+    seed([
+      { title: "Hades", metacritic: 93 },
+      { title: "Celeste", metacritic: 92 },
+    ]);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("snoozes a game until 4am for Not tonight, and returns when", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 13, 21, 30));
+    const res = await request(app).patch(`/api/games/${id()}`).send({ snooze: "tonight" });
+    expect(res.status).toBe(200);
+    expect(res.body.snoozed_until).toBe(new Date(2026, 11, 14, 4).toISOString());
+  });
+
+  it("snoozes for a week, a month or three months", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 13, 21, 30));
+    const until = async (snooze: string) =>
+      (await request(app).patch(`/api/games/${id()}`).send({ snooze })).body.snoozed_until;
+    expect(await until("week")).toBe(new Date(2026, 11, 20, 21, 30).toISOString());
+    expect(await until("month")).toBe(new Date(2027, 0, 12, 21, 30).toISOString());
+    expect(await until("quarter")).toBe(new Date(2027, 2, 13, 21, 30).toISOString());
+  });
+
+  it("clears a snooze with null", async () => {
+    await request(app).patch(`/api/games/${id()}`).send({ snooze: "week" });
+    const res = await request(app).patch(`/api/games/${id()}`).send({ snooze: null });
+    expect(res.body.snoozed_until).toBeNull();
+  });
+
+  it("refuses a snooze period it doesn't offer", async () => {
+    const res = await request(app).patch(`/api/games/${id()}`).send({ snooze: "forever" });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/tonight, week, month, quarter/);
+    expect(row().snoozed_until).toBeNull();
+  });
+
+  it("takes only a real boolean for never_recommend", async () => {
+    const bad = await request(app).patch(`/api/games/${id()}`).send({ never_recommend: "false" });
+    expect(bad.status).toBe(400);
+    const res = await request(app).patch(`/api/games/${id()}`).send({ never_recommend: true });
+    expect(res.body.never_recommend).toBe(true);
+    // Unlike Hide, the game stays in the Library.
+    const library = await request(app).get("/api/games");
+    expect(library.body.games.map((g: { title: string }) => g.title)).toContain("Hades");
+  });
+
+  it("stores More like this and Less like this, and clears them", async () => {
+    const more = await request(app).patch(`/api/games/${id()}`).send({ taste_feedback: "more" });
+    expect(more.body.taste_feedback).toBe("more");
+    expect(row().taste_feedback).toBe(1);
+    const less = await request(app).patch(`/api/games/${id()}`).send({ taste_feedback: "less" });
+    expect(less.body.taste_feedback).toBe("less");
+    expect(row().taste_feedback).toBe(-1);
+    const cleared = await request(app).patch(`/api/games/${id()}`).send({ taste_feedback: null });
+    expect(cleared.body.taste_feedback).toBeNull();
+    const bad = await request(app).patch(`/api/games/${id()}`).send({ taste_feedback: 1 });
+    expect(bad.status).toBe(400);
+  });
+
+  it("keeps a snoozed or never-recommended game out of the recommendations", async () => {
+    await request(app).patch(`/api/games/${id()}`).send({ snooze: "tonight" });
+    const res = await request(app).get("/api/recommend?mode=play-next");
+    expect(res.body.results.map((r: { game: { title: string } }) => r.game.title)).toEqual([
+      "Celeste",
+    ]);
+    // Said, so the page can tell you where the missing game went.
+    expect(res.body.setAside).toBe(1);
+  });
+
+  it("lists set-aside games in the Library on request", async () => {
+    await request(app).patch(`/api/games/${id()}`).send({ never_recommend: true });
+    const res = await request(app).get("/api/games?setAside=1");
+    expect(res.body.games.map((g: { title: string }) => g.title)).toEqual(["Hades"]);
+    expect(res.body.count).toBe(1);
+  });
+
+  it("leaves a lapsed snooze out of the set-aside list", async () => {
+    getDb()
+      .prepare("UPDATE games SET snoozed_until = ? WHERE id = ?")
+      .run(new Date(Date.now() - 60_000).toISOString(), id());
+    const res = await request(app).get("/api/games?setAside=1");
+    expect(res.body.games).toEqual([]);
+    const recs = await request(app).get("/api/recommend?mode=play-next");
+    expect(recs.body.setAside).toBe(0);
+    expect(recs.body.results).toHaveLength(2);
+  });
+
+  it("feeds More like this into the taste model", async () => {
+    getDb().exec("DELETE FROM games");
+    seed([
+      { title: "Liked RPG", genres: ["RPG"] },
+      { title: "Disliked Shooter", genres: ["Shooter"] },
+      { title: "Other RPG", genres: ["RPG"] },
+      { title: "Other Shooter", genres: ["Shooter"] },
+    ]);
+    const idOf = (t: string) =>
+      (getDb().prepare("SELECT id FROM games WHERE title = ?").get(t) as { id: number }).id;
+    await request(app)
+      .patch(`/api/games/${idOf("Liked RPG")}`)
+      .send({ taste_feedback: "more" });
+    await request(app)
+      .patch(`/api/games/${idOf("Disliked Shooter")}`)
+      .send({ taste_feedback: "less" });
+    const res = await request(app).get("/api/recommend?mode=play-next");
+    const order = res.body.results.map((r: { game: { title: string } }) => r.game.title);
+    expect(order.indexOf("Other RPG")).toBeLessThan(order.indexOf("Other Shooter"));
   });
 });
 

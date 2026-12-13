@@ -34,7 +34,19 @@ export interface Game {
    * a plain YYYY-MM-DD when you set it by hand. Null when nobody knows.
    */
   finished_at: string | null;
+  /**
+   * Recommendation feedback. A snooze (Not tonight, Ask me later) keeps the
+   * game out of every recommend mode until this time, and lapses by itself.
+   * Never recommend does the same for good, but unlike Hide leaves the game
+   * in the Library. More/Less like this feeds the taste model.
+   */
+  snoozed_until: string | null;
+  never_recommend: boolean;
+  taste_feedback: "more" | "less" | null;
 }
+
+/** Ask me later's choices, as the server names them; "tonight" is Not tonight. */
+export type SnoozePeriod = "tonight" | "week" | "month" | "quarter";
 
 export const STORE_LABEL: Record<Game["store"], string> = {
   steam: "Steam",
@@ -222,7 +234,9 @@ export type RestoreField =
   | "notes"
   | "queue_position"
   | "hidden"
-  | "difficulty_override";
+  | "difficulty_override"
+  | "never_recommend"
+  | "taste_feedback";
 
 export interface RestorePreview {
   /** A recovery file undoes one restore, field by field, and can clear fields as well as set them. */
@@ -285,6 +299,9 @@ export const api = {
       personal_rating: number | null;
       notes: string | null;
       finished_at: string | null;
+      snooze: SnoozePeriod | null;
+      never_recommend: boolean;
+      taste_feedback: "more" | "less" | null;
     }>,
   ) =>
     request<Game>(`/api/games/${id}`, {
@@ -309,6 +326,8 @@ export const api = {
       total: number;
       /** Every weight was zero, so the server ranked on the defaults instead. */
       weightsFallback?: boolean;
+      /** Games the filters would offer that a snooze or Never recommend is keeping out. */
+      setAside?: number;
       results: Recommendation[];
     }>(`/api/recommend?${params}`),
   syncStatus: () => request<SyncStatus>("/api/sync/status"),

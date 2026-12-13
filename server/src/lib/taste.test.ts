@@ -118,6 +118,59 @@ describe("computeTasteProfile", () => {
   });
 });
 
+describe("More like this / Less like this", () => {
+  it("teaches the model from a click when nothing else is known", () => {
+    const profile = computeTasteProfile([
+      ...Array.from({ length: 3 }, () => rpg({ taste_feedback: 1 })),
+      ...Array.from({ length: 3 }, () => shooter({ taste_feedback: -1 })),
+    ]);
+    expect(profile.observations).toBe(6);
+    expect(tasteScore(rpg(), profile)).toBeGreaterThan(profile.globalRate);
+    expect(tasteScore(shooter(), profile)).toBeLessThan(profile.globalRate);
+  });
+
+  it("counts a click as half a verdict, so finishing a game says more", () => {
+    const drops = Array.from({ length: 3 }, () => shooter({ status: "abandoned" }));
+    const clicked = computeTasteProfile([
+      ...Array.from({ length: 3 }, () => rpg({ taste_feedback: 1 })),
+      ...drops,
+    ]);
+    const finished = computeTasteProfile([
+      ...Array.from({ length: 3 }, () => rpg({ status: "finished" })),
+      ...drops,
+    ]);
+    expect(tasteScore(rpg(), clicked)).toBeLessThan(tasteScore(rpg(), finished));
+    // Half a verdict is exactly what a rating of 7.75 says.
+    const rated = computeTasteProfile([
+      ...Array.from({ length: 3 }, () => rpg({ personal_rating: 7.75 })),
+      ...drops,
+    ]);
+    expect(tasteScore(rpg(), clicked)).toBeCloseTo(tasteScore(rpg(), rated), 10);
+  });
+
+  it("lets your own rating win over a click", () => {
+    const profile = computeTasteProfile([
+      rpg({ personal_rating: 2, taste_feedback: 1 }),
+      shooter({ status: "finished" }),
+    ]);
+    expect(tasteScore(rpg(), profile)).toBeLessThan(profile.globalRate);
+  });
+
+  it("lets finishing or abandoning a game win over a click", () => {
+    const profile = computeTasteProfile([
+      rpg({ status: "abandoned", taste_feedback: 1 }),
+      shooter({ status: "finished", taste_feedback: -1 }),
+    ]);
+    expect(tasteScore(rpg(), profile)).toBeLessThan(profile.globalRate);
+    expect(tasteScore(shooter(), profile)).toBeGreaterThan(profile.globalRate);
+  });
+
+  it("learns nothing from Never recommend on its own", () => {
+    const profile = computeTasteProfile([rpg({ never_recommend: 1 })]);
+    expect(profile.observations).toBe(0);
+  });
+});
+
 describe("tasteHighlights", () => {
   it("splits either side of your own baseline and ignores thin evidence", () => {
     const profile = computeTasteProfile([

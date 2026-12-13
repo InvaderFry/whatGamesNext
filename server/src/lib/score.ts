@@ -1,4 +1,5 @@
 import type { GameRow } from "../db.js";
+import { isSetAside } from "./feedback.js";
 import { tasteScore, EMPTY_PROFILE, type TasteProfile } from "./taste.js";
 import {
   describeTime,
@@ -159,6 +160,8 @@ export interface RecommendOptions {
    * else is available.
    */
   excludeId?: number | null;
+  /** The clock snoozes are read against; tests pin it. */
+  now?: Date;
 }
 
 /**
@@ -190,8 +193,15 @@ interface Scored {
   breakdown?: ScoreBreakdown | null;
 }
 
-function playable(games: GameRow[]): GameRow[] {
-  return games.filter((g) => !g.hidden && g.status !== "finished" && g.status !== "abandoned");
+/**
+ * Everything any mode may offer. Snoozed and never-recommended games are left
+ * out here, once, so no mode can forget to — including Surprise me, which
+ * re-enters `recommend` with the same options.
+ */
+function playable(games: GameRow[], now: Date): GameRow[] {
+  return games.filter(
+    (g) => !g.hidden && g.status !== "finished" && g.status !== "abandoned" && !isSetAside(g, now),
+  );
 }
 
 export function recommend(
@@ -199,7 +209,7 @@ export function recommend(
   mode: RecommendMode,
   opts: RecommendOptions = {},
 ): Scored[] {
-  const pool = playable(games);
+  const pool = playable(games, opts.now ?? new Date());
   const budget = opts.budgetHours ?? null;
   const weights = opts.weights ?? DEFAULT_WEIGHTS;
   const taste = opts.taste ?? EMPTY_PROFILE;

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { getDb, type GameRow } from "../db.js";
 import { listGames, countGames, type GameFilters, type SortKey } from "../lib/library.js";
+import { feedbackForApi, snoozeUntil, SNOOZE_PERIODS, type SnoozePeriod } from "../lib/feedback.js";
 import { boundedNumber } from "../lib/params.js";
 import { effectiveRating } from "../lib/score.js";
 
@@ -48,6 +49,7 @@ function toApi(g: GameRow) {
     genres: JSON.parse(g.genres) as string[],
     tags: JSON.parse(g.tags) as string[],
     hidden: !!g.hidden,
+    ...feedbackForApi(g),
     effective_rating: effectiveRating(g),
     effective_difficulty: g.difficulty_override ?? g.difficulty,
   };
@@ -66,6 +68,7 @@ libraryRouter.get("/games", (req, res) => {
     maxDifficulty: boundedNumber(q.maxDifficulty, DIFFICULTY_BOUNDS) ?? undefined,
     minRating: boundedNumber(q.minRating, RATING_BOUNDS) ?? undefined,
     includeHidden: q.includeHidden === "1",
+    setAside: q.setAside === "1",
   };
   const sort = SORT_KEYS.includes(q.sort as SortKey) ? (q.sort as SortKey) : "title";
   const dir =
@@ -140,6 +143,9 @@ libraryRouter.patch("/games/:id", (req, res) => {
     personal_rating: number | null;
     notes: string | null;
     finished_at: string | null;
+    snooze: string | null;
+    never_recommend: boolean;
+    taste_feedback: string | null;
   }>;
 
   const sets: string[] = [];
@@ -215,6 +221,33 @@ libraryRouter.patch("/games/:id", (req, res) => {
     }
     sets.push("finished_at = @finishedAt");
     params.finishedAt = body.finished_at;
+  }
+  if (body.snooze !== undefined) {
+    // The period, not a time: the server owns the clock, so "not tonight"
+    // means the same 4am whichever client asks.
+    if (body.snooze !== null && !SNOOZE_PERIODS.includes(body.snooze as SnoozePeriod)) {
+      return res
+        .status(400)
+        .json({ error: `snooze must be one of: ${SNOOZE_PERIODS.join(", ")}, or null` });
+    }
+    sets.push("snoozed_until = @snoozedUntil");
+    params.snoozedUntil =
+      body.snooze === null ? null : snoozeUntil(body.snooze as SnoozePeriod).toISOString();
+  }
+  if (body.never_recommend !== undefined) {
+    // Strict for the same reason as `hidden`.
+    if (typeof body.never_recommend !== "boolean") {
+      return res.status(400).json({ error: "never_recommend must be true or false" });
+    }
+    sets.push("never_recommend = @never");
+    params.never = body.never_recommend ? 1 : 0;
+  }
+  if (body.taste_feedback !== undefined) {
+    if (body.taste_feedback !== null && !["more", "less"].includes(body.taste_feedback)) {
+      return res.status(400).json({ error: 'taste_feedback must be "more", "less" or null' });
+    }
+    sets.push("taste_feedback = @feedback");
+    params.feedback = body.taste_feedback === null ? null : body.taste_feedback === "more" ? 1 : -1;
   }
   if (!sets.length) return res.status(400).json({ error: "nothing to update" });
 

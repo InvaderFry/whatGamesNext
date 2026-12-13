@@ -1,4 +1,5 @@
 import { getDb, type GameRow, type Store } from "../db.js";
+import { SET_ASIDE_SQL } from "./feedback.js";
 import { normalizeTitle } from "./match.js";
 import { steamCoverUrl, type SteamOwnedGame } from "../sources/steam.js";
 import type { EpicGame } from "../sources/epic.js";
@@ -260,6 +261,8 @@ export interface GameFilters {
   minRating?: number;
   includeHidden?: boolean;
   search?: string;
+  /** Only games snoozed or never recommended (lib/feedback.ts), as of now. */
+  setAside?: boolean;
 }
 
 export type SortKey =
@@ -299,6 +302,10 @@ function buildWhere(filters: GameFilters): { clause: string; params: Record<stri
   const params: Record<string, unknown> = {};
 
   if (!filters.includeHidden) where.push("hidden = 0");
+  if (filters.setAside) {
+    where.push(SET_ASIDE_SQL);
+    params.setAsideNow = new Date().toISOString();
+  }
   if (filters.store) {
     // 'both' means steam+epic, so it matches either of those filters only.
     if (filters.store === "steam" || filters.store === "epic") {

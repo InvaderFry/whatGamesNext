@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { feedbackForApi, isSetAside } from "../lib/feedback.js";
 import { listGames } from "../lib/library.js";
 import { boundedNumber } from "../lib/params.js";
 import { computeTasteProfile } from "../lib/taste.js";
@@ -74,6 +75,7 @@ function toApi(g: GameRow) {
     genres: JSON.parse(g.genres) as string[],
     tags: JSON.parse(g.tags) as string[],
     hidden: !!g.hidden,
+    ...feedbackForApi(g),
     effective_rating: effectiveRating(g),
     effective_difficulty: g.difficulty_override ?? g.difficulty,
   };
@@ -117,6 +119,13 @@ recommendRouter.get("/recommend", (req, res) => {
   // are evidence even though they're never recommended.
   const taste = computeTasteProfile(listGames({ includeHidden: true }));
 
+  // Games feedback is keeping out, among those the filters would otherwise
+  // offer — so the page can say where a missing game went, and link to them.
+  const now = new Date();
+  const setAside = games.filter(
+    (g) => !g.hidden && g.status !== "finished" && g.status !== "abandoned" && isSetAside(g, now),
+  ).length;
+
   const limit = boundedNumber(q.limit, LIMIT_BOUNDS);
   const excludeId = boundedNumber(q.exclude, EXCLUDE_BOUNDS);
   const scored = recommend(games, mode, {
@@ -125,6 +134,7 @@ recommendRouter.get("/recommend", (req, res) => {
     weights,
     taste,
     excludeId,
+    now,
   });
   const results = scored.slice(0, limit);
   res.json({
@@ -137,6 +147,7 @@ recommendRouter.get("/recommend", (req, res) => {
     // lets the UI say so rather than pretend the sliders did something. Modes
     // with a fixed ranking never read the weights, so nothing fell back there.
     weightsFallback: WEIGHTED_MODES.includes(mode) && allWeightsOff(weights),
+    setAside,
     results: results.map((r) => ({
       score: Math.round(r.score * 1000) / 1000,
       reason: r.reason,
