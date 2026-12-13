@@ -7,6 +7,14 @@ import { LIBRARY_KIND } from "./libraryExport.js";
 import { findExistingGame } from "./library.js";
 import { normalizeTitle } from "./match.js";
 import { compactQueue } from "./queue.js";
+import {
+  checkUserPresetName,
+  parsePresetConfig,
+  parsePresetName,
+  userPresets,
+  writePreset,
+  type PresetConfig,
+} from "./presets.js";
 import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
 
 /**
@@ -19,12 +27,14 @@ import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
  */
 
 /**
- * 2 added `never_recommend` and `taste_feedback`. A version 1 file still
- * restores (the missing columns mean "leave alone"); this build refuses
- * anything newer, so an older build refuses a version 2 file by saying "update
- * the app" rather than "a backup doesn't have a column called…".
+ * 2 added `never_recommend` and `taste_feedback`; 3 added `presets`, your saved
+ * Recommend configurations (JSON only: a CSV is one row per game, and has
+ * nowhere to put them). Older files still restore (anything missing means
+ * "leave alone"); this build refuses anything newer, so an older build refuses
+ * a newer file by saying "update the app" rather than "a backup doesn't have a
+ * column called…".
  */
-export const BACKUP_VERSION = 2;
+export const BACKUP_VERSION = 3;
 
 /**
  * What a file says it is. A backup and a library export both carry titles,
@@ -75,11 +85,24 @@ export interface BackupGame {
   revert?: Partial<Record<AuthoredField, { from: unknown; to: unknown }>>;
 }
 
+/**
+ * One preset: in a backup, what to set it to; in a recovery file, `from` and
+ * `to` as for a game's fields, where null means "didn't exist".
+ */
+export interface BackupPreset {
+  name: string;
+  config?: PresetConfig;
+  from?: PresetConfig | null;
+  to?: PresetConfig | null;
+}
+
 export interface Backup {
   kind: BackupKind;
   version: number;
   exportedAt: string;
   games: BackupGame[];
+  /** Your own presets; built-ins ship with the app. Absent in CSV and before version 3. */
+  presets?: BackupPreset[];
 }
 
 export interface RestoreSummary {
@@ -94,6 +117,10 @@ export interface RestoreSummary {
   recoveryFile: string | null;
   /** Undo only: games with fields changed since the restore, which it left alone. */
   conflicts: Conflict[];
+  /** Presets added or changed. */
+  presetsRestored: number;
+  /** Undo only: presets changed since the restore, which it left alone. */
+  presetConflicts: string[];
 }
 
 export interface Conflict {
@@ -164,6 +191,7 @@ export function exportBackup(): Backup {
     version: BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
     games,
+    presets: userPresets().map(({ name, config }) => ({ name, config })),
   };
 }
 
@@ -304,6 +332,33 @@ function toRecoveryGame(raw: Record<string, unknown>): BackupGame {
   return { ...game, revert: out };
 }
 
+// SQLite NOCASE folds ASCII only. Unicode lowercasing can merge distinct saved names.
+const presetKey = (name: string) => name.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+/** Every preset in a file, checked the way saving one from the page is. */
+function toBackupPresets(raw: unknown, kind: BackupKind): BackupPreset[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) fail("`presets` must be a list");
+  const seen = new Set<string>();
+  return raw.map((entry: unknown) => {
+    const e = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+    const name = parsePresetName(e.name);
+    try {
+      checkUserPresetName(name);
+      const key = presetKey(name);
+      if (seen.has(key)) fail("duplicate preset name");
+      seen.add(key);
+      if (kind === RECOVERY_KIND) {
+        const side = (v: unknown) => (v == null ? null : parsePresetConfig(v));
+        return { name, from: side(e.from), to: side(e.to) };
+      }
+      return { name, config: parsePresetConfig(e.config) };
+    } catch (err) {
+      fail(`preset "${name}": ${(err as Error).message}`);
+    }
+  });
+}
+
 /** Accepts either format: JSON round-trips exactly, CSV opens in a spreadsheet. */
 export function parseBackup(text: string): Backup {
   const trimmed = text.trim();
@@ -344,6 +399,7 @@ export function parseBackup(text: string): Backup {
         version: typeof body.version === "number" ? body.version : BACKUP_VERSION,
         exportedAt: typeof body.exportedAt === "string" ? body.exportedAt : "",
         games: games.map((g) => toRecoveryGame(g as Record<string, unknown>)),
+        presets: toBackupPresets(body.presets, RECOVERY_KIND),
       };
     }
     checkColumns([
@@ -354,6 +410,7 @@ export function parseBackup(text: string): Backup {
       version: typeof body.version === "number" ? body.version : BACKUP_VERSION,
       exportedAt: typeof body.exportedAt === "string" ? body.exportedAt : "",
       games: games.map((g) => toBackupGame(g as Record<string, unknown>)),
+      presets: toBackupPresets(body.presets, BACKUP_KIND),
     };
   }
 
@@ -388,6 +445,13 @@ export interface PlannedGame {
   changes: FieldChange[];
 }
 
+/** A preset a restore adds (`from` null), replaces, or on undo removes (`to` null). */
+export interface PlannedPreset {
+  name: string;
+  from: PresetConfig | null;
+  to: PresetConfig | null;
+}
+
 /** What a restore would do, worked out without writing anything. */
 export interface RestorePlan {
   games: PlannedGame[];
@@ -395,6 +459,40 @@ export interface RestorePlan {
   notFound: string[];
   /** Undo only: fields changed since the restore, which it will leave alone. */
   conflicts: Conflict[];
+  presets: PlannedPreset[];
+  /** Undo only: presets changed since the restore, which it will leave alone. */
+  presetConflicts: string[];
+}
+
+/** Configs come out of `parsePresetConfig` with their keys in one order, so this is equality. */
+const sameConfig = (a: PresetConfig | null, b: PresetConfig | null) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Presets follow the same rules as games. A backup wins for every preset it
+ * names and never deletes one it doesn't. An undo puts a preset back only
+ * while it's still what the restore wrote.
+ */
+function planPresets(entries: BackupPreset[] | undefined) {
+  const presets: PlannedPreset[] = [];
+  const presetConflicts: string[] = [];
+  const current = new Map(userPresets().map((p) => [presetKey(p.name), p]));
+  for (const entry of entries ?? []) {
+    const existing = current.get(presetKey(entry.name));
+    const now = existing?.config ?? null;
+    // An existing preset keeps its own spelling of the name.
+    const name = existing?.name ?? entry.name;
+    let target: PresetConfig | null;
+    if (entry.config) target = entry.config;
+    else if (sameConfig(now, entry.to ?? null)) target = entry.from ?? null;
+    else {
+      if (!sameConfig(now, entry.from ?? null)) presetConflicts.push(name);
+      continue;
+    }
+    if (sameConfig(now, target)) continue;
+    presets.push({ name, from: now, to: target });
+  }
+  return { presets, presetConflicts };
 }
 
 /**
@@ -493,6 +591,7 @@ export function planRestore(backup: Backup): RestorePlan {
     unchanged: 0,
     notFound,
     conflicts: [...conflicts.values()],
+    ...planPresets(backup.presets),
   };
   for (const [id, { title, values }] of before) {
     const target = after.get(id)!;
@@ -551,7 +650,13 @@ function writeRecoveryFile(plan: RestorePlan, now: string): string {
     ...(identity.get(g.id) as Record<string, unknown>),
     revert: Object.fromEntries(g.changes.map((c) => [c.field, { from: c.from, to: c.to }])),
   }));
-  const file = { kind: RECOVERY_KIND, version: BACKUP_VERSION, exportedAt: now, games };
+  const file = {
+    kind: RECOVERY_KIND,
+    version: BACKUP_VERSION,
+    exportedAt: now,
+    games,
+    presets: plan.presets.map((p) => ({ name: p.name, from: p.from, to: p.to })),
+  };
 
   const dir = recoveryDir();
   fs.mkdirSync(dir, { recursive: true });
@@ -614,7 +719,9 @@ export function importBackup(
     unchanged: plan.unchanged,
     notFound: plan.notFound,
     conflicts: plan.conflicts,
-    recoveryFile: plan.games.length ? writeRecoveryFile(plan, now) : null,
+    presetsRestored: plan.presets.length,
+    presetConflicts: plan.presetConflicts,
+    recoveryFile: plan.games.length || plan.presets.length ? writeRecoveryFile(plan, now) : null,
   };
 
   // All or nothing: a half-applied restore is harder to reason about than one
@@ -627,6 +734,7 @@ export function importBackup(
       db.prepare(`UPDATE games SET ${sets} WHERE id = @id`).run(params);
     }
     compactQueue(db);
+    for (const p of plan.presets) writePreset(p.name, p.to);
   })();
 
   return summary;

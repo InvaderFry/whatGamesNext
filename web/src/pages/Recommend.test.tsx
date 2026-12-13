@@ -1,20 +1,62 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Recommend from "./Recommend";
-import { api } from "../api";
+import { api, ApiError, DEFAULT_WEIGHTS, type Preset, type PresetConfig } from "../api";
 import { makeGame } from "../test-utils";
 
 vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
   return {
     ...actual,
-    api: { ...actual.api, recommend: vi.fn(), facets: vi.fn(), patchGame: vi.fn() },
+    api: {
+      ...actual.api,
+      recommend: vi.fn(),
+      facets: vi.fn(),
+      patchGame: vi.fn(),
+      presets: vi.fn(),
+      savePreset: vi.fn(),
+      deletePreset: vi.fn(),
+      restoreBuiltinPresets: vi.fn(),
+    },
   };
 });
 
 const recommend = vi.mocked(api.recommend);
 const facets = vi.mocked(api.facets);
+const presets = vi.mocked(api.presets);
+const savePreset = vi.mocked(api.savePreset);
+const deletePreset = vi.mocked(api.deletePreset);
+const restoreBuiltinPresets = vi.mocked(api.restoreBuiltinPresets);
+
+function config(over: Partial<PresetConfig> = {}): PresetConfig {
+  return {
+    mode: "play-next",
+    timeMode: "finish-within",
+    budget: null,
+    weights: DEFAULT_WEIGHTS,
+    genre: "",
+    tag: "",
+    maxDifficulty: null,
+    mood: null,
+    ...over,
+  };
+}
+
+const BUILTINS: Preset[] = [
+  { name: "Weeknight", builtin: true, config: config({ timeMode: "play-for", budget: 1 }) },
+  { name: "Weekend", builtin: true, config: config({ timeMode: "play-for", budget: 4 }) },
+  {
+    name: "With friends",
+    builtin: true,
+    config: config({ timeMode: "play-for", budget: 2, mood: "friends" }),
+  },
+  {
+    name: "Clear my backlog",
+    builtin: true,
+    config: config({ mode: "tonight", budget: 10 }),
+  },
+];
 
 beforeEach(() => {
   recommend.mockReset();
@@ -26,6 +68,11 @@ beforeEach(() => {
     results: [{ score: 0.9, reason: "rated 93", breakdown: null, game: makeGame() }],
   });
   facets.mockResolvedValue({ genres: ["Action"], tags: ["Roguelike"] });
+  presets.mockReset();
+  savePreset.mockReset();
+  deletePreset.mockReset();
+  restoreBuiltinPresets.mockReset();
+  presets.mockResolvedValue({ presets: BUILTINS, hiddenBuiltins: 0 });
 });
 
 describe("Recommend", () => {
@@ -364,5 +411,173 @@ describe("Recommend feedback", () => {
     render(<Recommend />);
     await screen.findByText("Hades");
     expect(screen.queryByText(/set aside/)).toBeNull();
+  });
+});
+
+describe("moods", () => {
+  it("sends the mood you pick, one at a time, and Any clears it", async () => {
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await screen.findByText("Hades");
+    const moods = screen.getByRole("group", { name: "Mood" });
+    expect(within(moods).getByRole("button", { name: "Any mood" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(recommend.mock.calls.at(-1)![0].get("mood")).toBeNull();
+
+    await user.click(within(moods).getByRole("button", { name: "Relaxing" }));
+    expect(recommend.mock.calls.at(-1)![0].get("mood")).toBe("relaxing");
+    await user.click(within(moods).getByRole("button", { name: "Play with friends" }));
+    expect(recommend.mock.calls.at(-1)![0].get("mood")).toBe("friends");
+    expect(within(moods).getByRole("button", { name: "Relaxing" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    await user.click(within(moods).getByRole("button", { name: "Any mood" }));
+    expect(recommend.mock.calls.at(-1)![0].get("mood")).toBeNull();
+  });
+
+  it("says the mood is what left nothing, in any mode", async () => {
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await screen.findByText("Hades");
+    recommend.mockResolvedValue({ mode: "hidden-gems", count: 0, total: 0, results: [] });
+    await user.click(screen.getByRole("tab", { name: "Hidden gems" }));
+    await user.click(screen.getByRole("button", { name: "Challenging" }));
+    expect(await screen.findByText(/Nothing here fits Challenging/)).toBeInTheDocument();
+  });
+});
+
+describe("presets", () => {
+  it("deletes the selected preset even when another has identical settings", async () => {
+    presets.mockResolvedValue({
+      presets: [...BUILTINS, { name: "Lunch", builtin: false, config: BUILTINS[0].config }],
+      hiddenBuiltins: 0,
+    });
+    deletePreset.mockResolvedValue({ presets: BUILTINS, hiddenBuiltins: 0 });
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await user.click(await screen.findByRole("button", { name: "Lunch" }));
+    await user.click(screen.getByRole("button", { name: /Delete preset/ }));
+    expect(deletePreset).toHaveBeenCalledWith("Lunch");
+  });
+
+  it("lists the presets and applies one: mode, time, budget and mood", async () => {
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await screen.findByText("Hades");
+    const bar = screen.getByRole("group", { name: "Presets" });
+
+    await user.click(within(bar).getByRole("button", { name: "With friends" }));
+    const params = recommend.mock.calls.at(-1)![0];
+    expect(params.get("mode")).toBe("play-next");
+    expect(params.get("time")).toBe("play-for");
+    expect(params.get("budget")).toBe("2");
+    expect(params.get("mood")).toBe("friends");
+    expect(within(bar).getByRole("button", { name: "With friends" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    await user.click(within(bar).getByRole("button", { name: "Clear my backlog" }));
+    expect(screen.getByRole("tab", { name: "Tonight" })).toHaveAttribute("aria-selected", "true");
+    const tonight = recommend.mock.calls.at(-1)![0];
+    expect(tonight.get("time")).toBe("finish-within");
+    expect(tonight.get("budget")).toBe("10");
+    expect(tonight.get("mood")).toBeNull();
+  });
+
+  it("applies the weights and filters a preset saved", async () => {
+    presets.mockResolvedValue({
+      presets: [
+        {
+          name: "Mine",
+          builtin: false,
+          config: config({
+            weights: { ...DEFAULT_WEIGHTS, rating: 1.5 },
+            genre: "Action",
+            maxDifficulty: 3,
+          }),
+        },
+      ],
+      hiddenBuiltins: 0,
+    });
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await user.click(await screen.findByRole("button", { name: "Mine" }));
+    const params = recommend.mock.calls.at(-1)![0];
+    expect(params.get("w_rating")).toBe("1.5");
+    expect(params.get("genre")).toBe("Action");
+    expect(params.get("maxDifficulty")).toBe("3");
+  });
+
+  it("stops showing a preset as on once you change something", async () => {
+    const user = userEvent.setup();
+    render(<Recommend />);
+    const weeknight = await screen.findByRole("button", { name: "Weeknight" });
+    await user.click(weeknight);
+    expect(weeknight).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Mindless" }));
+    expect(weeknight).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("saves what's on screen under a name", async () => {
+    const mine: Preset = {
+      name: "Lunch",
+      builtin: false,
+      config: config({ mode: "quick-wins", mood: "short", budget: 20 }),
+    };
+    savePreset.mockResolvedValue({ presets: [...BUILTINS, mine], hiddenBuiltins: 0 });
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await screen.findByText("Hades");
+    await user.click(screen.getByRole("tab", { name: "Quick wins" }));
+    await user.click(screen.getByRole("button", { name: "Short and satisfying" }));
+
+    await user.click(screen.getByRole("button", { name: "Save as preset" }));
+    await user.type(screen.getByLabelText("Preset name"), "Lunch");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(savePreset).toHaveBeenCalledWith("Lunch", mine.config, false);
+    expect(await screen.findByRole("button", { name: "Lunch" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.queryByLabelText("Preset name")).not.toBeInTheDocument();
+  });
+
+  it("asks before replacing a preset with the same name", async () => {
+    savePreset.mockRejectedValueOnce(
+      new ApiError('there\'s already a preset called "Lunch"', 409, {}),
+    );
+    savePreset.mockResolvedValueOnce({ presets: BUILTINS, hiddenBuiltins: 0 });
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await screen.findByText("Hades");
+    await user.click(screen.getByRole("button", { name: "Save as preset" }));
+    await user.type(screen.getByLabelText("Preset name"), "Lunch");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await user.click(await screen.findByRole("button", { name: "Replace it" }));
+    expect(savePreset).toHaveBeenLastCalledWith("Lunch", expect.anything(), true);
+  });
+
+  it("deletes the preset that's on, and can bring the built-ins back", async () => {
+    deletePreset.mockResolvedValue({ presets: BUILTINS.slice(1), hiddenBuiltins: 1 });
+    restoreBuiltinPresets.mockResolvedValue({ presets: BUILTINS, hiddenBuiltins: 0 });
+    const user = userEvent.setup();
+    render(<Recommend />);
+    expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "Weeknight" }));
+
+    await user.click(screen.getByRole("button", { name: "Delete preset Weeknight" }));
+    expect(deletePreset).toHaveBeenCalledWith("Weeknight");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Weeknight" })).toBeNull());
+
+    await user.click(screen.getByRole("button", { name: "Restore built-ins" }));
+    expect(await screen.findByRole("button", { name: "Weeknight" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restore built-ins" })).toBeNull();
   });
 });

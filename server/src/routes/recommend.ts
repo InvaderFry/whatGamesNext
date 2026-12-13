@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { feedbackForApi, isSetAside } from "../lib/feedback.js";
 import { listGames } from "../lib/library.js";
+import { computeFamiliarity, MOODS, type Mood } from "../lib/mood.js";
 import { boundedNumber } from "../lib/params.js";
 import { computeTasteProfile } from "../lib/taste.js";
 import { TIME_MODES, type TimeMode } from "../lib/time.js";
@@ -9,6 +10,8 @@ import {
   allWeightsOff,
   DEFAULT_WEIGHTS,
   effectiveRating,
+  fitsMoodFilter,
+  RECOMMEND_MODES,
   type RecommendMode,
   type Weights,
 } from "../lib/score.js";
@@ -59,15 +62,7 @@ const EXCLUDE_BOUNDS = { min: 1, max: Number.MAX_SAFE_INTEGER, fallback: null };
 /** The modes ranked by the composite score, the only ones the weights touch. */
 const WEIGHTED_MODES: RecommendMode[] = ["play-next", "surprise"];
 
-const MODES: RecommendMode[] = [
-  "play-next",
-  "tonight",
-  "quick-wins",
-  "backlog-shame",
-  "hidden-gems",
-  "classics-missed",
-  "surprise",
-];
+const MODES = RECOMMEND_MODES;
 
 function toApi(g: GameRow) {
   return {
@@ -96,6 +91,11 @@ recommendRouter.get("/recommend", (req, res) => {
   if (!TIME_MODES.includes(timeMode)) {
     return res.status(400).json({ error: `time must be one of: ${TIME_MODES.join(", ")}` });
   }
+  // Empty means no mood, which is what the UI's "Any" sends.
+  const mood = (q.mood === undefined || q.mood === "" ? null : q.mood) as Mood | null;
+  if (mood !== null && !MOODS.includes(mood)) {
+    return res.status(400).json({ error: `mood must be one of: ${MOODS.join(", ")}` });
+  }
   // Start something new has no budget; one sent anyway is ignored rather than
   // left to leak into a reason string.
   const budgetHours = timeMode === "start-new" ? null : boundedNumber(q.budget, BUDGET_BOUNDS);
@@ -117,13 +117,22 @@ recommendRouter.get("/recommend", (req, res) => {
   // list is already narrowed by the genre/tag/difficulty filters, so learning
   // taste from it would just reflect the filter back. Hidden and finished games
   // are evidence even though they're never recommended.
-  const taste = computeTasteProfile(listGames({ includeHidden: true }));
+  const everything = listGames({ includeHidden: true });
+  const taste = computeTasteProfile(everything);
+  // Something completely different is measured against the same whole library.
+  const familiarity = computeFamiliarity(everything);
+  const inMood = fitsMoodFilter(mood, familiarity);
 
   // Games feedback is keeping out, among those the filters would otherwise
   // offer — so the page can say where a missing game went, and link to them.
   const now = new Date();
   const setAside = games.filter(
-    (g) => !g.hidden && g.status !== "finished" && g.status !== "abandoned" && isSetAside(g, now),
+    (g) =>
+      !g.hidden &&
+      g.status !== "finished" &&
+      g.status !== "abandoned" &&
+      isSetAside(g, now) &&
+      inMood(g),
   ).length;
 
   const limit = boundedNumber(q.limit, LIMIT_BOUNDS);
@@ -135,10 +144,13 @@ recommendRouter.get("/recommend", (req, res) => {
     taste,
     excludeId,
     now,
+    mood,
+    familiarity,
   });
   const results = scored.slice(0, limit);
   res.json({
     mode,
+    mood,
     count: results.length,
     // Pre-slice, so callers can say how many games actually matched the filters
     // rather than just how many fit on the page.

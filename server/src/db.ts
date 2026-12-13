@@ -178,6 +178,13 @@ function migrate(db: Database.Database) {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+    -- Saved Recommend configurations (lib/presets.ts). The id keeps them in
+    -- the order you made them; names are unique however they're capitalised.
+    CREATE TABLE IF NOT EXISTS presets (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      config TEXT NOT NULL
+    );
   `);
 
   // Older databases: add columns introduced after the initial schema. This runs

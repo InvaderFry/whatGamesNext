@@ -684,6 +684,65 @@ button.btn:disabled {
   color: var(--accent);
 }
 
+/* Presets sit above the modes because one sets the mode and everything else.
+   Smaller and squarer than mode chips, so the two rows don't read as one. */
+.preset-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.presets button,
+.mood-chips button {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.presets button.active,
+.mood-chips button.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.preset-bar .btn {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.preset-save {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  align-items: center;
+}
+.preset-save input[type="text"] {
+  width: 220px;
+  max-width: 100%;
+}
+.preset-taken {
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.mood-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.mood-chips button {
+  border-radius: 999px;
+}
+
 .slider-row {
   display: flex;
   align-items: center;

@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import {
   api,
+  ApiError,
   difficultyLabel,
   DEFAULT_WEIGHTS,
+  MOOD_LABELS,
   WEIGHT_LABELS,
   type Facets,
+  type Mood,
+  type Preset,
+  type PresetConfig,
+  type PresetList,
   type Recommendation,
+  type TimeMode,
   type Weights,
 } from "../api";
 import GameCard from "../components/GameCard";
@@ -37,7 +44,6 @@ const WEIGHTED_MODES = ["play-next", "surprise"];
 const BUDGET_MODES = ["play-next", "tonight", "quick-wins", "surprise"];
 
 // The three ways to read a time budget; see server/src/lib/time.ts.
-type TimeMode = "play-for" | "finish-within" | "start-new";
 const TIME_MODES: [TimeMode, string][] = [
   ["play-for", "Play for"],
   ["finish-within", "Finish within"],
@@ -62,6 +68,25 @@ const DEFAULT_SESSION_INDEX = SESSION_STOPS.indexOf(1);
 
 function formatBudget(hours: number): string {
   return hours < 1 ? `${hours * 60}m` : `${hours}h`;
+}
+
+/** The stop closest to `hours`, so a preset's budget lands on a slider position. */
+function nearestStop(stops: number[], hours: number): number {
+  let best = 0;
+  stops.forEach((s, i) => {
+    if (Math.abs(s - hours) < Math.abs(stops[best] - hours)) best = i;
+  });
+  return best;
+}
+
+/** Field by field, so it doesn't matter what order the server lists the keys in. */
+function sameConfig(a: PresetConfig, b: PresetConfig): boolean {
+  const { weights: wa, ...ra } = a;
+  const { weights: wb, ...rb } = b;
+  return (
+    (Object.keys(ra) as (keyof typeof ra)[]).every((k) => ra[k] === rb[k]) &&
+    WEIGHT_LABELS.every(([k]) => wa[k] === wb[k])
+  );
 }
 
 export default function Recommend() {
@@ -94,6 +119,12 @@ export default function Recommend() {
   const [tag, setTag] = useState("");
   const [maxDifficulty, setMaxDifficulty] = useState("");
   const [facets, setFacets] = useState<Facets>({ genres: [], tags: [] });
+  const [mood, setMood] = useState<Mood | null>(null);
+
+  const [presetList, setPresetList] = useState<PresetList | null>(null);
+  // The save form: null when closed. `taken` is set when the name clashed, and
+  // turns the next save into a replace once you say so.
+  const [saving, setSaving] = useState<{ name: string; taken: boolean } | null>(null);
 
   const chipRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -118,7 +149,65 @@ export default function Recommend() {
       .facets()
       .then(setFacets)
       .catch(() => toast("Couldn't load genre/tag filters — is the server running?"));
+    api
+      .presets()
+      .then(setPresetList)
+      .catch(() => toast("Couldn't load your presets — is the server running?"));
   }, []);
+
+  // What's on screen, in a preset's shape. Weights and the budget are saved
+  // whatever the mode, so switching mode after applying a preset and back
+  // again still finds it.
+  const current: PresetConfig = {
+    mode,
+    timeMode,
+    budget: useBudget ? budget : null,
+    weights,
+    genre,
+    tag,
+    maxDifficulty: maxDifficulty ? Number(maxDifficulty) : null,
+    mood,
+  };
+  const [selectedName, setSelectedName] = useState<string | null>(null);
+  const matches = presetList?.presets.filter((p) => sameConfig(p.config, current));
+  const activePreset = matches?.find((p) => p.name === selectedName) ?? matches?.[0] ?? null;
+
+  function applyPreset(p: Preset) {
+    setSelectedName(p.name);
+    const c = p.config;
+    setMode(c.mode);
+    setTimeChoice(c.timeMode);
+    if (c.budget != null) {
+      if (c.timeMode === "play-for") setSessionIndex(nearestStop(SESSION_STOPS, c.budget));
+      else setBudgetIndex(nearestStop(BUDGET_STOPS, c.budget));
+    }
+    setWeights(c.weights);
+    setGenre(c.genre);
+    setTag(c.tag);
+    setMaxDifficulty(c.maxDifficulty == null ? "" : String(c.maxDifficulty));
+    setMood(c.mood);
+  }
+
+  async function savePreset(replace: boolean) {
+    if (!saving) return;
+    const name = saving.name.trim();
+    if (!name) return;
+    try {
+      setPresetList(await api.savePreset(name, current, replace));
+      setSaving(null);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) setSaving({ ...saving, taken: true });
+      else toast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function presetAction(work: () => Promise<PresetList>) {
+    try {
+      setPresetList(await work());
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   useEffect(() => {
     let stale = false;
@@ -134,6 +223,7 @@ export default function Recommend() {
     if (genre) params.set("genre", genre);
     if (tag) params.set("tag", tag);
     if (maxDifficulty) params.set("maxDifficulty", maxDifficulty);
+    if (mood) params.set("mood", mood);
     for (const [key] of WEIGHT_LABELS) params.set(`w_${key}`, String(weights[key]));
     api
       .recommend(params)
@@ -151,7 +241,7 @@ export default function Recommend() {
     return () => {
       stale = true;
     };
-  }, [mode, timeMode, budget, useBudget, roll, weights, genre, tag, maxDifficulty]);
+  }, [mode, timeMode, budget, useBudget, roll, weights, genre, tag, maxDifficulty, mood]);
 
   const modeInfo = MODES.find(([k]) => k === mode);
   const showWeights = WEIGHTED_MODES.includes(mode);
@@ -159,8 +249,90 @@ export default function Recommend() {
   const weightsChanged = WEIGHT_LABELS.some(([k]) => weights[k] !== DEFAULT_WEIGHTS[k]);
   const filtered = !!(genre || tag || maxDifficulty);
 
+  const moodLabel = MOOD_LABELS.find(([k]) => k === mood)?.[1];
+
   return (
     <>
+      {presetList && (
+        <div className="preset-bar">
+          <div className="presets" role="group" aria-label="Presets">
+            {presetList.presets.map((p) => (
+              <button
+                key={p.name}
+                className={activePreset?.name === p.name ? "active" : ""}
+                aria-pressed={activePreset?.name === p.name}
+                onClick={() => applyPreset(p)}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
+          {activePreset && (
+            <button
+              className="btn secondary"
+              aria-label={`Delete preset ${activePreset.name}`}
+              title={
+                activePreset.builtin
+                  ? "Built-in: Restore built-ins brings it back"
+                  : "Deletes it for good"
+              }
+              onClick={() => void presetAction(() => api.deletePreset(activePreset.name))}
+            >
+              Delete preset
+            </button>
+          )}
+          {!saving && !activePreset && (
+            <button className="btn secondary" onClick={() => setSaving({ name: "", taken: false })}>
+              Save as preset
+            </button>
+          )}
+          {presetList.hiddenBuiltins > 0 && (
+            <button
+              className="btn secondary"
+              onClick={() => void presetAction(() => api.restoreBuiltinPresets())}
+            >
+              Restore built-ins
+            </button>
+          )}
+        </div>
+      )}
+      {saving && (
+        <form
+          className="preset-save row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void savePreset(false);
+          }}
+        >
+          <input
+            type="text"
+            aria-label="Preset name"
+            placeholder="Name this setup"
+            maxLength={40}
+            autoFocus
+            value={saving.name}
+            onChange={(e) => setSaving({ name: e.target.value, taken: false })}
+          />
+          {saving.taken ? (
+            <>
+              <span role="status" className="preset-taken">
+                There&rsquo;s already a preset called that.
+              </span>
+              <button type="button" className="btn" onClick={() => void savePreset(true)}>
+                Replace it
+              </button>
+            </>
+          ) : (
+            <button type="submit" className="btn" disabled={!saving.name.trim()}>
+              Save
+            </button>
+          )}
+          <button type="button" className="btn secondary" onClick={() => setSaving(null)}>
+            Cancel
+          </button>
+        </form>
+      )}
+
       {/* A real tablist, which means owning its keyboard contract: arrows move
           between modes and only the selected chip is in the tab order. */}
       <div className="mode-chips" role="tablist" aria-label="Recommendation mode">
@@ -189,6 +361,28 @@ export default function Recommend() {
           {modeInfo[2]}
         </p>
       )}
+
+      {/* One mood at a time, and a filter rather than a nudge: picking one
+          shows only games that fit it. See server/src/lib/mood.ts. */}
+      <div className="mood-chips" role="group" aria-label="Mood">
+        <button
+          className={mood === null ? "active" : ""}
+          aria-pressed={mood === null}
+          onClick={() => setMood(null)}
+        >
+          Any mood
+        </button>
+        {MOOD_LABELS.map(([key, label]) => (
+          <button
+            key={key}
+            className={mood === key ? "active" : ""}
+            aria-pressed={mood === key}
+            onClick={() => setMood(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
 
       <div className="slider-row">
         {showBudget && (
@@ -347,7 +541,20 @@ export default function Recommend() {
       {error && <div className="notice error">{error}</div>}
       {results && results.length === 0 && (
         <div className="empty">
-          {mode === "quick-wins" && timeMode === "finish-within" && !filtered ? (
+          {moodLabel ? (
+            <>
+              Nothing here fits {moodLabel} in {modeInfo?.[1]}.
+              <br />
+              {mood === "short" ? (
+                "Look for games with a time estimate and six hours or less left."
+              ) : (
+                <>
+                  Try another mode or mood. Games with no genres or tags yet can&rsquo;t be matched
+                  to a mood, so enriching your library in <b>Settings</b> helps too.
+                </>
+              )}
+            </>
+          ) : mode === "quick-wins" && timeMode === "finish-within" && !filtered ? (
             <>
               Nothing short and well rated can be finished in {formatBudget(budget)}.
               <br />
