@@ -172,6 +172,13 @@ Fixed after PR review (InvaderFry/whatGamesNext#17):
 - **Stale preview.** The preview returns a `fingerprint` of its plan, and Apply sends it back. If
   the recalculated plan differs, the server answers 409 with the new preview, nothing is written,
   and the UI shows the updated list.
+- **Undo overwrote later edits** (second review round). Recovery files used to snapshot every
+  authored field of each affected game. They now hold `revert: { field: { from, to } }` for
+  changed fields only. Undo sets a field back only while it still equals `to`, and reports any
+  other value as a conflict, leaving it alone. Undo writes its own recovery file, so undoing an
+  undo works the same way.
+- **Same-millisecond recovery files overwrote each other.** Names now end in a random 8-hex
+  suffix and are written with `flag: "wx"`, retried on `EEXIST`.
 - **"Already matches" for a file that matched nothing.** Missing titles are now named, with
   "sync first" guidance, both when nothing matched and inside the preview.
 

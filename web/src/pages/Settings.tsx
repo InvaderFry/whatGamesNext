@@ -5,6 +5,7 @@ import {
   STORE_LABEL,
   type LibraryExportOptions,
   type MergeNote,
+  type RestoreConflict,
   type RestoreField,
   type RestorePreview,
   type RestoreSummary,
@@ -35,6 +36,16 @@ function describeMissing(notFound: string[]): string {
   const names = notFound.slice(0, 5).join(", ");
   const rest = notFound.length > 5 ? ` and ${notFound.length - 5} more` : "";
   return `Not in your library yet: ${names}${rest} — sync first, then restore again.`;
+}
+
+/** Fields an undo left alone because they'd been changed since the restore. */
+function describeConflicts(conflicts: RestoreConflict[]): string {
+  const games = conflicts
+    .slice(0, 5)
+    .map((c) => `${c.title} (${c.fields.map((f) => FIELD_LABEL[f]).join(", ")})`)
+    .join(", ");
+  const rest = conflicts.length > 5 ? ` and ${conflicts.length - 5} more` : "";
+  return `Left alone because you've changed them since the restore: ${games}${rest}.`;
 }
 
 function summarizeRestore(r: RestoreSummary): string {
@@ -280,7 +291,10 @@ export default function Settings() {
       "undo",
       () => api.undoRestore(file),
       (r) =>
-        `Restore undone — put back ${r.restored} game${r.restored === 1 ? "" : "s"} as they were.`,
+        [
+          `Restore undone — put back ${r.restored} game${r.restored === 1 ? "" : "s"} as they were.`,
+          ...(r.conflicts.length ? [describeConflicts(r.conflicts)] : []),
+        ].join(" "),
     );
     if (r) setLastRecovery(null);
   }
@@ -840,7 +854,7 @@ function RestorePreviewPanel({
   onApply: () => void;
   onCancel: () => void;
 }) {
-  const { games, unchanged, notFound, kind } = pending.preview;
+  const { games, unchanged, notFound, conflicts, kind } = pending.preview;
   const hidden = games.length - PREVIEW_GAMES_SHOWN;
   return (
     <div className="restore-preview" role="region" aria-label="Restore preview">
@@ -850,7 +864,7 @@ function RestorePreviewPanel({
         {unchanged > 0 && `; ${unchanged} already match`}
         {notFound.length > 0 && `; ${notFound.length} aren't in your library`}.
         {kind === "whatgamesnext-recovery" &&
-          " This is a recovery file, so it puts games back exactly as they were, clearing anything added since."}
+          " This is a recovery file: it undoes the restore it was saved by, and leaves alone anything you've changed since."}
       </p>
       <ul>
         {games.slice(0, PREVIEW_GAMES_SHOWN).map((g) => (
@@ -867,6 +881,7 @@ function RestorePreviewPanel({
         {hidden > 0 && <li>…and {hidden} more.</li>}
       </ul>
       {notFound.length > 0 && <p className="restore-missing">{describeMissing(notFound)}</p>}
+      {conflicts.length > 0 && <p className="restore-missing">{describeConflicts(conflicts)}</p>}
       <div className="row">
         <button className="btn" disabled={busy} onClick={onApply}>
           Apply restore

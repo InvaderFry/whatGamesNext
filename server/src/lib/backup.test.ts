@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import { setDbForTests, getDb, type GameRow } from "../db.js";
 import fs from "node:fs";
@@ -437,7 +437,7 @@ describe("the recovery file a restore saves first", () => {
       fs.writeFileSync(
         path.join(
           recoveryDir(),
-          `before-restore-2020-01-01T00-00-00-${String(i).padStart(3, "0")}Z.json`,
+          `before-restore-2020-01-01T00-00-00-${String(i).padStart(3, "0")}Z-0000abcd.json`,
         ),
         "{}",
       );
@@ -448,19 +448,19 @@ describe("the recovery file a restore saves first", () => {
     const files = fs.readdirSync(recoveryDir()).sort();
     expect(files).toHaveLength(RECOVERY_FILES_KEPT);
     expect(files).toContain(recoveryFile);
-    expect(files).not.toContain("before-restore-2020-01-01T00-00-00-001Z.json");
+    expect(files).not.toContain("before-restore-2020-01-01T00-00-00-001Z-0000abcd.json");
   });
 
   it("is read back by name only, never by path", () => {
     expect(() => readRecoveryFile("../games.db")).toThrow(/isn't the name of a recovery file/);
-    expect(() => readRecoveryFile("before-restore-2020-01-01T00-00-00-000Z.json")).toThrow(
+    expect(() => readRecoveryFile("before-restore-2020-01-01T00-00-00-000Z-0000abcd.json")).toThrow(
       /is gone/,
     );
   });
 
   it("refuses to undo from a file that isn't a recovery file", () => {
     seed([{ title: "Hades", personal_rating: 9 }]);
-    const name = "before-restore-2020-01-01T00-00-00-000Z.json";
+    const name = "before-restore-2020-01-01T00-00-00-000Z-0000abcd.json";
     fs.mkdirSync(recoveryDir(), { recursive: true });
     fs.writeFileSync(path.join(recoveryDir(), name), JSON.stringify(exportBackup()));
 
@@ -543,6 +543,92 @@ describe("applying only what was previewed", () => {
     expect(rowFor("Hades")).toMatchObject({
       personal_rating: 6,
       notes: "written after the preview",
+    });
+  });
+});
+
+describe("undo reverts that restore and nothing else", () => {
+  const undo = (file: string) => importBackup(readRecoveryFile(file));
+
+  it("keeps a field you changed after the restore, and says so", () => {
+    seed([{ title: "Hades", personal_rating: 6, notes: "before" }]);
+    const { recoveryFile } = importBackup(parseBackup("title,personal_rating\nHades,9"));
+    // Written after the restore, on a field the restore never touched.
+    getDb().prepare("UPDATE games SET notes = 'written after'").run();
+
+    const summary = undo(recoveryFile!);
+
+    expect(rowFor("Hades")).toMatchObject({ personal_rating: 6, notes: "written after" });
+    expect(summary.conflicts).toEqual([]);
+  });
+
+  it("leaves a field the restore changed alone if you've changed it again", () => {
+    seed([{ title: "Hades", personal_rating: 6, notes: "before" }]);
+    const { recoveryFile } = importBackup(
+      parseBackup("title,personal_rating,notes\nHades,9,from the file"),
+    );
+    getDb().prepare("UPDATE games SET notes = 'edited since'").run();
+
+    const plan = planRestore(readRecoveryFile(recoveryFile!));
+    const summary = undo(recoveryFile!);
+
+    // The preview and the result both name it.
+    expect(plan.conflicts).toEqual([{ title: "Hades", fields: ["notes"] }]);
+    expect(summary.conflicts).toEqual([{ title: "Hades", fields: ["notes"] }]);
+    expect(rowFor("Hades")).toMatchObject({ personal_rating: 6, notes: "edited since" });
+  });
+
+  it("doesn't touch the notes of a game the restore only moved down the shortlist", () => {
+    seed([
+      { title: "Hades", queue_position: 2 },
+      { title: "Celeste", queue_position: 1, notes: "before" },
+    ]);
+    const { recoveryFile } = importBackup(parseBackup("title,queue_position\nHades,1"));
+    getDb().prepare("UPDATE games SET notes = 'written after' WHERE title = 'Celeste'").run();
+
+    undo(recoveryFile!);
+
+    expect(rowFor("Celeste")).toMatchObject({ queue_position: 1, notes: "written after" });
+    expect(rowFor("Hades").queue_position).toBe(2);
+  });
+
+  it("can itself be undone", () => {
+    seed([{ title: "Hades", personal_rating: 6 }]);
+    const first = importBackup(parseBackup("title,personal_rating\nHades,9"));
+
+    const undone = undo(first.recoveryFile!);
+    expect(rowFor("Hades").personal_rating).toBe(6);
+    undo(undone.recoveryFile!);
+
+    expect(rowFor("Hades").personal_rating).toBe(9);
+  });
+
+  it("refuses a recovery entry that would write a value the database wouldn't take", () => {
+    const file = {
+      kind: RECOVERY_KIND,
+      version: 1,
+      games: [{ title: "Hades", revert: { personal_rating: { from: 50, to: 9 } } }],
+    };
+    expect(() => parseBackup(JSON.stringify(file))).toThrow(/between 1 and 10/);
+  });
+});
+
+describe("two restores in the same millisecond", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("each keep their own recovery file", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-13T10:00:00.000Z"));
+    seed([{ title: "Hades", personal_rating: 6 }]);
+
+    const first = importBackup(parseBackup("title,personal_rating\nHades,7"));
+    const second = importBackup(parseBackup("title,personal_rating\nHades,8"));
+
+    expect(first.recoveryFile).not.toBe(second.recoveryFile);
+    expect(readRecoveryFile(first.recoveryFile!).games[0].revert).toEqual({
+      personal_rating: { from: 6, to: 7 },
     });
   });
 });

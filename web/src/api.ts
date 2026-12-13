@@ -183,6 +183,13 @@ export interface RestoreSummary {
   notFound: string[];
   /** What the changed games looked like before, saved under data/backups; null if nothing changed. */
   recoveryFile: string | null;
+  /** Undo only: games with fields changed since the restore, which it left alone. */
+  conflicts: RestoreConflict[];
+}
+
+export interface RestoreConflict {
+  title: string;
+  fields: RestoreField[];
 }
 
 /** The fields a restore can write, as the server names them. */
@@ -197,7 +204,7 @@ export type RestoreField =
   | "difficulty_override";
 
 export interface RestorePreview {
-  /** A recovery file is applied exactly, so it can clear fields as well as set them. */
+  /** A recovery file undoes one restore, field by field, and can clear fields as well as set them. */
   kind: "whatgamesnext-backup" | "whatgamesnext-recovery";
   games: {
     id: number;
@@ -206,6 +213,8 @@ export interface RestorePreview {
   }[];
   unchanged: number;
   notFound: string[];
+  /** Undo only: fields changed since the restore, which it will leave alone. */
+  conflicts: RestoreConflict[];
   /** Sent back with the apply, which is refused if the library changed since. */
   fingerprint: string;
 }

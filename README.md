@@ -170,9 +170,11 @@ a value, and anything it has no value for is left as it is, so restoring onto a 
 and a hand-trimmed CSV is safe to paste.
 
 Picking a file only previews it: you see each game it would change, field by field, and nothing is
-written until you press **Apply restore**. Before applying, the app saves what those games looked
-like to `data/backups/before-restore-<time>.json` (the last 20 are kept), and **Undo last restore**
-puts them back exactly. You can also restore one of those files later to undo an older restore.
+written until you press **Apply restore**. Before applying, the app records each field it changes,
+before and after, in `data/backups/before-restore-<time>-<id>.json` (the last 20 are kept), and
+**Undo last restore** reverts exactly those fields. A field you've edited since the restore is left
+as you have it, and the undo tells you which. You can also restore one of those files later to undo
+an older restore.
 The preview includes shortlist games a restored position pushes along, so undo puts the whole order
 back. If the library changes between the preview and **Apply** (a sync, an edit in another tab),
 nothing is applied and the preview refreshes to show the changes as they now stand.

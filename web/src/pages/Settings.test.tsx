@@ -40,6 +40,7 @@ function preview(n = 1, extra: Partial<RestorePreview> = {}): RestorePreview {
     })),
     unchanged: 0,
     notFound: [],
+    conflicts: [],
     fingerprint: "fp-1",
     ...extra,
   };
@@ -543,8 +544,15 @@ describe("restore", () => {
       unchanged: 3,
       notFound: [],
       recoveryFile: RECOVERY,
+      conflicts: [],
     });
-    undoRestore.mockResolvedValue({ restored: 12, unchanged: 0, notFound: [], recoveryFile: "x" });
+    undoRestore.mockResolvedValue({
+      restored: 12,
+      unchanged: 0,
+      notFound: [],
+      recoveryFile: "x",
+      conflicts: [],
+    });
 
     const user = await pick();
     await user.click(await screen.findByRole("button", { name: "Apply restore" }));
@@ -560,6 +568,34 @@ describe("restore", () => {
     expect(undoRestore).toHaveBeenCalledWith(RECOVERY);
     expect(await screen.findByText(/Restore undone — put back 12 games/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Undo last restore" })).not.toBeInTheDocument();
+  });
+
+  it("says which fields an undo left alone because you changed them since", async () => {
+    previewRestore.mockResolvedValue(preview(1));
+    restoreBackup.mockResolvedValue({
+      restored: 1,
+      unchanged: 0,
+      notFound: [],
+      recoveryFile: RECOVERY,
+      conflicts: [],
+    });
+    undoRestore.mockResolvedValue({
+      restored: 1,
+      unchanged: 0,
+      notFound: [],
+      recoveryFile: "y",
+      conflicts: [{ title: "Hades", fields: ["notes", "personal_rating"] }],
+    });
+
+    const user = await pick();
+    await user.click(await screen.findByRole("button", { name: "Apply restore" }));
+    await user.click(await screen.findByRole("button", { name: "Undo last restore" }));
+
+    expect(
+      await screen.findByText(
+        "Restore undone — put back 1 game as they were. Left alone because you've changed them since the restore: Hades (notes, your rating).",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("cancels without touching anything", async () => {
@@ -621,6 +657,7 @@ describe("restore", () => {
       unchanged: 0,
       notFound: [],
       recoveryFile: RECOVERY,
+      conflicts: [],
     });
 
     const user = await pick();
@@ -642,6 +679,7 @@ describe("restore", () => {
       unchanged: 0,
       notFound: ["Hades", "Celeste"],
       recoveryFile: RECOVERY,
+      conflicts: [],
     });
     const user = await pick();
     await user.click(await screen.findByRole("button", { name: "Apply restore" }));

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getDb, type GameRow, type Store } from "../db.js";
@@ -26,9 +26,9 @@ export const BACKUP_VERSION = 1;
  * yours: their statuses and notes over the top of your own.
  *
  * A recovery file is the safety copy a restore writes before it changes
- * anything (see `writeRecoveryFile`). It differs in one rule only: it is
- * applied exactly, nulls included, because undoing a restore has to clear what
- * the restore filled in.
+ * anything (see `writeRecoveryFile`). It isn't a backup: it records, for each
+ * field the restore changed, the value before and the value written, so that
+ * undoing it reverts that restore and nothing else.
  */
 export const BACKUP_KIND = "whatgamesnext-backup";
 export const RECOVERY_KIND = "whatgamesnext-recovery";
@@ -53,6 +53,12 @@ export interface BackupGame {
   queue_position: number | null;
   hidden: 0 | 1 | null;
   difficulty_override: number | null;
+  /**
+   * Recovery files only: each field one restore changed, as it was before
+   * (`from`) and as the restore left it (`to`). The authored fields above are
+   * all null in a recovery file; this is what undo applies.
+   */
+  revert?: Partial<Record<AuthoredField, { from: unknown; to: unknown }>>;
 }
 
 export interface Backup {
@@ -72,9 +78,16 @@ export interface RestoreSummary {
    * before. Null when nothing changed, so there was nothing to save.
    */
   recoveryFile: string | null;
+  /** Undo only: games with fields changed since the restore, which it left alone. */
+  conflicts: Conflict[];
 }
 
-const COLUMNS: (keyof BackupGame)[] = [
+export interface Conflict {
+  title: string;
+  fields: AuthoredField[];
+}
+
+const COLUMNS: Exclude<keyof BackupGame, "revert">[] = [
   "title",
   "normalized_title",
   "store",
@@ -230,6 +243,36 @@ function checkColumns(columns: string[]) {
   }
 }
 
+const IDENTITY = ["title", "normalized_title", "store", "steam_appid", "epic_app_name"];
+
+/**
+ * One game from a recovery file. The values are checked the same way a
+ * backup's are, so a hand-edited file can't put a rating of 50 in the
+ * database, but applied as written: they came from the database to begin with.
+ */
+function toRecoveryGame(raw: Record<string, unknown>): BackupGame {
+  const revert = raw.revert as Record<string, { from?: unknown; to?: unknown }> | undefined;
+  const title = asText(raw.title) ?? "a game";
+  if (!revert || typeof revert !== "object") fail(`${title}: a recovery entry needs \`revert\``);
+  const extra = Object.keys(raw).filter((k) => k !== "revert" && !IDENTITY.includes(k));
+  if (extra.length) fail(`${title}: a recovery entry doesn't have ${extra.join(", ")}`);
+  const fields = Object.keys(revert);
+  const unknown = fields.filter((f) => !(AUTHORED as readonly string[]).includes(f));
+  if (unknown.length) fail(`${title}: can't revert ${unknown.join(", ")}`);
+
+  const identity = Object.fromEntries(IDENTITY.map((k) => [k, raw[k]]));
+  const pick = (side: "from" | "to") =>
+    Object.fromEntries(fields.map((f) => [f, revert[f]?.[side] ?? null]));
+  const game = toBackupGame({ ...identity, ...pick("from") });
+  toBackupGame({ ...identity, ...pick("to") });
+  const out: BackupGame["revert"] = {};
+  for (const f of fields as AuthoredField[]) {
+    out[f] = { from: revert[f].from ?? null, to: revert[f].to ?? null };
+  }
+  for (const f of AUTHORED) (game as unknown as Record<string, unknown>)[f] = null;
+  return { ...game, revert: out };
+}
+
 /** Accepts either format: JSON round-trips exactly, CSV opens in a spreadsheet. */
 export function parseBackup(text: string): Backup {
   const trimmed = text.trim();
@@ -264,11 +307,19 @@ export function parseBackup(text: string): Backup {
       );
     }
     const games = body.games as unknown[];
+    if (body.kind === RECOVERY_KIND) {
+      return {
+        kind: RECOVERY_KIND,
+        version: typeof body.version === "number" ? body.version : BACKUP_VERSION,
+        exportedAt: typeof body.exportedAt === "string" ? body.exportedAt : "",
+        games: games.map((g) => toRecoveryGame(g as Record<string, unknown>)),
+      };
+    }
     checkColumns([
       ...new Set(games.flatMap((g) => (g && typeof g === "object" ? Object.keys(g) : []))),
     ]);
     return {
-      kind: body.kind === RECOVERY_KIND ? RECOVERY_KIND : BACKUP_KIND,
+      kind: BACKUP_KIND,
       version: typeof body.version === "number" ? body.version : BACKUP_VERSION,
       exportedAt: typeof body.exportedAt === "string" ? body.exportedAt : "",
       games: games.map((g) => toBackupGame(g as Record<string, unknown>)),
@@ -311,10 +362,9 @@ export interface RestorePlan {
   games: PlannedGame[];
   unchanged: number;
   notFound: string[];
+  /** Undo only: fields changed since the restore, which it will leave alone. */
+  conflicts: Conflict[];
 }
-
-/** The database stores these NOT NULL, so even an exact restore can't clear them. */
-const NOT_NULL: readonly AuthoredField[] = ["status", "hidden"];
 
 /**
  * Work out every change a backup would make.
@@ -322,8 +372,11 @@ const NOT_NULL: readonly AuthoredField[] = ["status", "hidden"];
  * The rule for a backup is one sentence: it wins for every field it carries a
  * value for, and a null in it never clears something the row already has. That
  * makes restoring onto a fresh sync exact, and a hand-trimmed CSV safe to
- * paste. A recovery file is the exception: it is applied as written, nulls
- * included, since it records exactly what the games looked like before.
+ * paste.
+ *
+ * A recovery file (undo) works field by field instead: a field goes back to
+ * what it was only while it still holds what the restore wrote. One you've
+ * changed since is yours, so it's left alone and reported as a conflict.
  *
  * Games it can't match are reported, not created. A backup carries no ratings,
  * lengths or cover art, so a row invented here would be a bare title pretending
@@ -331,8 +384,8 @@ const NOT_NULL: readonly AuthoredField[] = ["status", "hidden"];
  */
 export function planRestore(backup: Backup): RestorePlan {
   const db = getDb();
-  const exact = backup.kind === RECOVERY_KIND;
   const notFound: string[] = [];
+  const conflicts = new Map<number, Conflict>();
   // Keyed by row, so a file naming the same game twice is planned the way it
   // will be applied: in order, the later entry building on the earlier one.
   const before = new Map<number, { title: string; values: Record<string, unknown> }>();
@@ -368,10 +421,24 @@ export function planRestore(backup: Backup): RestorePlan {
     load(match.id);
     matched.add(match.id);
     const current = after.get(match.id)!;
-    const target: Record<string, unknown> = {};
-    for (const field of AUTHORED) {
-      const value = entry[field];
-      target[field] = exact && !NOT_NULL.includes(field) ? value : (value ?? current[field]);
+    const target: Record<string, unknown> = { ...current };
+    if (entry.revert) {
+      for (const [field, { from, to }] of Object.entries(entry.revert) as [
+        AuthoredField,
+        { from: unknown; to: unknown },
+      ][]) {
+        if (current[field] === to) target[field] = from;
+        else if (current[field] !== from) {
+          const conflict = conflicts.get(match.id) ?? {
+            title: before.get(match.id)!.title,
+            fields: [],
+          };
+          conflict.fields.push(field);
+          conflicts.set(match.id, conflict);
+        }
+      }
+    } else {
+      for (const field of AUTHORED) target[field] = entry[field] ?? current[field];
     }
     after.set(match.id, target);
   }
@@ -390,7 +457,12 @@ export function planRestore(backup: Backup): RestorePlan {
     .sort(([a, x], [b, y]) => (x.queue_position as number) - (y.queue_position as number) || a - b)
     .forEach(([, v], i) => (v.queue_position = i + 1));
 
-  const plan: RestorePlan = { games: [], unchanged: 0, notFound };
+  const plan: RestorePlan = {
+    games: [],
+    unchanged: 0,
+    notFound,
+    conflicts: [...conflicts.values()],
+  };
   for (const [id, { title, values }] of before) {
     const target = after.get(id)!;
     const changes = AUTHORED.filter((f) => target[f] !== values[f]).map((field) => ({
@@ -399,7 +471,7 @@ export function planRestore(backup: Backup): RestorePlan {
       to: target[field],
     }));
     if (changes.length) plan.games.push({ id, title, changes });
-    else if (matched.has(id)) plan.unchanged++;
+    else if (matched.has(id) && !conflicts.has(id)) plan.unchanged++;
   }
   return plan;
 }
@@ -425,40 +497,47 @@ export class StalePreviewError extends Error {
 
 /** Recovery files kept before the oldest is deleted. Each holds only the games one restore touched. */
 export const RECOVERY_FILES_KEPT = 20;
-const RECOVERY_NAME = /^before-restore-[\dTZ-]+\.json$/;
+/** A timestamp, then a random suffix: two restores in the same millisecond must not share a file. */
+const RECOVERY_NAME = /^before-restore-[\dTZ-]+-[0-9a-f]{8}\.json$/;
 
 export function recoveryDir(): string {
   return path.join(env.dataDir, "backups");
 }
 
 /**
- * Save what the games a restore is about to change look like now, so the
- * restore can be undone. Written before the database is touched: if this
- * can't be saved, the restore doesn't happen.
+ * Save how to undo a restore, before it touches the database: if this can't
+ * be saved, the restore doesn't happen.
  *
- * It holds only the changed games, with every authored field as it stands,
- * nulls included. A full backup wouldn't do: restored normally, it can't clear
- * a note that the restore filled in where there was none.
+ * It holds each changed field's value before and after, not a snapshot of the
+ * games. A snapshot would put back every field on undo, including a note you
+ * wrote after the restore, on a game the restore only moved down the
+ * shortlist.
  */
 function writeRecoveryFile(plan: RestorePlan, now: string): string {
   const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT ${COLUMNS.join(", ")} FROM games WHERE id IN (${plan.games.map(() => "?").join(",")})`,
-    )
-    .all(...plan.games.map((g) => g.id)) as BackupGame[];
-  const file: Backup = {
-    kind: RECOVERY_KIND,
-    version: BACKUP_VERSION,
-    exportedAt: now,
-    games: rows,
-  };
+  const identity = db.prepare(`SELECT ${IDENTITY.join(", ")} FROM games WHERE id = ?`);
+  const games = plan.games.map((g) => ({
+    ...(identity.get(g.id) as Record<string, unknown>),
+    revert: Object.fromEntries(g.changes.map((c) => [c.field, { from: c.from, to: c.to }])),
+  }));
+  const file = { kind: RECOVERY_KIND, version: BACKUP_VERSION, exportedAt: now, games };
 
   const dir = recoveryDir();
   fs.mkdirSync(dir, { recursive: true });
-  // Colons and dots out, so the name is valid on every filesystem.
-  const name = `before-restore-${now.replace(/[:.]/g, "-")}.json`;
-  fs.writeFileSync(path.join(dir, name), JSON.stringify(file, null, 2));
+  // Colons and dots out, so the name is valid on every filesystem. The suffix
+  // makes a clash vanishingly unlikely, and "wx" makes one an error to retry
+  // rather than a silent overwrite of another restore's undo.
+  const stamp = now.replace(/[:.]/g, "-");
+  let name = "";
+  for (let attempt = 0; ; attempt++) {
+    name = `before-restore-${stamp}-${randomBytes(4).toString("hex")}.json`;
+    try {
+      fs.writeFileSync(path.join(dir, name), JSON.stringify(file, null, 2), { flag: "wx" });
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST" || attempt >= 4) throw err;
+    }
+  }
 
   // Timestamps sort as text, so the oldest are first.
   const old = fs
@@ -503,6 +582,7 @@ export function importBackup(
     restored: plan.games.length,
     unchanged: plan.unchanged,
     notFound: plan.notFound,
+    conflicts: plan.conflicts,
     recoveryFile: plan.games.length ? writeRecoveryFile(plan, now) : null,
   };
 
