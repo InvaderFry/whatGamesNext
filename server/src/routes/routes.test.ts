@@ -3,6 +3,11 @@ import Database from "better-sqlite3";
 import request from "supertest";
 import { setDbForTests, getDb } from "../db.js";
 import { createApp } from "../app.js";
+import { useTempDataDir } from "../test-data-dir.js";
+
+// Restores write recovery files; keep them out of the real data/ however
+// Vitest was started.
+useTempDataDir();
 
 vi.mock("../sources/steam.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../sources/steam.js")>();
@@ -1131,6 +1136,31 @@ describe("backup and restore", () => {
     expect(undone.body.restored).toBe(1);
     const games = await request(app).get("/api/games");
     expect(games.body.games[0].notes).toBe("newer note");
+  });
+
+  it("refuses an apply whose preview is out of date, and sends the new one", async () => {
+    seed([{ title: "Hades" }]);
+    await author(1);
+    const backup = (await request(app).get("/api/export")).text;
+    await request(app).patch("/api/games/1").send({ notes: "changed since" });
+    const preview = (await request(app).post("/api/import/preview").send({ text: backup })).body;
+    await request(app).patch("/api/games/1").send({ notes: "changed again" });
+
+    const res = await request(app)
+      .post("/api/import")
+      .send({ text: backup, fingerprint: preview.fingerprint });
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/changed since that preview/);
+    expect(res.body.preview.games[0].changes[0]).toMatchObject({ from: "changed again" });
+    expect(res.body.preview.fingerprint).not.toBe(preview.fingerprint);
+    const games = await request(app).get("/api/games");
+    expect(games.body.games[0].notes).toBe("changed again");
+
+    const retried = await request(app)
+      .post("/api/import")
+      .send({ text: backup, fingerprint: res.body.preview.fingerprint });
+    expect(retried.status).toBe(200);
   });
 
   it("won't undo from a path", async () => {

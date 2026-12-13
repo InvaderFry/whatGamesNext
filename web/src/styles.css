@@ -548,6 +548,10 @@ button.btn:disabled {
   max-height: 240px;
   overflow-y: auto;
 }
+.restore-preview p.restore-missing {
+  margin: 8px 0 0;
+  color: var(--text-dim);
+}
 .restore-preview li {
   margin: 2px 0;
   overflow-wrap: anywhere;

@@ -3,8 +3,10 @@ import {
   exportBackup,
   importBackup,
   parseBackup,
+  planFingerprint,
   planRestore,
   readRecoveryFile,
+  StalePreviewError,
   toCsv,
 } from "../lib/backup.js";
 
@@ -50,7 +52,8 @@ backupRouter.post("/import/preview", (req, res) => {
   if (text == null) return;
   try {
     const backup = parseBackup(text);
-    res.json({ kind: backup.kind, ...planRestore(backup) });
+    const plan = planRestore(backup);
+    res.json({ kind: backup.kind, ...plan, fingerprint: planFingerprint(plan) });
   } catch (err) {
     badRequest(res, err);
   }
@@ -59,9 +62,22 @@ backupRouter.post("/import/preview", (req, res) => {
 backupRouter.post("/import", (req, res) => {
   const text = bodyText(req, res);
   if (text == null) return;
+  // From the preview, so a restore applies only what was shown. Optional:
+  // a script restoring a file it never previewed can still do so.
+  const fingerprint = (req.body as { fingerprint?: unknown }).fingerprint;
+  let backup;
   try {
-    res.json(importBackup(parseBackup(text)));
+    backup = parseBackup(text);
+    res.json(
+      importBackup(backup, {
+        expectedFingerprint: typeof fingerprint === "string" ? fingerprint : undefined,
+      }),
+    );
   } catch (err) {
+    if (err instanceof StalePreviewError && backup) {
+      const preview = { kind: backup.kind, ...err.plan, fingerprint: planFingerprint(err.plan) };
+      return res.status(409).json({ error: err.message, preview });
+    }
     badRequest(res, err);
   }
 });

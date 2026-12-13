@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
+  ApiError,
   STORE_LABEL,
   type LibraryExportOptions,
   type MergeNote,
@@ -29,16 +30,19 @@ function formatWhen(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
+/** Naming them beats a count: the usual cause is a store not synced yet, and the titles say which. */
+function describeMissing(notFound: string[]): string {
+  const names = notFound.slice(0, 5).join(", ");
+  const rest = notFound.length > 5 ? ` and ${notFound.length - 5} more` : "";
+  return `Not in your library yet: ${names}${rest} — sync first, then restore again.`;
+}
+
 function summarizeRestore(r: RestoreSummary): string {
   const parts = [`Restored ${r.restored} game${r.restored === 1 ? "" : "s"}.`];
   if (r.unchanged > 0) parts.push(`${r.unchanged} already matched the backup.`);
   // Naming them beats a count: the usual cause is a store not synced yet, and
   // the titles are what tell you which one.
-  if (r.notFound.length > 0) {
-    const names = r.notFound.slice(0, 5).join(", ");
-    const rest = r.notFound.length > 5 ? ` and ${r.notFound.length - 5} more` : "";
-    parts.push(`Not in your library yet: ${names}${rest} — sync first, then restore again.`);
-  }
+  if (r.notFound.length > 0) parts.push(describeMissing(r.notFound));
   if (r.recoveryFile) {
     parts.push(`What they looked like before is saved in data/backups/${r.recoveryFile}.`);
   }
@@ -227,10 +231,17 @@ export default function Settings() {
     const preview = await run(
       "preview",
       () => api.previewRestore(text),
-      (p) =>
-        p.games.length
-          ? `${file.name} would change ${p.games.length} game${p.games.length === 1 ? "" : "s"} — check the list under Backup, then apply it.`
-          : `${file.name} matches your library already — nothing to restore.`,
+      (p) => {
+        if (p.games.length) {
+          return `${file.name} would change ${p.games.length} game${p.games.length === 1 ? "" : "s"} — check the list under Backup, then apply it.`;
+        }
+        // Nothing to change because nothing matched is the opposite of
+        // "already matches": it's what restoring before a first sync looks like.
+        if (p.notFound.length) {
+          return `${file.name} has nothing to restore yet. ${describeMissing(p.notFound)}`;
+        }
+        return `${file.name} matches your library already — nothing to restore.`;
+      },
     );
     if (preview?.games.length) setPendingRestore({ fileName: file.name, text, preview });
     // Clearing the input means picking the same file again re-runs it, which is
@@ -240,7 +251,23 @@ export default function Settings() {
 
   async function applyRestore() {
     if (!pendingRestore) return;
-    const r = await run("restore", () => api.restoreBackup(pendingRestore.text), summarizeRestore);
+    const r = await run(
+      "restore",
+      async () => {
+        try {
+          return await api.restoreBackup(pendingRestore.text, pendingRestore.preview.fingerprint);
+        } catch (err) {
+          // The library changed since the preview. Nothing was written; show
+          // the changes as they stand now and let the user decide again.
+          if (err instanceof ApiError && err.status === 409) {
+            const fresh = (err.body as { preview?: RestorePreview }).preview;
+            if (fresh) setPendingRestore({ ...pendingRestore, preview: fresh });
+          }
+          throw err;
+        }
+      },
+      summarizeRestore,
+    );
     if (!r) return;
     setPendingRestore(null);
     setLastRecovery(r.recoveryFile);
@@ -839,6 +866,7 @@ function RestorePreviewPanel({
         ))}
         {hidden > 0 && <li>…and {hidden} more.</li>}
       </ul>
+      {notFound.length > 0 && <p className="restore-missing">{describeMissing(notFound)}</p>}
       <div className="row">
         <button className="btn" disabled={busy} onClick={onApply}>
           Apply restore

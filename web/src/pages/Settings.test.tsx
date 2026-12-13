@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import Settings from "./Settings";
-import { api, type RestorePreview, type SyncStatus } from "../api";
+import { api, ApiError, type RestorePreview, type SyncStatus } from "../api";
 
 vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
@@ -40,6 +40,7 @@ function preview(n = 1, extra: Partial<RestorePreview> = {}): RestorePreview {
     })),
     unchanged: 0,
     notFound: [],
+    fingerprint: "fp-1",
     ...extra,
   };
 }
@@ -548,7 +549,8 @@ describe("restore", () => {
     const user = await pick();
     await user.click(await screen.findByRole("button", { name: "Apply restore" }));
 
-    expect(restoreBackup).toHaveBeenCalledWith('{"version":1,"games":[]}');
+    // The fingerprint ties the apply to the preview that was shown.
+    expect(restoreBackup).toHaveBeenCalledWith('{"version":1,"games":[]}', "fp-1");
     expect(await screen.findByText(/Restored 12 games/)).toHaveTextContent(
       `3 already matched the backup. What they looked like before is saved in data/backups/${RECOVERY}.`,
     );
@@ -576,6 +578,61 @@ describe("restore", () => {
 
     expect(await screen.findByText(/same.json matches your library already/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Apply restore" })).not.toBeInTheDocument();
+  });
+
+  it("doesn't call a file that matched nothing 'already matching'", async () => {
+    // Restoring before the first sync: every game is missing, none would change.
+    previewRestore.mockResolvedValue(preview(0, { notFound: ["Hades", "Celeste"] }));
+    await pick("backup.json");
+
+    expect(
+      await screen.findByText(
+        "backup.json has nothing to restore yet. Not in your library yet: Hades, Celeste — sync first, then restore again.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/matches your library already/)).not.toBeInTheDocument();
+  });
+
+  it("lists missing games in the preview alongside the changes", async () => {
+    previewRestore.mockResolvedValue(preview(1, { notFound: ["Celeste"] }));
+    await pick();
+
+    const panel = await screen.findByRole("region", { name: "Restore preview" });
+    expect(panel).toHaveTextContent("Not in your library yet: Celeste — sync first");
+  });
+
+  it("shows the new changes instead of applying when the library changed since the preview", async () => {
+    previewRestore.mockResolvedValue(preview(1));
+    const fresh = preview(1, {
+      games: [
+        {
+          id: 1,
+          title: "Hades",
+          changes: [{ field: "notes", from: "written after the preview", to: "theirs" }],
+        },
+      ],
+      fingerprint: "fp-2",
+    });
+    restoreBackup.mockRejectedValueOnce(
+      new ApiError("your library changed since that preview", 409, { preview: fresh }),
+    );
+    restoreBackup.mockResolvedValueOnce({
+      restored: 1,
+      unchanged: 0,
+      notFound: [],
+      recoveryFile: RECOVERY,
+    });
+
+    const user = await pick();
+    await user.click(await screen.findByRole("button", { name: "Apply restore" }));
+
+    expect(await screen.findByText(/changed since that preview/)).toBeInTheDocument();
+    const panel = screen.getByRole("region", { name: "Restore preview" });
+    expect(panel).toHaveTextContent("notes “written after the preview” → “theirs”");
+
+    await user.click(screen.getByRole("button", { name: "Apply restore" }));
+    expect(restoreBackup).toHaveBeenLastCalledWith('{"version":1,"games":[]}', "fp-2");
+    expect(await screen.findByText(/Restored 1 game/)).toBeInTheDocument();
   });
 
   it("names the games a restore couldn't place, so you know to sync first", async () => {

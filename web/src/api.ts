@@ -206,6 +206,8 @@ export interface RestorePreview {
   }[];
   unchanged: number;
   notFound: string[];
+  /** Sent back with the apply, which is refused if the library changed since. */
+  fingerprint: string;
 }
 
 export type LibraryExportFormat = "csv" | "md" | "json";
@@ -215,11 +217,26 @@ export interface LibraryExportOptions {
   includeNotes: boolean;
 }
 
+/** An error the server answered with, carrying its status and body for callers that need more than the message. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly body: unknown,
+  ) {
+    super(message);
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error((body as { error?: string }).error ?? `${res.status} ${res.statusText}`);
+    throw new ApiError(
+      (body as { error?: string }).error ?? `${res.status} ${res.statusText}`,
+      res.status,
+      body,
+    );
   }
   return body as T;
 }
@@ -308,11 +325,15 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
     }),
-  restoreBackup: (text: string) =>
+  /**
+   * With the preview's fingerprint, the server refuses (409, with the new
+   * preview in the body) if the library changed since it was shown.
+   */
+  restoreBackup: (text: string, fingerprint?: string) =>
     request<RestoreSummary>("/api/import", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, fingerprint }),
     }),
   undoRestore: (file: string) =>
     request<RestoreSummary>("/api/import/undo", {

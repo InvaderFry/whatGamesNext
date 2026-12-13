@@ -1,8 +1,5 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { env } from "./env.js";
+import { useTempDataDir } from "./test-data-dir.js";
 
-// One folder per test file. The database itself is in-memory in tests; this is
-// for the files the app writes next to it.
-env.dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "whatgamesnext-test-"));
+// The default for every server test file. Files that write to disk also call
+// this themselves, so they stay safe when this setup file isn't loaded.
+useTempDataDir();

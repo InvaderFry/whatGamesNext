@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getDb, type GameRow, type Store } from "../db.js";
@@ -336,6 +337,18 @@ export function planRestore(backup: Backup): RestorePlan {
   // will be applied: in order, the later entry building on the earlier one.
   const before = new Map<number, { title: string; values: Record<string, unknown> }>();
   const after = new Map<number, Record<string, unknown>>();
+  /** Rows the file named, as opposed to ones pulled in by the shortlist below. */
+  const matched = new Set<number>();
+  const load = (id: number) => {
+    if (before.has(id)) return;
+    const row = db
+      .prepare(`SELECT title, ${AUTHORED.join(", ")} FROM games WHERE id = ?`)
+      .get(id) as Record<string, unknown> & { title: string };
+    const values: Record<string, unknown> = {};
+    for (const f of AUTHORED) values[f] = row[f];
+    before.set(id, { title: row.title, values });
+    after.set(id, { ...values });
+  };
 
   for (const entry of backup.games) {
     const match = findExistingGame({
@@ -352,15 +365,8 @@ export function planRestore(backup: Backup): RestorePlan {
       notFound.push(entry.title);
       continue;
     }
-    if (!before.has(match.id)) {
-      const row = db
-        .prepare(`SELECT title, ${AUTHORED.join(", ")} FROM games WHERE id = ?`)
-        .get(match.id) as Record<string, unknown> & { title: string };
-      const values: Record<string, unknown> = {};
-      for (const f of AUTHORED) values[f] = row[f];
-      before.set(match.id, { title: row.title, values });
-      after.set(match.id, { ...values });
-    }
+    load(match.id);
+    matched.add(match.id);
     const current = after.get(match.id)!;
     const target: Record<string, unknown> = {};
     for (const field of AUTHORED) {
@@ -369,6 +375,20 @@ export function planRestore(backup: Backup): RestorePlan {
     }
     after.set(match.id, target);
   }
+
+  // The shortlist is renumbered after a restore (`compactQueue`), and that
+  // moves games the file never named: put Hades at 1 and whatever was at 1
+  // drops to 2. Worked out here, the same way, so the preview shows those
+  // moves and the recovery file holds those games, or undo can't put the
+  // order back.
+  const queued = db.prepare("SELECT id FROM games WHERE queue_position IS NOT NULL").all() as {
+    id: number;
+  }[];
+  for (const { id } of queued) load(id);
+  [...after.entries()]
+    .filter(([, v]) => v.queue_position != null)
+    .sort(([a, x], [b, y]) => (x.queue_position as number) - (y.queue_position as number) || a - b)
+    .forEach(([, v], i) => (v.queue_position = i + 1));
 
   const plan: RestorePlan = { games: [], unchanged: 0, notFound };
   for (const [id, { title, values }] of before) {
@@ -379,9 +399,28 @@ export function planRestore(backup: Backup): RestorePlan {
       to: target[field],
     }));
     if (changes.length) plan.games.push({ id, title, changes });
-    else plan.unchanged++;
+    else if (matched.has(id)) plan.unchanged++;
   }
   return plan;
+}
+
+/**
+ * A short digest of a plan. The preview hands it out and the apply sends it
+ * back: if the library changed in between (a sync, an edit in another tab),
+ * the plan no longer matches what was shown, and the restore is refused
+ * rather than applying changes nobody saw.
+ */
+export function planFingerprint(plan: RestorePlan): string {
+  return createHash("sha256").update(JSON.stringify(plan)).digest("hex").slice(0, 16);
+}
+
+/** Thrown when an apply's fingerprint no longer matches; carries the new plan to show instead. */
+export class StalePreviewError extends Error {
+  constructor(readonly plan: RestorePlan) {
+    super(
+      "your library changed since that preview, so the restore wasn't applied — check the updated list and apply again",
+    );
+  }
 }
 
 /** Recovery files kept before the oldest is deleted. Each holds only the games one restore touched. */
@@ -448,12 +487,18 @@ export function readRecoveryFile(name: string): Backup {
 }
 
 /** Apply a backup to the library, saving a recovery file first. See `planRestore` for the rules. */
-export function importBackup(backup: Backup): RestoreSummary {
+export function importBackup(
+  backup: Backup,
+  options: { expectedFingerprint?: string } = {},
+): RestoreSummary {
   const db = getDb();
   const now = new Date().toISOString();
   // Synchronous from here to the end, so nothing can change the library
   // between planning the restore and applying it.
   const plan = planRestore(backup);
+  if (options.expectedFingerprint && planFingerprint(plan) !== options.expectedFingerprint) {
+    throw new StalePreviewError(plan);
+  }
   const summary: RestoreSummary = {
     restored: plan.games.length,
     unchanged: plan.unchanged,

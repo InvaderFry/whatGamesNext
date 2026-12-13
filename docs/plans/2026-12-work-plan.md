@@ -158,8 +158,22 @@ What landed:
   "Undo last restore".
 - Library export notes are opt-in (`notes=1`; unticked in the UI). CSV and JSON exports now carry
   `steam_appid` and `epic_app_name`, ready for library comparison in session 8.
-- Server tests now run against a temporary `DATA_DIR` (`server/src/test-setup.ts`). Before this
-  change, a restore in a test would have written into the real `data/`.
+- Server tests now run against a temporary `DATA_DIR`. Test files that write to disk call
+  `useTempDataDir()` (`server/src/test-data-dir.ts`) themselves, because running Vitest from the
+  repo root skips `server/vitest.config.ts` and its setup file. The recovery-file cleanup also
+  refuses to delete anything outside that temp folder.
+
+Fixed after PR review (InvaderFry/whatGamesNext#17):
+
+- **Undo lost the shortlist order.** `compactQueue` renumbers games the file never named, and
+  they weren't in the plan or the recovery file. `planRestore` now runs the same ranking (position,
+  then id) over the whole shortlist, so the preview shows every move and the recovery file holds
+  every moved game.
+- **Stale preview.** The preview returns a `fingerprint` of its plan, and Apply sends it back. If
+  the recalculated plan differs, the server answers 409 with the new preview, nothing is written,
+  and the UI shows the updated list.
+- **"Already matches" for a file that matched nothing.** Missing titles are now named, with
+  "sync first" guidance, both when nothing matched and inside the preview.
 
 Left alone, on purpose:
 

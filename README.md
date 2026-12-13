@@ -173,6 +173,9 @@ Picking a file only previews it: you see each game it would change, field by fie
 written until you press **Apply restore**. Before applying, the app saves what those games looked
 like to `data/backups/before-restore-<time>.json` (the last 20 are kept), and **Undo last restore**
 puts them back exactly. You can also restore one of those files later to undo an older restore.
+The preview includes shortlist games a restored position pushes along, so undo puts the whole order
+back. If the library changes between the preview and **Apply** (a sync, an edit in another tab),
+nothing is applied and the preview refreshes to show the changes as they now stand.
 
 Restore only takes backup files. A library export (below) is refused, so a friend's file can never
 overwrite your statuses or notes, and so is a file with columns a backup doesn't have.

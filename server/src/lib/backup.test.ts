@@ -10,17 +10,28 @@ import {
   exportBackup,
   importBackup,
   parseBackup,
+  planFingerprint,
   planRestore,
   readRecoveryFile,
+  StalePreviewError,
   recoveryDir,
   toCsv,
 } from "./backup.js";
 import { exportLibrary, toLibraryCsv, toLibraryMarkdown } from "./libraryExport.js";
+import { useTempDataDir } from "../test-data-dir.js";
+
+// Restores here write recovery files, and beforeEach deletes them. Both must
+// happen in a throwaway folder, whichever config Vitest was started with.
+const dataDir = useTempDataDir();
 import { normalizeTitle } from "./match.js";
 
 beforeEach(() => {
   setDbForTests(new Database(":memory:"));
   // Recovery files from one test would otherwise count toward the next one's.
+  // Checked first, so a mistake here can never empty the real data/backups.
+  if (!recoveryDir().startsWith(dataDir + path.sep)) {
+    throw new Error(`refusing to clean ${recoveryDir()}: not under the test data folder`);
+  }
   fs.rmSync(recoveryDir(), { recursive: true, force: true });
 });
 
@@ -454,5 +465,84 @@ describe("the recovery file a restore saves first", () => {
     fs.writeFileSync(path.join(recoveryDir(), name), JSON.stringify(exportBackup()));
 
     expect(() => readRecoveryFile(name)).toThrow(/isn't a recovery file/);
+  });
+});
+
+describe("the shortlist around a restore", () => {
+  const order = () =>
+    (
+      getDb()
+        .prepare("SELECT title FROM games WHERE queue_position IS NOT NULL ORDER BY queue_position")
+        .all() as { title: string }[]
+    ).map((r) => r.title);
+
+  it("previews the games a restored position pushes down, not only the one it names", () => {
+    // Hades first, so it has the lower id: compactQueue breaks a tie on
+    // position by id, which is what puts it ahead of Celeste here.
+    seed([
+      { title: "Hades", queue_position: 2 },
+      { title: "Celeste", queue_position: 1 },
+    ]);
+
+    const plan = planRestore(parseBackup("title,queue_position\nHades,1"));
+
+    expect(plan.games).toEqual([
+      { id: 1, title: "Hades", changes: [{ field: "queue_position", from: 2, to: 1 }] },
+      { id: 2, title: "Celeste", changes: [{ field: "queue_position", from: 1, to: 2 }] },
+    ]);
+    // Celeste wasn't in the file, so it isn't counted as matching it either.
+    expect(plan.unchanged).toBe(0);
+  });
+
+  it("puts the old order back on undo", () => {
+    seed([
+      { title: "Hades", queue_position: 2 },
+      { title: "Celeste", queue_position: 1 },
+      { title: "Tunic", queue_position: 3 },
+    ]);
+
+    const summary = importBackup(parseBackup("title,queue_position\nHades,1"));
+    expect(order()).toEqual(["Hades", "Celeste", "Tunic"]);
+
+    importBackup(readRecoveryFile(summary.recoveryFile!));
+    expect(order()).toEqual(["Celeste", "Hades", "Tunic"]);
+  });
+});
+
+describe("applying only what was previewed", () => {
+  it("applies when the library hasn't changed since the preview", () => {
+    seed([{ title: "Hades", personal_rating: 6 }]);
+    const backup = parseBackup("title,personal_rating\nHades,9");
+    const fingerprint = planFingerprint(planRestore(backup));
+
+    importBackup(backup, { expectedFingerprint: fingerprint });
+
+    expect(rowFor("Hades").personal_rating).toBe(9);
+  });
+
+  it("refuses, with the new plan, when the library changed in between", () => {
+    seed([{ title: "Hades", personal_rating: 6, notes: "mine" }]);
+    const backup = parseBackup("title,personal_rating,notes\nHades,9,theirs");
+    const fingerprint = planFingerprint(planRestore(backup));
+    // An edit in another tab after the preview was shown.
+    getDb().prepare("UPDATE games SET notes = 'written after the preview'").run();
+
+    let error: unknown;
+    try {
+      importBackup(backup, { expectedFingerprint: fingerprint });
+    } catch (err) {
+      error = err;
+    }
+
+    expect(error).toBeInstanceOf(StalePreviewError);
+    expect((error as StalePreviewError).plan.games[0].changes).toContainEqual({
+      field: "notes",
+      from: "written after the preview",
+      to: "theirs",
+    });
+    expect(rowFor("Hades")).toMatchObject({
+      personal_rating: 6,
+      notes: "written after the preview",
+    });
   });
 });
