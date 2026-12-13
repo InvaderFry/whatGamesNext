@@ -28,13 +28,14 @@ import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
 
 /**
  * 2 added `never_recommend` and `taste_feedback`; 3 added `presets`, your saved
- * Recommend configurations (JSON only: a CSV is one row per game, and has
- * nowhere to put them). Older files still restore (anything missing means
+ * Recommend configurations. Version 4 adds manual progress. Presets are JSON only:
+ * a CSV is one row per game, and has
+ * nowhere to put them. Older files still restore (anything missing means
  * "leave alone"); this build refuses anything newer, so an older build refuses
  * a newer file by saying "update the app" rather than "a backup doesn't have a
  * column called…".
  */
-export const BACKUP_VERSION = 3;
+export const BACKUP_VERSION = 4;
 
 /**
  * What a file says it is. A backup and a library export both carry titles,
@@ -65,6 +66,7 @@ export interface BackupGame {
   status_changed_at: string | null;
   finished_at: string | null;
   personal_rating: number | null;
+  progress_pct: number | null;
   notes: string | null;
   queue_position: number | null;
   hidden: 0 | 1 | null;
@@ -139,6 +141,7 @@ const COLUMNS: Exclude<keyof BackupGame, "revert">[] = [
   "finished_at",
   "personal_rating",
   "notes",
+  "progress_pct",
   "queue_position",
   "hidden",
   "difficulty_override",
@@ -153,6 +156,7 @@ const AUTHORED = [
   "finished_at",
   "personal_rating",
   "notes",
+  "progress_pct",
   "queue_position",
   "hidden",
   "difficulty_override",
@@ -174,6 +178,7 @@ const AUTHORED_FILTER = `
   status_changed_at IS NOT NULL
   OR finished_at IS NOT NULL
   OR personal_rating IS NOT NULL
+  OR progress_pct IS NOT NULL
   OR notes IS NOT NULL
   OR queue_position IS NOT NULL
   OR difficulty_override IS NOT NULL
@@ -229,6 +234,9 @@ function toBackupGame(raw: Record<string, unknown>): BackupGame {
   if (difficulty != null && (difficulty < 1 || difficulty > 5)) {
     fail(`${title}: difficulty_override must be between 1 and 5, got ${difficulty}`);
   }
+  const progress_pct = asNumber(raw.progress_pct, "progress_pct", title);
+  if (progress_pct !== null && (progress_pct < 0 || progress_pct > 100))
+    fail(`${title}: progress_pct must be 0–100`);
   const feedback = asNumber(raw.taste_feedback, "taste_feedback", title);
   if (feedback != null && feedback !== 1 && feedback !== -1) {
     fail(`${title}: taste_feedback must be 1 or -1 (more or less like this), got ${feedback}`);
@@ -248,6 +256,7 @@ function toBackupGame(raw: Record<string, unknown>): BackupGame {
     finished_at: asText(raw.finished_at),
     personal_rating: rating,
     notes: asText(raw.notes),
+    progress_pct,
     queue_position: asNumber(raw.queue_position, "queue_position", title),
     hidden:
       raw.hidden == null || raw.hidden === ""

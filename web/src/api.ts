@@ -1,4 +1,10 @@
+export type Activity = "recent" | "ongoing" | "stalled";
+export type ContinuingGame = Game & { activity: Activity };
+
 export interface Game {
+  progress_pct?: number | null;
+  last_played_at?: string | null;
+  remaining_hours?: number | null;
   id: number;
   title: string;
   store: "steam" | "epic" | "both" | "gog" | "itch" | "other";
@@ -234,6 +240,7 @@ export type RestoreField =
   | "status_changed_at"
   | "finished_at"
   | "personal_rating"
+  | "progress_pct"
   | "notes"
   | "queue_position"
   | "hidden"
@@ -353,6 +360,7 @@ export const api = {
       hidden: boolean;
       difficulty_override: number | null;
       personal_rating: number | null;
+      progress_pct: number | null;
       notes: string | null;
       finished_at: string | null;
       snooze: SnoozePeriod | null;
@@ -365,6 +373,8 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     }),
+  continuing: (signal?: AbortSignal) =>
+    request<{ games: ContinuingGame[] }>("/api/continue", { signal }),
   queue: () => request<{ games: Game[] }>("/api/queue"),
   addToQueue: (id: number) => request<{ games: Game[] }>(`/api/queue/${id}`, { method: "POST" }),
   removeFromQueue: (id: number) =>

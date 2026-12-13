@@ -102,7 +102,10 @@ export function promoteStartedGames(): number {
     .run({ threshold: PLAYED_THRESHOLD_MINUTES }).changes;
 }
 
-export function upsertSteamGames(games: SteamOwnedGame[]): {
+export function upsertSteamGames(
+  games: SteamOwnedGame[],
+  recent = new Set<number>(),
+): {
   added: number;
   updated: number;
   promoted: number;
@@ -123,6 +126,13 @@ export function upsertSteamGames(games: SteamOwnedGame[]): {
     WHERE id = @id
   `);
 
+  const activity = db.prepare(`
+    UPDATE games SET
+      last_played_at = CASE WHEN last_played_at IS NULL OR last_played_at < @played THEN @played ELSE last_played_at END,
+      recent_seen_at = CASE WHEN @recent THEN @now ELSE recent_seen_at END
+    WHERE steam_appid = @appid`);
+  const promoteRecent = db.prepare(`UPDATE games SET status='playing'
+    WHERE status='unplayed' AND status_changed_at IS NULL AND recent_seen_at = ?`);
   const tx = db.transaction(() => {
     for (const g of games) {
       const norm = normalizeTitle(g.name);
@@ -148,10 +158,18 @@ export function upsertSteamGames(games: SteamOwnedGame[]): {
         insert.run({ ...params, title: g.name, norm });
         added++;
       }
+      const seconds = g.rtime_last_played ?? 0;
+      const played =
+        Number.isSafeInteger(seconds) && seconds > 0 && seconds <= Date.now() / 1000
+          ? new Date(seconds * 1000).toISOString()
+          : null;
+      if (played || recent.has(g.appid))
+        activity.run({ appid: g.appid, played, recent: Number(recent.has(g.appid)), now });
     }
+    return promoteRecent.run(now).changes + promoteStartedGames();
   });
-  tx();
-  return { added, updated, promoted: promoteStartedGames(), merged };
+  const promoted = tx();
+  return { added, updated, promoted, merged };
 }
 
 export function upsertEpicGames(games: EpicGame[]): {

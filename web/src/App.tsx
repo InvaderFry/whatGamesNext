@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import Continue from "./pages/Continue";
 import Library from "./pages/Library";
 import Toasts from "./components/Toasts";
 import Recommend from "./pages/Recommend";
@@ -7,10 +8,11 @@ import Stats from "./pages/Stats";
 import Settings from "./pages/Settings";
 import { readUrl, writeUrl } from "./urlState";
 
-type Page = "recommend" | "shortlist" | "library" | "stats" | "settings";
+type Page = "continue" | "recommend" | "shortlist" | "library" | "stats" | "settings";
 
 const PAGES: [Page, string][] = [
   ["recommend", "What next?"],
+  ["continue", "Continue"],
   ["shortlist", "Shortlist"],
   ["library", "Library"],
   ["stats", "Stats"],
@@ -56,6 +58,7 @@ export default function App() {
       </header>
       <main>
         {page === "recommend" && <Recommend />}
+        {page === "continue" && <Continue />}
         {page === "shortlist" && <Shortlist />}
         {page === "library" && <Library />}
         {page === "stats" && <Stats />}

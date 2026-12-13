@@ -70,14 +70,11 @@ Cancelling a running enrichment, once the only cheap item left here, shipped in 
 below needs a data source this sandbox can't reach, so whoever takes #1 should expect to build it
 against fixtures and leave it unconfirmed against real Steam.
 
-### 1. Steam achievements + recently-played
+### 1. Steam achievements
 
 The biggest missing input for the taste model. Today a game you played 60 hours and never marked
 contributes nothing to what the app has learned about you.
 
-- `GetRecentlyPlayedGames` — **one call**, cheap, high value. Auto-marks what you're actually playing
-  without touching a dropdown. Should respect the same `status_changed_at IS NULL` guard the playtime
-  inference uses (`lib/library.ts:promoteStartedGames`) so it never overrides a manual choice.
 - `GetPlayerAchievements` — **one call per game**, so it belongs inside the enrichment pipeline
   behind the existing per-host rate limiter (`lib/enrich.ts`), not in a sync. Gives real completion
   percentages, which are far better evidence than a binary finished flag.
@@ -180,6 +177,7 @@ For context on what's been touched, and so nothing gets built twice.
 | S4  | Stop enrichment, retry missing lengths, edit finish dates         | PR #19               |
 | S5  | Recommendation feedback: snooze, never, completed, more/less      | PR #20               |
 | S6  | Moods (one-at-a-time filters) and saved presets                   | PR #21               |
+| S7  | Continue playing, Steam recent activity and manual progress       | PR #22               |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 

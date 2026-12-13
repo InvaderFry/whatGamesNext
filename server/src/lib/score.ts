@@ -451,7 +451,7 @@ function describeRemaining(g: GameRow, timeMode: TimeMode): string {
   }
   const remaining = remainingHours(g);
   if (remaining == null) return `${played} in — main story length unknown${dip}`;
-  const pct = Math.round((g.playtime_minutes / 60 / g.hltb_main!) * 100);
+  const pct = g.progress_pct ?? Math.round((g.playtime_minutes / 60 / g.hltb_main!) * 100);
   return `about ${Math.round(remaining)}h left of ${g.hltb_main}h — ${pct}% through${dip}`;
 }
 
@@ -461,7 +461,8 @@ function describeComposite(g: GameRow, budget: number | null, timeMode: TimeMode
   if (rating != null) bits.push(`rated ${Math.round(rating)}`);
   const time = describeTime(g, timeMode, budget);
   if (time) bits.push(time);
-  if (g.playtime_minutes === 0) bits.push("never played");
+  if (g.progress_pct) bits.push(`${g.progress_pct}% through`);
+  else if (g.playtime_minutes === 0) bits.push("never played");
   else if (g.playtime_minutes < 120) bits.push(`only ${formatMinutes(g.playtime_minutes)} played`);
   return bits.join(", ") || "in your backlog";
 }

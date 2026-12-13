@@ -4,6 +4,7 @@ import {
   difficultyLabel,
   formatPlaytime,
   STORE_LABEL,
+  type Activity,
   type Game,
   type ScoreBreakdown,
   type SnoozePeriod,
@@ -81,6 +82,7 @@ function ratingClass(r: number | null): string {
 
 export default function GameCard({
   game: initial,
+  activity,
   reason,
   breakdown,
   onChanged,
@@ -88,6 +90,7 @@ export default function GameCard({
   feedback = false,
 }: {
   game: Game;
+  activity?: Activity;
   reason?: string;
   breakdown?: ScoreBreakdown | null;
   onChanged?: () => void;
@@ -183,6 +186,53 @@ export default function GameCard({
       )}
       <div className="body">
         <div className="title">{game.title}</div>
+        {activity && (
+          <div className="resume-info">
+            <strong>
+              {game.remaining_hours == null
+                ? "Time left unknown"
+                : game.remaining_hours > 0 && game.remaining_hours < 0.1
+                  ? "Under 0.1h left"
+                  : `≈ ${Number(game.remaining_hours.toFixed(1))}h left`}
+            </strong>
+            <span>
+              {initial.last_played_at
+                ? `Last played ${initial.last_played_at.slice(0, 10)}`
+                : activity === "recent"
+                  ? "Recent on Steam · date unknown"
+                  : "Last played unknown"}
+            </span>
+            <label>
+              Progress
+              <select
+                aria-label={`Progress for ${game.title}`}
+                disabled={busy}
+                value={game.progress_pct ?? ""}
+                onChange={(e) =>
+                  void patch({
+                    progress_pct: e.target.value === "" ? null : Number(e.target.value),
+                  })
+                }
+              >
+                <option value="">Use playtime</option>
+                {Array.from({ length: 101 }, (_, pct) => pct)
+                  .filter((pct) => pct % 5 === 0 || pct === game.progress_pct)
+                  .map((pct) => (
+                    <option key={pct} value={pct}>
+                      {pct}%
+                    </option>
+                  ))}
+              </select>
+            </label>
+            {game.progress_pct != null && (
+              <progress
+                aria-label={`Estimated progress for ${game.title}`}
+                max={100}
+                value={game.progress_pct}
+              />
+            )}
+          </div>
+        )}
         {reason && <div className="reason">{reason}</div>}
         {breakdown && <div className="breakdown">why: {describeBreakdown(breakdown)}</div>}
         {error && <div className="card-error">{error}</div>}

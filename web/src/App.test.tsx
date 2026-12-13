@@ -14,6 +14,7 @@ vi.mock("./api", async (importOriginal) => {
       facets: vi.fn(),
       recommend: vi.fn(),
       queue: vi.fn(),
+      continuing: vi.fn(),
       stats: vi.fn(),
       settings: vi.fn(),
       syncStatus: vi.fn(),
@@ -73,6 +74,7 @@ describe("App", () => {
 
   it("routes to every tab it advertises", async () => {
     const user = userEvent.setup();
+    vi.mocked(api.continuing).mockResolvedValue({ games: [] });
     vi.mocked(api.queue).mockResolvedValue({ games: [] });
     vi.mocked(api.stats).mockResolvedValue({
       statusCounts: { unplayed: 0, playing: 0, finished: 0, abandoned: 0 },
@@ -99,6 +101,7 @@ describe("App", () => {
     // A tab in the nav that renders nothing is the failure mode here — each of
     // these pages arrived in a separate change.
     const pages: [string, () => Promise<HTMLElement>][] = [
+      ["Continue", () => screen.findByText(/mark a game as playing/i)],
       ["Shortlist", () => screen.findByText(/shortlist is empty/)],
       ["Library", () => screen.findByLabelText("Search titles")],
       ["Stats", () => screen.findByText("Library by status")],

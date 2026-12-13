@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { getDb } from "../db.js";
-import { fetchOwnedGames } from "../sources/steam.js";
+import { fetchOwnedGames, fetchRecentlyPlayed } from "../sources/steam.js";
 import { fetchEpicGames, parseManualTitles } from "../sources/epic.js";
 import {
   upsertSteamGames,
@@ -29,7 +29,9 @@ export const syncRouter = Router();
 syncRouter.post("/sync/steam", async (_req, res) => {
   try {
     const games = await fetchOwnedGames();
-    const result = upsertSteamGames(games);
+    // Private play history or a timeout should never block an ownership sync.
+    const recent = await fetchRecentlyPlayed().catch(() => []);
+    const result = upsertSteamGames(games, new Set(recent));
     res.json({ source: "steam", fetched: games.length, ...result });
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : String(err) });

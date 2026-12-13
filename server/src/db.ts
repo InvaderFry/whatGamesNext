@@ -51,6 +51,9 @@ export interface GameRow {
   /** Your own 1–10 score, which outranks critic ratings where it's set. */
   personal_rating: number | null;
   notes: string | null;
+  progress_pct?: number | null;
+  last_played_at?: string | null;
+  recent_seen_at?: string | null;
   /**
    * Recommendation feedback (see lib/feedback.ts). `snoozed_until` is an ISO
    * time before which no recommend mode offers the game — Not tonight and Ask
@@ -125,6 +128,9 @@ const GAMES_DDL = `
       queue_position INTEGER,
       personal_rating INTEGER CHECK (personal_rating IS NULL OR personal_rating BETWEEN 1 AND 10),
       notes TEXT,
+      progress_pct INTEGER CHECK(progress_pct BETWEEN 0 AND 100),
+      last_played_at TEXT,
+      recent_seen_at TEXT,
       snoozed_until TEXT,
       never_recommend INTEGER NOT NULL DEFAULT 0,
       taste_feedback INTEGER CHECK (taste_feedback IS NULL OR taste_feedback IN (-1, 1))
@@ -199,6 +205,9 @@ function migrate(db: Database.Database) {
   // route validates the range anyway. New databases get it from the schema above.
   if (!cols.includes("personal_rating"))
     db.exec("ALTER TABLE games ADD COLUMN personal_rating INTEGER");
+  if (!cols.includes("progress_pct")) db.exec("ALTER TABLE games ADD COLUMN progress_pct INTEGER");
+  if (!cols.includes("last_played_at")) db.exec("ALTER TABLE games ADD COLUMN last_played_at TEXT");
+  if (!cols.includes("recent_seen_at")) db.exec("ALTER TABLE games ADD COLUMN recent_seen_at TEXT");
   if (!cols.includes("notes")) db.exec("ALTER TABLE games ADD COLUMN notes TEXT");
   if (!cols.includes("snoozed_until")) db.exec("ALTER TABLE games ADD COLUMN snoozed_until TEXT");
   if (!cols.includes("never_recommend"))

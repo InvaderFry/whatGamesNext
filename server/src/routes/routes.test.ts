@@ -13,6 +13,7 @@ vi.mock("../sources/steam.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../sources/steam.js")>();
   return {
     ...actual,
+    fetchRecentlyPlayed: vi.fn(async () => []),
     fetchOwnedGames: vi.fn(async () => [
       { appid: 620, name: "Portal 2", playtime_forever: 30 },
       { appid: 570, name: "Dota 2", playtime_forever: 5000 },
@@ -1158,6 +1159,60 @@ describe("shortlist routes", () => {
     await request(app).post("/api/queue/1");
     const games = await request(app).get("/api/games");
     expect(games.body.games[0].queue_position).toBe(1);
+  });
+});
+
+describe("Continue playing", () => {
+  it("uses recent play below the hours threshold, respects manual choices and survives a private profile", async () => {
+    const steam = await import("../sources/steam.js");
+    const recent = vi.mocked(steam.fetchRecentlyPlayed);
+    recent.mockResolvedValueOnce([620]);
+    const result = await request(app).post("/api/sync/steam");
+    expect(result.body.promoted).toBe(2);
+    const games = (await request(app).get("/api/continue")).body.games;
+    expect(games[0]).toMatchObject({ title: "Portal 2", activity: "recent", last_played_at: null });
+    await request(app).patch(`/api/games/${games[0].id}`).send({ status: "unplayed" }).expect(200);
+    recent.mockResolvedValueOnce([620]);
+    await request(app).post("/api/sync/steam").expect(200);
+    recent.mockRejectedValueOnce(new Error("private"));
+    await request(app).post("/api/sync/steam").expect(200);
+    expect(
+      (await request(app).get("/api/continue")).body.games.map((g: { title: string }) => g.title),
+    ).toEqual(["Dota 2"]);
+  });
+
+  it("uses exact Steam dates, keeps unknown dates neutral and excludes hidden or completed games", async () => {
+    const steam = await import("../sources/steam.js");
+    vi.mocked(steam.fetchOwnedGames).mockResolvedValueOnce([
+      { appid: 620, name: "Portal 2", playtime_forever: 400, rtime_last_played: 1609459200 },
+    ]);
+    await request(app).post("/api/sync/steam").expect(200);
+    seed([
+      { title: "Hidden", status: "playing", hidden: 1 },
+      { title: "Done", status: "finished" },
+      { title: "Undated", status: "playing" },
+    ]);
+    const games = (await request(app).get("/api/continue")).body.games;
+    expect(games).toMatchObject([
+      { title: "Undated", activity: "ongoing", remaining_hours: null },
+      { title: "Portal 2", activity: "stalled", last_played_at: "2021-01-01T00:00:00.000Z" },
+    ]);
+  });
+
+  it("lets manual progress override playtime and clears it without changing status", async () => {
+    seed([{ title: "Journey", status: "playing", hltb_main: 10, playtime_minutes: 660 }]);
+    for (const progress_pct of [-1, 101, 5.5, "50"])
+      await request(app).patch("/api/games/1").send({ progress_pct }).expect(400);
+    await request(app).patch("/api/games/1").send({ progress_pct: 75 }).expect(200);
+    expect(
+      (await request(app).get("/api/recommend?mode=tonight")).body.results[0].reason,
+    ).toContain("75% through");
+    expect((await request(app).get("/api/continue")).body.games[0]).toMatchObject({
+      remaining_hours: 2.5,
+      progress_pct: 75,
+    });
+    await request(app).patch("/api/games/1").send({ progress_pct: null }).expect(200);
+    expect((await request(app).get("/api/continue")).body.games[0].remaining_hours).toBeNull();
   });
 });
 

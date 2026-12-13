@@ -125,7 +125,7 @@ describe("recommendation feedback in backups", () => {
     expect(backup.games.map((g) => g.title)).toEqual(["Hades", "Celeste"]);
     expect(backup.games[0]).toMatchObject({ never_recommend: 1, taste_feedback: null });
     expect(backup.games[1]).toMatchObject({ never_recommend: 0, taste_feedback: -1 });
-    expect(backup.version).toBe(3);
+    expect(backup.version).toBe(4);
   });
 
   it.each(["json", "csv"])("restores them from a %s backup", (format) => {
@@ -679,6 +679,19 @@ describe("two restores in the same millisecond", () => {
       personal_rating: { from: 6, to: 7 },
     });
   });
+});
+
+it("backs up progress on its own and undoes restores", () => {
+  seed([{ title: "Journey" }]);
+  getDb().exec("UPDATE games SET progress_pct=45");
+  const backup = exportBackup();
+  for (const file of [JSON.stringify(backup), toCsv(backup)]) {
+    getDb().exec("UPDATE games SET progress_pct=NULL");
+    const result = importBackup(parseBackup(file));
+    expect(rowFor("Journey").progress_pct).toBe(45);
+    importBackup(readRecoveryFile(result.recoveryFile!));
+    expect(rowFor("Journey").progress_pct).toBeNull();
+  }
 });
 
 describe("presets in backups", () => {
