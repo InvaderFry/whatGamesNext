@@ -3,18 +3,34 @@ import { getSetting } from "../lib/settings.js";
 export interface SteamOwnedGame {
   appid: number;
   name: string;
+  rtime_last_played?: number; // Unix seconds, absent or zero when unknown
   playtime_forever: number; // minutes
 }
 
-export async function fetchOwnedGames(): Promise<SteamOwnedGame[]> {
+function playerUrl(method: string) {
   const apiKey = getSetting("steam_api_key");
   const steamId = getSetting("steam_id");
   if (!apiKey || !steamId) {
     throw new Error("Add your Steam API key and SteamID64 in Settings (or .env) first");
   }
-  const url = new URL("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/");
+  const url = new URL(`https://api.steampowered.com/IPlayerService/${method}/v1/`);
   url.searchParams.set("key", apiKey);
   url.searchParams.set("steamid", steamId);
+  return url;
+}
+
+// Steam reports a rolling two-week window here, not an exact play date.
+export async function fetchRecentlyPlayed(): Promise<number[]> {
+  const res = await fetch(playerUrl("GetRecentlyPlayedGames"), {
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!res.ok) return [];
+  const body = (await res.json()) as { response?: { games?: { appid: number }[] } };
+  return (body.response?.games ?? []).map((g) => g.appid).filter(Number.isSafeInteger);
+}
+
+export async function fetchOwnedGames(): Promise<SteamOwnedGame[]> {
+  const url = playerUrl("GetOwnedGames");
   url.searchParams.set("include_appinfo", "1");
   url.searchParams.set("include_played_free_games", "1");
   url.searchParams.set("format", "json");

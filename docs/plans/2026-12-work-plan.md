@@ -28,7 +28,7 @@ what should I play right now?_
 | 4   | 1 — Reliability          | Enrichment polish             | done (PR #19) |
 | 5   | 2 — Recommendations      | Recommendation feedback       | done (PR #20) |
 | 6   | 2 — Recommendations      | Moods + saved presets         | done (PR #21) |
-| 7   | 3 — Continue playing     | Continue-playing dashboard    | todo          |
+| 7   | 3 — Continue playing     | Continue-playing dashboard    | done (PR #22) |
 | 8   | 4 — Social discovery     | Co-op + library comparison    | todo          |
 | 9+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
 
@@ -539,3 +539,18 @@ For session 7 (continue-playing dashboard): `remainingHours` and `fitsMood(…, 
 answer "what's nearly done". For session 8 (co-op and library comparison), the Play with friends
 mood is the co-op filter the plan asks for. Its tag list is `FRIENDS` in `lib/mood.ts`, so session 8
 should reuse it rather than start a second list.
+
+### Session 7 — Continue playing (PR #22)
+
+- `?view=continue` reads `GET /api/continue`. Visible Playing games are grouped by activity.
+  Recent uses Steam’s two-week window. Stalled requires a known last play at least 90 days ago.
+  A game seen on Steam’s recent list without a date is labelled as such. After two weeks it
+  moves to In progress unless another sync provides fresher evidence.
+- Steam sync reads `rtime_last_played` from owned games and makes one optional
+  `GetRecentlyPlayedGames` request. A recent game can become Playing below the usual playtime
+  threshold. Manual statuses still win. Steam responses were tested with fixtures.
+- Manual progress is independent of status. It takes precedence in `remainingHours`, including
+  for recommendations. JSON and CSV backups carry progress from version 4. Last-played data
+  comes from sync. Achievements remain separate work.
+- Next is session 8, co-op filtering and comparison with a friend's library export. Reuse the
+  Play with friends mood and keep the friend's data out of the local library.

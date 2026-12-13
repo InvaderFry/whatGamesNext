@@ -97,6 +97,7 @@ const FIELD_LABEL: Record<RestoreField, string> = {
   status_changed_at: "status set on",
   finished_at: "finished on",
   personal_rating: "your rating",
+  progress_pct: "progress (%)",
   notes: "notes",
   queue_position: "shortlist position",
   hidden: "hidden",

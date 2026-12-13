@@ -867,13 +867,13 @@ button.btn:disabled {
 /* Narrow screens.
    Deciding what to play happens on a phone at least as often as at a desk, and
    until now nothing in this file mentioned width: the header alone needs about
-   620px for its title and five nav buttons, so it simply ran off the side of a
+   620px for its title and six nav buttons, so it simply ran off the side of a
    390px screen. The card grid already reflows on its own (auto-fill, 260px
    minimum) and the toolbar already wraps — what follows is the rest.
 
    This is the layout fix, not the phone feature. An installable PWA with
    couch-sized controls is still its own job. */
-@media (max-width: 640px) {
+@media (max-width: 780px) {
   .app-header {
     /* The title takes the first line, the nav drops onto the second, rather
        than the two fighting over one. */
@@ -882,7 +882,7 @@ button.btn:disabled {
     padding: 12px 16px;
   }
   .nav {
-    /* Five buttons still don't fit side by side on the narrowest phones, and a
+    /* Six buttons still don't fit side by side on the narrowest phones, and a
        wrapped nav pushes the content down a whole row. Scroll it sideways
        instead, with the tap targets kept full size. */
     width: 100%;
@@ -943,4 +943,41 @@ button.btn:disabled {
     align-items: center;
     padding-top: 0;
   }
+}
+
+.resume-group {
+  margin-block: 28px;
+}
+.resume-group h3 span,
+.resume-hint,
+.resume-info {
+  color: var(--text-dim);
+  font-size: 14px;
+}
+.resume-group h3 span {
+  margin-left: 6px;
+  font-weight: 400;
+}
+.resume-info {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  background: var(--accent-soft);
+  border-radius: 8px;
+}
+.resume-info strong {
+  color: var(--text);
+  font-size: 16px;
+}
+.resume-info label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.resume-info progress {
+  width: 100%;
+  accent-color: var(--accent);
+  height: 6px;
 }

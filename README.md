@@ -196,9 +196,24 @@ a `.env` file (`cp .env.example .env`) — the Settings values win when both are
    and Steam data for the whole library. Nothing RAWG already saved is thrown away.
 3. Go to **What next?** and pick a mode.
 
+### Continue playing
+
+Open **Continue** to see visible games marked Playing. Recent games come first, followed by
+other games in progress and games last played at least 90 days ago. A missing date never puts
+a game in Stalled. Use **Play** to launch a Steam game, or **Rate** / **Edit take** to leave a
+note for next time.
+
+Steam sync checks the last two weeks of activity. Even a short session can move an untouched
+game to Playing. Your manual status choices win. If Steam withholds activity, ownership still
+syncs. The date comes from Steam's last-played timestamp when available.
+
+Choose a **Progress** percentage to estimate time left from the main story length. This also
+updates recommendations. **Use playtime** clears the estimate. Setting 100% leaves the decision
+to mark a game Finished up to you.
+
 ### Backup and restore
 
-**Settings → Backup** downloads your statuses, 1–10 ratings, notes, shortlist, finish dates, hidden
+**Settings → Backup** downloads your statuses, 1–10 ratings, notes, manual progress, shortlist, finish dates, hidden
 games, difficulty overrides, Never recommend and More/Less like this, plus your own Recommend
 presets (JSON only; built-ins ship with the app). Snoozes are left out: they last a few months at
 most. Everything else — ratings, lengths, review scores, cover art,

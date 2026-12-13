@@ -89,16 +89,22 @@ function list(json: string): string[] {
  * Hours of main story left, or null when that can't honestly be said: either
  * the length is unknown, or you've already played past it. The second used to
  * read as "0h left", which ranked a 66-hour Stardew save as the game closest to
- * done; past the estimate, nobody knows what's left.
+ * done. A manual percentage takes precedence even past the estimate.
  */
 export function remainingHours(g: GameRow): number | null {
-  if (g.hltb_main == null || pastEstimate(g)) return null;
+  if (g.hltb_main == null) return null;
+  if (g.progress_pct != null) return (g.hltb_main * (100 - g.progress_pct)) / 100;
+  if (pastEstimate(g)) return null;
   return Math.max(0, g.hltb_main - g.playtime_minutes / 60);
 }
 
 /** True when the game has been played past its main-story estimate. */
 export function pastEstimate(g: GameRow): boolean {
-  return g.hltb_main != null && !fitsWithin(g.playtime_minutes / 60, g.hltb_main);
+  return (
+    g.progress_pct == null &&
+    g.hltb_main != null &&
+    !fitsWithin(g.playtime_minutes / 60, g.hltb_main)
+  );
 }
 
 /**
@@ -180,7 +186,7 @@ export function describeTime(
       return g.hltb_main != null ? `${g.hltb_main}h main story` : null;
     case "finish-within": {
       if (left == null) return null;
-      const started = g.playtime_minutes > 0 && g.hltb_main != null && left < g.hltb_main;
+      const started = g.hltb_main != null && left < g.hltb_main;
       const amount = started ? `about ${Math.round(left * 10) / 10}h left` : `${g.hltb_main}h`;
       if (budgetHours && fitsWithin(left, budgetHours)) return `${amount} — fits your budget`;
       return started ? amount : `${g.hltb_main}h main story`;

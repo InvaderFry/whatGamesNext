@@ -3,6 +3,7 @@ import { getDb, type GameRow } from "../db.js";
 import { listGames, countGames, type GameFilters, type SortKey } from "../lib/library.js";
 import { feedbackForApi, snoozeUntil, SNOOZE_PERIODS, type SnoozePeriod } from "../lib/feedback.js";
 import { boundedNumber } from "../lib/params.js";
+import { remainingHours } from "../lib/time.js";
 import { effectiveRating } from "../lib/score.js";
 
 export const libraryRouter = Router();
@@ -46,6 +47,7 @@ const SORT_KEYS: SortKey[] = [
 function toApi(g: GameRow) {
   return {
     ...g,
+    remaining_hours: remainingHours(g),
     genres: JSON.parse(g.genres) as string[],
     tags: JSON.parse(g.tags) as string[],
     hidden: !!g.hidden,
@@ -54,6 +56,37 @@ function toApi(g: GameRow) {
     effective_difficulty: g.difficulty_override ?? g.difficulty,
   };
 }
+
+const DAY = 86_400_000;
+const RECENT = 14 * DAY;
+const STALLED = 90 * DAY;
+
+libraryRouter.get("/continue", (_req, res) => {
+  const now = Date.now();
+  const order = { recent: 0, ongoing: 1, stalled: 2 };
+  const games = listGames({ status: "playing" })
+    .map((g) => {
+      const last = g.last_played_at ? Date.parse(g.last_played_at) : 0;
+      const seen = g.recent_seen_at ? Date.parse(g.recent_seen_at) : 0;
+      // A recent-list observation can supersede a stale date, but cannot supply a date itself.
+      const undated = seen > 0 && last < seen - RECENT;
+      const latest = undated ? seen : last;
+      const activity =
+        latest && now - latest <= RECENT
+          ? "recent"
+          : !undated && last && now - last >= STALLED
+            ? "stalled"
+            : "ongoing";
+      return {
+        game: { ...toApi(g), last_played_at: undated ? null : g.last_played_at, activity },
+        latest,
+        rank: order[activity],
+      };
+    })
+    .sort((a, b) => a.rank - b.rank || b.latest - a.latest)
+    .map((row) => row.game);
+  res.json({ games });
+});
 
 libraryRouter.get("/games", (req, res) => {
   const q = req.query;
@@ -141,6 +174,7 @@ libraryRouter.patch("/games/:id", (req, res) => {
     hidden: boolean;
     difficulty_override: number | null;
     personal_rating: number | null;
+    progress_pct: number | null;
     notes: string | null;
     finished_at: string | null;
     snooze: string | null;
@@ -198,6 +232,15 @@ libraryRouter.patch("/games/:id", (req, res) => {
     }
     sets.push("personal_rating = @rating");
     params.rating = body.personal_rating;
+  }
+  if (body.progress_pct !== undefined) {
+    const pct = body.progress_pct;
+    if (pct !== null && (!Number.isInteger(pct) || pct < 0 || pct > 100))
+      return res
+        .status(400)
+        .json({ error: "progress_pct must be a whole percentage from 0 to 100 or null" });
+    sets.push("progress_pct = @progress_pct");
+    params.progress_pct = pct;
   }
   if (body.notes !== undefined) {
     if (body.notes !== null && typeof body.notes !== "string") {

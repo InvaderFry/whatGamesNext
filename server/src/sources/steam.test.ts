@@ -73,3 +73,21 @@ describe("parseSteamDate", () => {
     expect(parseSteamDate(undefined)).toBeNull();
   });
 });
+
+vi.mock("../lib/settings.js", () => ({
+  getSetting: (k: string) => (k === "steam_id" ? "123" : "test-key"),
+}));
+
+it("reads the recent Steam list in one call and tolerates private profiles", async () => {
+  const { fetchRecentlyPlayed } = await import("./steam.js");
+  fetchMock.mockResolvedValueOnce(
+    json({ response: { games: [{ appid: 620, playtime_2weeks: 10 }, { appid: 570 }] } }),
+  );
+  expect(await fetchRecentlyPlayed()).toEqual([620, 570]);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const url = fetchMock.mock.calls[0][0] as URL;
+  expect(url.pathname).toBe("/IPlayerService/GetRecentlyPlayedGames/v1/");
+  expect(url.searchParams.get("steamid")).toBe("123");
+  fetchMock.mockResolvedValueOnce(json({}, 403));
+  expect(await fetchRecentlyPlayed()).toEqual([]);
+});
