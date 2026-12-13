@@ -178,7 +178,7 @@ For context on what's been touched, and so nothing gets built twice.
 | S2  | Scoring correctness: Quick wins, zero weights, median, rerolls    | PR #18               |
 | S3  | Time-budget modes: Play for, Finish within, Start something new   | PR #18               |
 | S4  | Stop enrichment, retry missing lengths, edit finish dates         | PR #19               |
-| S5  | Recommendation feedback: snooze, never, completed, more/less      | PR #NN               |
+| S5  | Recommendation feedback: snooze, never, completed, more/less      | PR #20               |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 

@@ -26,7 +26,7 @@ what should I play right now?_
 | 2   | 1 — Reliability          | Scoring correctness           | done (PR #18) |
 | 3   | 1 — Reliability          | Time-budget modes             | done (PR #18) |
 | 4   | 1 — Reliability          | Enrichment polish             | done (PR #19) |
-| 5   | 2 — Recommendations      | Recommendation feedback       | done (PR #NN) |
+| 5   | 2 — Recommendations      | Recommendation feedback       | done (PR #20) |
 | 6   | 2 — Recommendations      | Moods + saved presets         | todo          |
 | 7   | 3 — Continue playing     | Continue-playing dashboard    | todo          |
 | 8   | 4 — Social discovery     | Co-op + library comparison    | todo          |
@@ -382,7 +382,7 @@ Left alone, on purpose:
 For session 5: `startRun(kind, games, work, onError)` in `lib/enrich.ts` is the place for any new
 kind of background run.
 
-### Session 5: recommendation feedback (InvaderFry/whatGamesNext#NN)
+### Session 5: recommendation feedback (InvaderFry/whatGamesNext#20)
 
 Started from `main` at `67bbdd0`. Each behaviour got a failing test first, and I watched each new
 test fail before writing its change. The tests that only guard priorities (a rating beats a
