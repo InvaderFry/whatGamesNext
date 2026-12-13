@@ -3,8 +3,9 @@
 Handoff notes for whatever picks this up next. Everything here comes out of a feature review of the
 whole codebase; the items already built are listed at the bottom for context.
 
-**Branch:** `claude/roadmap-items-e8hb10`.
-**Suite:** 296 tests — 201 server, 95 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
+**Active plan:** [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md) sets the
+order of current work; this file stays the long-term reference.
+**Suite:** 357 tests — 252 server, 105 web (as of `8075f0d`). CI runs `npm test`, `npm run typecheck`, `npm run lint`,
 `npm run format:check`; all four should stay green.
 
 ---
