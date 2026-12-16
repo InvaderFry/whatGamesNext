@@ -178,7 +178,7 @@ For context on what's been touched, and so nothing gets built twice.
 | S9    | Friends, co-op filters and local library comparison                                   | PR #23               |
 | S8a   | Borrowed shelf: paste import, borrow/return, platform filters                         | PR #24               |
 | S8a.1 | Shelf fixes: shortlist gap, borrowed date on restore, removed list in restore preview | PR #25               |
-| S8b   | Borrowed shelf: Fill from IGDB with a star cutoff, preview and safe refresh           | PR pending           |
+| S8b   | Borrowed shelf: Fill from IGDB with a star cutoff, preview and safe refresh           | PR #26               |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 

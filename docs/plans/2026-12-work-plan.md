@@ -31,7 +31,7 @@ what should I play right now?_
 | 7    | 3 — Continue playing     | Continue-playing dashboard    | done (PR #22) |
 | 8a   | 4 — Social discovery     | Borrowed shelf: foundations   | done (PR #24) |
 | 8a.1 | 4 — Social discovery     | Shelf integration fixes       | done (PR #25) |
-| 8b   | 4 — Social discovery     | Borrowed shelf: IGDB import   | done (PR —)   |
+| 8b   | 4 — Social discovery     | Borrowed shelf: IGDB import   | done (PR #26) |
 | 8c   | 4 — Social discovery     | Borrowed shelf: borrowing UX  | todo          |
 | 9    | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
 | 10+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
@@ -859,7 +859,7 @@ Suite: 657 tests (471 server, 186 web).
 
 - Next is session 8b, the IGDB import for the borrowed shelf.
 
-### Session 8b — Borrowed shelf: fill from IGDB
+### Session 8b — Borrowed shelf: fill from IGDB (PR #26)
 
 **Built without a live IGDB response.** `api.igdb.com` answered from the sandbox (401 without a
 token), but there were no IGDB keys, so the plan's first job (record real responses for a WiiWare
@@ -948,3 +948,6 @@ For session 8c: `ShelfFillPlan` and `ShelfIgdbFill` are self-contained; the to-b
 doesn't need them. `was_borrowed` is there if a reason line wants "borrowed before".
 
 Suite: 706 tests (513 server, 193 web).
+
+- Next is session 8c, the borrowing experience. Before it, or alongside it, a run of Fill from
+  IGDB with real keys should confirm the rules above.
