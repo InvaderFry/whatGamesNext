@@ -73,6 +73,8 @@ it("groups borrowed discs with what you're doing with each one", async () => {
   expect(screen.getAllByText(/8h left/)).toHaveLength(1);
   expect(screen.getByLabelText("Progress for Super Mario Galaxy")).toBeInTheDocument();
   expect(screen.queryByLabelText("Progress for Wii Sports")).toBeNull();
+  // The line says how long ago, so the card doesn't repeat it as a badge.
+  expect(screen.queryByText(/borrowed \d+d ago/)).toBeNull();
 });
 
 it("says today and one day plainly, and that an abandoned disc can go back", () => {

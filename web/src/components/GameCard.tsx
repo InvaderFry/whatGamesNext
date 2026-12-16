@@ -344,7 +344,8 @@ export default function GameCard({
         {error && <div className="card-error">{error}</div>}
         <div className="badges">
           <span className="badge store">{storeBadge(game)}</span>
-          {game.ownership === "borrowed" && game.borrowed_at && (
+          {/* The Borrowed group's line already says how long ago. */}
+          {game.ownership === "borrowed" && game.borrowed_at && activity !== "borrowed" && (
             <span className="badge" title="Borrowed on">
               {daysSince(game.borrowed_at) === 0
                 ? "borrowed today"

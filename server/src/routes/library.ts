@@ -99,7 +99,9 @@ libraryRouter.get("/continue", (_req, res) => {
   // Every disc at your place, whatever its status (session 8c): one you're
   // playing, one not started yet, and one finished and ready to go back are
   // all things to act on. A borrowed game you're playing is listed here
-  // rather than under Recent or In progress, so it appears once.
+  // rather than under Recent or In progress, so it appears once. Within a
+  // status, the longest-held disc comes first: it's the one your friend will
+  // be asking after.
   const statusOrder: Record<GameRow["status"], number> = {
     playing: 0,
     unplayed: 1,
@@ -110,7 +112,7 @@ libraryRouter.get("/continue", (_req, res) => {
     .sort(
       (a, b) =>
         statusOrder[a.status] - statusOrder[b.status] ||
-        (b.borrowed_at ?? "").localeCompare(a.borrowed_at ?? ""),
+        (a.borrowed_at ?? "").localeCompare(b.borrowed_at ?? ""),
     )
     .map((g) => ({ ...toApi(g), activity: "borrowed" as const }));
   res.json({ games: [...games, ...borrowed] });

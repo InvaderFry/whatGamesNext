@@ -17,11 +17,11 @@ import { findExistingGame } from "./library.js";
 import { normalizeTitle } from "./match.js";
 import { compactQueue } from "./queue.js";
 import {
-  checkUserPresetName,
   parsePresetConfig,
   parsePresetName,
   userPresets,
   writePreset,
+  unshadowedName,
   type PresetConfig,
 } from "./presets.js";
 import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
@@ -447,16 +447,24 @@ function toRecoveryGame(raw: Record<string, unknown>): BackupGame {
 // SQLite NOCASE folds ASCII only. Unicode lowercasing can merge distinct saved names.
 const presetKey = (name: string) => name.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
-/** Every preset in a file, checked the way saving one from the page is. */
+/**
+ * Every preset in a file, checked the way saving one from the page is. A name
+ * a built-in has since taken is renamed the way the library renames it, so a
+ * backup made before that release still restores.
+ */
 function toBackupPresets(raw: unknown, kind: BackupKind): BackupPreset[] | undefined {
   if (raw === undefined) return undefined;
   if (!Array.isArray(raw)) fail("`presets` must be a list");
+  const entries = raw.map(
+    (entry: unknown) =>
+      (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>,
+  );
+  const names = entries.map((e) => parsePresetName(e.name));
+  const inFile = new Set(names.map(presetKey));
   const seen = new Set<string>();
-  return raw.map((entry: unknown) => {
-    const e = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
-    const name = parsePresetName(e.name);
+  return entries.map((e, i) => {
+    const name = unshadowedName(names[i], (n) => inFile.has(presetKey(n)));
     try {
-      checkUserPresetName(name);
       const key = presetKey(name);
       if (seen.has(key)) fail("duplicate preset name");
       seen.add(key);

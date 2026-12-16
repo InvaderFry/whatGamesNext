@@ -152,6 +152,22 @@ describe("Shortlist", () => {
       await user.click(await screen.findByRole("button", { name: "Mark all as borrowed" }));
       expect(api.borrowGames).toHaveBeenCalledWith([4, 5]);
       await waitFor(() => expect(screen.queryByRole("region", { name: /To borrow/ })).toBeNull());
+      // The cards catch up too: each disc now offers to go back, not to be borrowed.
+      expect(screen.getByRole("button", { name: "Return Metroid Prime" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Borrow Metroid Prime" })).toBeNull();
+    });
+
+    it("leaves out a disc you finished and gave back, even while it's still shortlisted", async () => {
+      queue.mockResolvedValue({
+        games: [
+          { ...shelfDisc(4, "Metroid Prime", "gamecube", 1), status: "finished" as const },
+          shelfDisc(5, "Super Mario Galaxy", "wii", 2),
+        ],
+      });
+      render(<Shortlist />);
+      const section = await screen.findByRole("region", { name: /To borrow/ });
+      expect(section).toHaveTextContent("To borrow 1");
+      expect(section).not.toHaveTextContent("Metroid Prime");
     });
 
     it("isn't shown when nothing on the shortlist needs collecting", async () => {

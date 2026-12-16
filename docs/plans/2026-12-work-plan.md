@@ -1008,8 +1008,9 @@ Decided in the session:
 - **A borrowed game appears once on Continue playing**, in Borrowed, not also in Recent or In
   progress. Its card says "Playing · borrowed 12 days ago" and keeps the time left and progress
   control; a not-started disc says "Not started · borrowed 5 days ago"; a finished or abandoned
-  one says "… · ready to return". Order: playing, not started, ready to return, newest borrow
-  first within each. The group sits after In progress and before Stalled.
+  one says "… · ready to return". Order: playing, not started, ready to return, longest-held
+  disc first within each (it was newest first until review). The group sits after In progress
+  and before Stalled.
 - **Reason lines** are lower-case, at the end of the mode's reason and before the mood:
   "borrowed: ready to play" under two weeks, then "borrowed 3 weeks ago" or "borrowed 2 months
   ago", and "on the borrowed shelf: needs collecting" for a disc still at the friend's. Surprise
@@ -1023,8 +1024,8 @@ What landed:
 
 - **To borrow** on the Shortlist page: the shortlisted discs still on the shelf, in shortlist
   order, as the plain text _Copy list_ copies ("Metroid Prime (GameCube)", one per line), plus
-  _Mark all as borrowed_. `POST /api/shelf/borrow {ids}` borrows them all or none (any id not on
-  the shelf is a 400), skips discs already here without touching their dates, and returns the
+  _Mark all as borrowed_. `POST /api/shelf/borrow {ids}` borrows them all or none (a game that
+  isn't on the shelf is a 400, an id with no game a 404), skips discs already here without touching their dates, and returns the
   shelf counts with `newlyBorrowed`. Marked discs stay on the shortlist, since that's the play
   order.
 - `/api/continue` adds every borrowed, visible game with `activity: "borrowed"`; the activity
@@ -1047,7 +1048,37 @@ Left alone, on purpose:
 - **No undo for _Mark all as borrowed_.** Each disc has _Return it_ on its card, and borrowing
   changes no status.
 
-Suite: 741 tests (540 server, 201 web).
+Review of #27, fixed:
+
+- **A preset you saved as "Console night" before this release** used to collide with the new
+  built-in: your own backup wouldn't restore, and deleting it hid the built-in instead. A stored
+  preset a built-in shadows is now renamed "Console night (custom)" (then "(custom 2)"…) before
+  presets are read or written, and a backup's preset gets the same name on the way in, so a
+  backup made before the release lands on the renamed preset rather than a second copy. A backup
+  no longer refuses a built-in's name (that check is gone). Stable built-in ids, which the review
+  suggested for the longer term, aren't needed for this.
+- **Shortlist cards stayed stale after _Mark all as borrowed_**: each card keeps its own copy of
+  the game, so it still offered _Borrow it_. The cards are now keyed by id and ownership, so they
+  remount; the test checks that _Return Metroid Prime_ appears.
+- **Docs said any bad id was a 400**; an id with no game is a 404, which is right. Tests now cover
+  that the 404 borrows nothing, and that an id listed twice counts once.
+- **A finished disc you gave back came back into To borrow**, because finishing doesn't take a
+  game off the shortlist. To borrow now leaves out finished and abandoned discs. This handles the
+  review's "prompt when returning a finished shortlisted game" without a new prompt.
+- **Borrowed cards on Continue said the date twice** (the line and the badge); the badge is gone
+  there.
+
+Review of #27, pushed back on:
+
+- **Choosing which discs you collected** before _Mark all_: each disc's card, right below the
+  list, already has _Borrow it_.
+- **Bulk return**: each card has _Return it_, and returns happen a disc or two at a time.
+
+Checked again in Chromium on the demo: after _Mark all as borrowed_ no shortlist card offered
+_Borrow_ and _Return Metroid Prime_ was there; the Borrowed group showed no date badges; no
+console errors.
+
+Suite: 750 tests (548 server, 202 web).
 
 - Next is row 10+: re-plan phases 5–7 before starting. Fill from IGDB still wants a run with real
   keys to check its rules (see the 8b notes).

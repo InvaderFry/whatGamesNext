@@ -191,6 +191,21 @@ describe("borrowing and returning", () => {
     expect(games.map((g) => g.title)).not.toContain("Zack & Wiki");
   });
 
+  it("puts the disc you've had longest first among those not started", async () => {
+    await paste("Super Mario Galaxy\nWii Sports");
+    for (const t of ["Super Mario Galaxy", "Wii Sports"]) {
+      await request(app)
+        .post(`/api/games/${row(t).id}/borrow`)
+        .expect(200);
+    }
+    getDb()
+      .prepare("UPDATE games SET borrowed_at = ? WHERE title = ?")
+      .run("2026-10-01T00:00:00.000Z", "Wii Sports");
+
+    const games = (await request(app).get("/api/continue")).body.games as { title: string }[];
+    expect(games.map((g) => g.title)).toEqual(["Wii Sports", "Super Mario Galaxy"]);
+  });
+
   it("marks a list of shelf discs as borrowed at once, skipping any already here", async () => {
     await paste("Super Mario Galaxy\nWii Sports");
     ownGame("Hades");
@@ -220,6 +235,25 @@ describe("borrowing and returning", () => {
     expect(res.status).toBe(400);
     expect(row("Super Mario Galaxy").ownership).toBe("borrowable");
     expect((await request(app).post("/api/shelf/borrow").send({ ids: "1" })).status).toBe(400);
+  });
+
+  it("borrows nothing, with a 404, when the list names a game that doesn't exist", async () => {
+    await paste("Super Mario Galaxy");
+    const res = await request(app)
+      .post("/api/shelf/borrow")
+      .send({ ids: [row("Super Mario Galaxy").id, 9999] });
+    expect(res.status).toBe(404);
+    expect(row("Super Mario Galaxy").ownership).toBe("borrowable");
+  });
+
+  it("counts a disc named twice in the list once", async () => {
+    await paste("Super Mario Galaxy");
+    const galaxy = row("Super Mario Galaxy").id;
+    const res = await request(app)
+      .post("/api/shelf/borrow")
+      .send({ ids: [galaxy, galaxy] })
+      .expect(200);
+    expect(res.body).toMatchObject({ newlyBorrowed: 1, borrowable: 0, borrowed: 1 });
   });
 
   it("keeps a finished game's history when it goes back", async () => {

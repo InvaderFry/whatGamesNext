@@ -852,6 +852,24 @@ describe("presets", () => {
 
     expect((await request(app).delete("/api/presets/nothing")).status).toBe(404);
   });
+
+  it("lets you edit and delete a preset you saved before a built-in took its name", async () => {
+    getDb()
+      .prepare("INSERT INTO presets (name, config) VALUES (?, ?)")
+      .run("console night", JSON.stringify(config));
+    const custom = encodeURIComponent("Console night (custom)");
+
+    const edited = await request(app)
+      .post("/api/presets")
+      .send({ name: "Console night (custom)", config: { ...config, budget: 3 }, replace: true });
+    expect(edited.status).toBe(200);
+
+    const gone = await request(app).delete(`/api/presets/${custom}`);
+    expect(names(gone)).not.toContain("Console night (custom)");
+    // The built-in is still there: deleting yours didn't hide it.
+    expect(names(gone)).toContain("Console night");
+    expect(gone.body.hiddenBuiltins).toBe(0);
+  });
 });
 
 describe("GET /api/recommend?mode=tonight", () => {

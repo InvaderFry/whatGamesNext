@@ -50,8 +50,12 @@ export default function Shortlist() {
   if (games === null && !error) return <SkeletonGrid count={4} />;
 
   // The shortlist doubles as the list of discs to ask for (session 8c), so
-  // there's no second list to keep in step with the first.
-  const toBorrow = (games ?? []).filter((g) => g.ownership === "borrowable");
+  // there's no second list to keep in step with the first. Finishing a game
+  // doesn't take it off the shortlist, so a finished or abandoned disc you
+  // already gave back stays out of the list: you'd never ask for it again.
+  const toBorrow = (games ?? []).filter(
+    (g) => g.ownership === "borrowable" && g.status !== "finished" && g.status !== "abandoned",
+  );
 
   async function copyToBorrow() {
     try {
@@ -145,7 +149,14 @@ export default function Shortlist() {
                     ✕
                   </button>
                 </div>
-                <GameCard game={g} onChanged={() => void load()} showShortlistToggle={false} />
+                {/* The card keeps its own copy of the game, so "Mark all as
+                    borrowed" remounts it to show the Return button. */}
+                <GameCard
+                  key={`${g.id}:${g.ownership}`}
+                  game={g}
+                  onChanged={() => void load()}
+                  showShortlistToggle={false}
+                />
               </li>
             ))}
           </ol>
