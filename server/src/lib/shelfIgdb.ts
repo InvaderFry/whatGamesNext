@@ -373,6 +373,12 @@ export interface FillOwnedMatch extends OwnedMatch {
 
 export interface ShelfFillPlan {
   minRating: number;
+  /**
+   * Whether games IGDB has no rating for are added. Off, they're listed in
+   * `unratedLeftOut` instead, so a good game IGDB never rated can still be
+   * ticked in by hand.
+   */
+  includeUnrated: boolean;
   /** Discs to add. */
   add: FillGame[];
   /** How many of `add` have no rating at all; they're added regardless. */
@@ -388,6 +394,8 @@ export interface ShelfFillPlan {
   ownedOnPc: FillOwnedMatch[];
   /** Taken off the shelf before, so not brought back. */
   previouslyRemoved: FillGame[];
+  /** Unrated, not on the shelf, and left out because `includeUnrated` is off; by title. */
+  unratedLeftOut: Array<FillGame & { key: string }>;
   belowCutoff: number;
   needsReview: ShelfReviewEntry[];
   /**
@@ -447,7 +455,11 @@ const keyOf = (platform: Platform, igdbId: number) => `${platform}:${igdbId}`;
  * removed. One missing from the catalogue, or now classified differently, is
  * left alone: missing metadata is not a reason to take a disc off the shelf.
  */
-export function planShelfFill(catalogue: ClassifiedCatalogue, minRating: number): ShelfFillPlan {
+export function planShelfFill(
+  catalogue: ClassifiedCatalogue,
+  minRating: number,
+  includeUnrated = true,
+): ShelfFillPlan {
   if (!isValidMinRating(minRating)) {
     throw new ShelfError("minRating must be 20 to 100 in steps of 10 (1 to 5 stars)");
   }
@@ -478,6 +490,7 @@ export function planShelfFill(catalogue: ClassifiedCatalogue, minRating: number)
 
   const plan: Omit<ShelfFillPlan, "fingerprint"> = {
     minRating,
+    includeUnrated,
     add: [],
     unrated: 0,
     worldwideOnly: 0,
@@ -486,6 +499,7 @@ export function planShelfFill(catalogue: ClassifiedCatalogue, minRating: number)
     alreadyOnShelf: 0,
     ownedOnPc: [],
     previouslyRemoved: [],
+    unratedLeftOut: [],
     belowCutoff: 0,
     needsReview: catalogue.review,
     excluded: countReasons(catalogue.rejected),
@@ -496,7 +510,11 @@ export function planShelfFill(catalogue: ClassifiedCatalogue, minRating: number)
   const seenRows = new Set<number>();
 
   for (const c of catalogue.accepted) {
-    const below = c.rating != null && c.rating < minRating;
+    // With the switch off, an unrated game is treated like one below the
+    // cutoff: not added, and taken off on a refresh if Fill added it and you
+    // haven't touched it.
+    const below = c.rating == null ? !includeUnrated : c.rating < minRating;
+    const unratedOut = c.rating == null && !includeUnrated;
     const titles = [c.title, ...c.altTitles].map(normalizeTitle).filter(Boolean);
 
     // On the shelf already: by IGDB id first, then by title on this console.
@@ -530,7 +548,7 @@ export function planShelfFill(catalogue: ClassifiedCatalogue, minRating: number)
       continue;
     }
 
-    if (below) {
+    if (below && !unratedOut) {
       plan.belowCutoff++;
       continue;
     }
@@ -545,6 +563,10 @@ export function planShelfFill(catalogue: ClassifiedCatalogue, minRating: number)
       titles.some((norm) => removedByTitle.get(norm, c.platform))
     ) {
       plan.previouslyRemoved.push(game);
+      continue;
+    }
+    if (unratedOut) {
+      plan.unratedLeftOut.push({ ...game, key: keyOf(c.platform, c.igdbId) });
       continue;
     }
     const owned = titles
@@ -565,6 +587,7 @@ export function planShelfFill(catalogue: ClassifiedCatalogue, minRating: number)
     if (c.worldwideOnly) plan.worldwideOnly++;
   }
 
+  plan.unratedLeftOut.sort((a, b) => a.title.localeCompare(b.title) || a.key.localeCompare(b.key));
   return { ...plan, fingerprint: fingerprint(plan) };
 }
 
@@ -573,6 +596,8 @@ export interface ShelfFillResult {
   removed: number;
   /** Owned on PC, added because you asked; counted within `added`. */
   keptAlongsidePc: number;
+  /** Unrated games you ticked in with the switch off; counted within `added`. */
+  keptUnrated: number;
 }
 
 /** Thrown when Apply's fingerprint no longer matches; carries the plan to show instead. */
@@ -592,14 +617,19 @@ export function applyShelfFill(
   minRating: number,
   expectedFingerprint: string,
   keepConsole: string[] = [],
+  includeUnrated = true,
 ): ShelfFillResult {
-  const plan = planShelfFill(catalogue, minRating);
+  const plan = planShelfFill(catalogue, minRating, includeUnrated);
   if (plan.fingerprint !== expectedFingerprint) throw new StaleShelfPlanError(plan);
 
   const candidates = new Map(catalogue.accepted.map((c) => [keyOf(c.platform, c.igdbId), c]));
   const keep = new Set(keepConsole);
   const kept = plan.ownedOnPc.filter((m) => keep.has(m.key));
-  const toAdd = [...plan.add, ...kept].map((g) => candidates.get(keyOf(g.platform, g.igdbId))!);
+  const keptUnrated = plan.unratedLeftOut.filter((g) => keep.has(g.key));
+  const chosen = new Set(keptUnrated.map((g) => g.key));
+  const toAdd = [...plan.add, ...kept, ...keptUnrated].map((g) =>
+    candidates.get(keyOf(g.platform, g.igdbId))!,
+  );
 
   const db = getDb();
   const now = new Date().toISOString();
@@ -609,7 +639,7 @@ export function applyShelfFill(
   const insert = db.prepare(`
     INSERT INTO games (title, normalized_title, store, platform, ownership, shelf_source,
                        igdb_id, igdb_critic_rating, igdb_user_rating, release_date, last_synced)
-    VALUES (@title, @norm, 'shelf', @platform, 'borrowable', 'igdb',
+    VALUES (@title, @norm, 'shelf', @platform, 'borrowable', @source,
             @igdbId, @critic, @user, @releaseDate, @now)
   `);
   const remove = db.prepare(
@@ -624,6 +654,9 @@ export function applyShelfFill(
         title: c.title,
         norm: normalizeTitle(c.title),
         platform: c.platform,
+        // An unrated game you ticked in is your choice, as if pasted: a
+        // refresh with the switch off must not take it back off.
+        source: chosen.has(keyOf(c.platform, c.igdbId)) ? "pasted" : "igdb",
         igdbId: c.igdbId,
         critic: c.criticRating,
         user: c.userRating,
@@ -633,7 +666,12 @@ export function applyShelfFill(
     }
     for (const g of plan.remove) removed += remove.run(g.id).changes;
   })();
-  return { added: toAdd.length, removed, keptAlongsidePc: kept.length };
+  return {
+    added: toAdd.length,
+    removed,
+    keptAlongsidePc: kept.length,
+    keptUnrated: keptUnrated.length,
+  };
 }
 
 // --- The fetched catalogue, held between preview and apply -------------------

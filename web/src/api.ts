@@ -153,6 +153,8 @@ export interface ShelfFillRef {
 /** What filling the shelf from IGDB would do (POST /api/shelf/igdb/fetch and /preview). */
 export interface ShelfFillPlan {
   minRating: number;
+  /** Whether unrated games are added; off, they're in `unratedLeftOut`. */
+  includeUnrated: boolean;
   add: ShelfFillGame[];
   unrated: number;
   /** Of `add`, those IGDB dates worldwide only. */
@@ -163,6 +165,8 @@ export interface ShelfFillPlan {
   /** Owned on PC: skipped unless its `key` is sent in `keepConsole`. */
   ownedOnPc: { title: string; owned: string; igdbId: number; platform: Platform; key: string }[];
   previouslyRemoved: ShelfFillGame[];
+  /** Unrated and left out: skipped unless its `key` is sent in `keepConsole`. */
+  unratedLeftOut: (ShelfFillGame & { key: string })[];
   belowCutoff: number;
   needsReview: { igdbId: number; title: string; platform: Platform; reason: string }[];
   /** Catalogue entries left out, counted by reason. */
@@ -174,6 +178,7 @@ export interface ShelfFillResult extends ShelfSummary {
   added: number;
   removed: number;
   keptAlongsidePc: number;
+  keptUnrated: number;
 }
 
 export interface ScoreBreakdown {
@@ -578,17 +583,17 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text, platform, keepConsole }),
     }),
-  fetchShelfCatalogue: (minRating: number) =>
+  fetchShelfCatalogue: (minRating: number, includeUnrated: boolean) =>
     request<{ fetchId: string; fetchedAt: string; plan: ShelfFillPlan }>("/api/shelf/igdb/fetch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ minRating }),
+      body: JSON.stringify({ minRating, includeUnrated }),
     }),
-  previewShelfFill: (fetchId: string, minRating: number) =>
+  previewShelfFill: (fetchId: string, minRating: number, includeUnrated: boolean) =>
     request<ShelfFillPlan>("/api/shelf/igdb/preview", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fetchId, minRating }),
+      body: JSON.stringify({ fetchId, minRating, includeUnrated }),
     }),
   applyShelfFill: (fetchId: string, plan: ShelfFillPlan, keepConsole: string[]) =>
     request<ShelfFillResult>("/api/shelf/igdb/apply", {
@@ -597,6 +602,7 @@ export const api = {
       body: JSON.stringify({
         fetchId,
         minRating: plan.minRating,
+        includeUnrated: plan.includeUnrated,
         fingerprint: plan.fingerprint,
         keepConsole,
       }),

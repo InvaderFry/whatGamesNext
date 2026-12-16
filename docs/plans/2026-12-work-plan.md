@@ -34,6 +34,7 @@ what should I play right now?_
 | 8b   | 4 — Social discovery     | Borrowed shelf: IGDB import   | done (PR #26) |
 | 8c   | 4 — Social discovery     | Borrowed shelf: borrowing UX  | done (PR #27) |
 | 8b.1 | 4 — Social discovery     | Shelf fill: worldwide dates   | done (PR #28) |
+| 8b.2 | 4 — Social discovery     | Shelf fill: unrated switch    | in progress   |
 | 9    | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
 | 10+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
 
@@ -1117,3 +1118,28 @@ Decided:
 Not checked here: the new numbers against IGDB. This sandbox still has no keys, so the next
 real run should show the Needs review count drop from 939 to a few dozen, and Will be added rise
 by the rated-above-cutoff share of the rest.
+
+The real run after #28 merged: 1,464 to add (634 unrated, 631 dated worldwide only), 471 below
+the cutoff, 75 in Needs review, 8 rejected as homebrew and 4 as dated before the console came
+out. About 1,950 placed against roughly 1,800 North American discs, the difference being the
+European and Japanese discs dated worldwide. Most of the 75 that recognisably aren't real discs
+(Super Meat Boy and Gray Matter on the Wii were cancelled) have a worldwide release with no
+date, so leaving those in review was right.
+
+### Session 8b.2 — Shelf fill: Include unrated games
+
+Asked for after the run above: 634 of the 1,464 had no rating at all, mostly budget titles, and
+unrated games were always added whatever the cutoff. You wanted them in only as a safety net, so
+a good game IGDB failed to rate isn't lost.
+
+Decided:
+
+- **An _Include unrated games_ switch, off by default on the page.** Off, an unrated game counts
+  as below the cutoff: not added, and on a refresh, taken off if Fill added it and you haven't
+  touched it. The API treats a request without the field as on, as before.
+- **The safety net is a list, not a guess.** With the switch off, the preview lists every unrated
+  game left out (Unrated, left out), by title, each with a checkbox. A ticked game is added as
+  your own pick (`shelf_source = 'pasted'`), so a refresh with the switch off keeps it. This uses
+  the same `keepConsole` keys as keeping a console version of a game owned on PC.
+- **The preview and Apply carry the switch**, so its fingerprint changes with it, and a failed
+  re-preview after flipping it disables Apply the way a failed cutoff change does.
