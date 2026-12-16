@@ -934,9 +934,6 @@ cutoff change, and no console errors. The check moved the "add keys" hint from "
 
 Left alone, on purpose:
 
-- **`was_borrowed` isn't in backups.** A restore sets `ownership`, which protects a disc
-  borrowed at backup time; one borrowed and returned before the backup loses the flag after a
-  fresh start, and with it only its protection from a cutoff refresh.
 - **One entry per console.** Twilight Princess comes in twice, once for each disc. That's what
   the 8a model says (platform is part of a game's identity); merging them is a display question
   for 8c if it grates.
@@ -944,10 +941,53 @@ Left alone, on purpose:
 - **The held catalogue lives in memory.** A restart between preview and Apply asks for a new
   fetch.
 
+Fixed after PR review (InvaderFry/whatGamesNext#26). Each fix has a test that fails without it:
+
+- **A refresh could delete a game you'd hidden, marked Never recommend, given More/Less like
+  this, a difficulty override or a snooze.** Protection now includes everything a backup keeps
+  (`AUTHORED_FILTER`, exported from `lib/backup.ts` so the two lists can't drift), plus status,
+  playtime and a snooze. A preview made before you touched the game is refused at Apply, since
+  the game moves from removed to kept.
+- **Two IGDB entries that normalize alike could add and delete each other on alternate runs**
+  (_Example_ rated 40 and _Example: Deluxe Edition_ rated 90). A title now only claims a row
+  without an IGDB identity of its own (a pasted game, or one with no id), and removal needs the
+  same IGDB id. Two entries that spell the same are two games. Three identical runs, in either
+  order, settle after the first.
+- **A cutoff change whose preview failed left Apply on the old cutoff** while the select showed
+  the new one. Apply is now disabled until the preview matches the select, with a _Preview at
+  2★_ retry.
+- **A WiiWare or Virtual Console keyword ruled out the GameCube release too.** Those keywords
+  only apply to the Wii now.
+- **Pasted discs trusted an IGDB id from an old, unrestricted title search.** Enrichment only
+  looks up by id for `shelf_source = 'igdb'`; a pasted disc is searched again on its console,
+  and the new id replaces the old one.
+- **`was_borrowed` is in backups now** (version 6). A restore never clears it, and restoring a
+  borrowed disc sets it. Only undo takes it back off, because undo reverses a restore.
+- **Every removal is listed** in the preview, with its rating, not sampled.
+- **The preview counts what was left out, by reason**, to read the first real fetch against.
+- **The panel no longer promises "every retail disc"**: it says IGDB's data isn't perfect, and
+  points to Needs review and pasting.
+- **`igdb_id` is indexed.** The reviewer asked for a benchmark: planning 5,000 entries against
+  a shelf of 4,400 took 798ms without the index (one table scan per entry) and 26ms with it.
+  Apply plans twice, so it went from about 0.7s to 25ms.
+
+Pushed back on, from the same review:
+
+- **Recording real IGDB responses** still needs IGDB keys, which this environment doesn't have.
+  It stays the first job for whoever runs it with keys. The left-out counts are there to help.
+- **Positive proof of a physical release.** IGDB's `game_release_format` might give one, but
+  without a real response there's no telling which entries carry it. Guessing at its values
+  would be worse than the documented keyword and pre-GameCube rules.
+- **A "keep selected games" control in the removal list.** Shortlisting, borrowing or rating a
+  game already protects it, and the list says so. A second way to protect a game would be a
+  second flag to back up and explain.
+- **A benchmark as a test.** Timing tests are flaky on shared CI runners. The measurement is
+  recorded here, and the index carries a comment saying why it exists.
+
 For session 8c: `ShelfFillPlan` and `ShelfIgdbFill` are self-contained; the to-borrow list
 doesn't need them. `was_borrowed` is there if a reason line wants "borrowed before".
 
-Suite: 706 tests (513 server, 193 web).
+Suite: 724 tests (529 server, 195 web).
 
 - Next is session 8c, the borrowing experience. Before it, or alongside it, a run of Fill from
   IGDB with real keys should confirm the rules above.

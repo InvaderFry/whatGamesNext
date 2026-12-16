@@ -270,3 +270,86 @@ describe("applying a preview", () => {
     expect((getDb().prepare("SELECT COUNT(*) AS n FROM games").get() as { n: number }).n).toBe(1);
   });
 });
+
+describe("review fixes: what a refresh may remove", () => {
+  it.each([
+    ["hidden", "hidden = 1"],
+    ["Never recommend", "never_recommend = 1"],
+    ["Less like this", "taste_feedback = -1"],
+    ["a difficulty override", "difficulty_override = 3"],
+    ["a snooze", "snoozed_until = '2027-01-01T04:00:00.000Z'"],
+    ["a status you set", "status_changed_at = '2026-12-01T00:00:00.000Z'"],
+  ])("keeps a game with %s when the cutoff rises", (_label, set) => {
+    fill([ratedWiiGame(1, "Example", 65)], 60);
+    getDb().exec(`UPDATE games SET ${set}`);
+    const { plan, result } = fill([ratedWiiGame(1, "Example", 65)], 70);
+    expect(plan.remove).toEqual([]);
+    expect(plan.keptDespiteCutoff.map((g) => g.title)).toEqual(["Example"]);
+    expect(result.removed).toBe(0);
+  });
+
+  it("refuses a preview made before you hid the game it would remove", () => {
+    fill([ratedWiiGame(1, "Example", 65)], 60);
+    const catalogue = classifyCatalogue([ratedWiiGame(1, "Example", 65)]);
+    const plan = planShelfFill(catalogue, 70);
+    expect(plan.remove).toHaveLength(1);
+    getDb().exec("UPDATE games SET hidden = 1");
+    expect(() => applyShelfFill(catalogue, 70, plan.fingerprint)).toThrow(StaleShelfPlanError);
+    expect(shelfRow("Example")).toBeDefined();
+  });
+});
+
+describe("review fixes: two IGDB entries that spell the same", () => {
+  const low = ratedWiiGame(1, "Example", 40);
+  const deluxe = ratedWiiGame(2, "Example: Deluxe Edition", 90);
+
+  it.each([
+    ["in id order", [low, deluxe]],
+    ["in reverse order", [deluxe, low]],
+  ])("stay two games, and three identical runs settle after the first (%s)", (_o, games) => {
+    const runs = [fill(games, 60), fill(games, 60), fill(games, 60)].map((r) => r.result);
+    expect(runs.map((r) => [r.added, r.removed])).toEqual([
+      [1, 0],
+      [0, 0],
+      [0, 0],
+    ]);
+    expect(shelfRow("Example: Deluxe Edition")?.igdb_id).toBe(2);
+  });
+
+  it("both go on the shelf when both clear the cutoff, and stay put", () => {
+    const both = [ratedWiiGame(1, "Example", 70), deluxe];
+    expect(fill(both, 60).result.added).toBe(2);
+    expect(fill(both, 60).plan).toMatchObject({ add: [], remove: [], alreadyOnShelf: 2 });
+  });
+
+  it("never removes a game on another entry's rating", () => {
+    fill([deluxe], 60);
+    const { plan } = fill([low, deluxe], 60);
+    expect(plan.remove).toEqual([]);
+    expect(shelfRow("Example: Deluxe Edition")).toBeDefined();
+  });
+});
+
+describe("review fixes: classification", () => {
+  it("doesn't apply a Wii download keyword to the GameCube disc", () => {
+    const both = {
+      ...TWILIGHT_PRINCESS,
+      keywords: [{ name: "Virtual Console" }],
+    };
+    const c = classifyCatalogue([both]);
+    expect(c.accepted.map((g) => g.platform)).toEqual(["gamecube"]);
+    expect(c.rejected.map((g) => g.platform)).toEqual(["wii"]);
+  });
+
+  it("counts what was left out, by reason", () => {
+    const plan = planShelfFill(classifyCatalogue(CATALOGUE), 60);
+    expect(plan.excluded).toEqual([
+      { reason: "no North American release on this console", count: 2 },
+      { reason: "never released", count: 1 },
+      { reason: "not a game of its own (bundle)", count: 1 },
+      { reason: "not a game of its own (dlc)", count: 1 },
+      { reason: "Virtual Console (a download, not a disc)", count: 1 },
+      { reason: "WiiWare (a download, not a disc)", count: 1 },
+    ]);
+  });
+});

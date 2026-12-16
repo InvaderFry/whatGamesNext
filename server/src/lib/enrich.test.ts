@@ -333,7 +333,9 @@ describe("IGDB + Steam, with RAWG as the backup", () => {
   it("looks a shelf disc up on its own console, by its IGDB id when it has one", async () => {
     useIgdb();
     seed([{ title: "Resident Evil 4: Wii Edition", store: "shelf" }]);
-    getDb().exec("UPDATE games SET platform = 'wii', ownership = 'borrowable', igdb_id = 9726");
+    getDb().exec(
+      "UPDATE games SET platform = 'wii', ownership = 'borrowable', shelf_source = 'igdb', igdb_id = 9726",
+    );
     lookupIgdb.mockResolvedValue(null);
 
     await runQueue();
@@ -342,6 +344,24 @@ describe("IGDB + Steam, with RAWG as the backup", () => {
       platform: "wii",
       igdbId: 9726,
     });
+  });
+
+  it("searches again for a pasted disc rather than trusting the id an old search gave it", async () => {
+    useIgdb();
+    seed([{ title: "Resident Evil 4", store: "shelf" }]);
+    // Matched to the PC remake by a title search from before searches kept to the console.
+    getDb().exec(
+      "UPDATE games SET platform = 'gamecube', ownership = 'borrowable', shelf_source = 'pasted', igdb_id = 132181",
+    );
+    lookupIgdb.mockResolvedValue({ ...HADES_IGDB, igdbId: 974 });
+
+    await runQueue();
+
+    expect(lookupIgdb).toHaveBeenCalledWith("Resident Evil 4", null, {
+      platform: "gamecube",
+      igdbId: null,
+    });
+    expect(row("Resident Evil 4").igdb_id).toBe(974);
   });
 
   it("enriches your own games before borrowable shelf games", async () => {

@@ -50,6 +50,10 @@ const PLAN: ShelfFillPlan = {
       reason: "IGDB has no release date for this console",
     },
   ],
+  excluded: [
+    { reason: "WiiWare (a download, not a disc)", count: 40 },
+    { reason: "not a game of its own (dlc)", count: 12 },
+  ],
   fingerprint: "abc",
 };
 
@@ -144,5 +148,41 @@ describe("ShelfIgdbFill", () => {
     await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
     expect(screen.getByText(/Nothing changed/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "IGDB shelf preview" })).toBeNull();
+  });
+
+  it("won't apply an old cutoff after a cutoff change failed to preview", async () => {
+    previewFill.mockRejectedValueOnce(new Error("Network error"));
+    const user = userEvent.setup();
+    render(<ShelfIgdbFill configured onApplied={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
+    await user.selectOptions(screen.getByLabelText("Minimum rating"), "40");
+
+    expect(screen.getByRole("alert")).toHaveTextContent("This preview is for 3★, not 2★.");
+    expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+
+    previewFill.mockResolvedValueOnce({ ...PLAN, minRating: 40 });
+    await user.click(screen.getByRole("button", { name: "Preview at 2★" }));
+    expect(previewFill).toHaveBeenLastCalledWith("f1", 40);
+    expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("lists every removal, and what was left out by reason", async () => {
+    const remove = Array.from({ length: 12 }, (_, i) => ({
+      id: i + 1,
+      title: `Dropped ${i + 1}`,
+      platform: "wii" as const,
+      rating: 50,
+    }));
+    fetchCatalogue.mockResolvedValue({ fetchId: "f1", fetchedAt: "", plan: { ...PLAN, remove } });
+    const user = userEvent.setup();
+    render(<ShelfIgdbFill configured onApplied={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
+
+    await user.click(screen.getByText("Remove 12 games"));
+    expect(screen.getByText("Dropped 1 (Wii)")).toBeInTheDocument();
+    expect(screen.getByText("Dropped 12 (Wii)")).toBeInTheDocument();
+    await user.click(screen.getByText("Left out 52 entries"));
+    expect(screen.getByText("— WiiWare (a download, not a disc)")).toBeInTheDocument();
   });
 });

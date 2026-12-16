@@ -26,7 +26,7 @@ import { listPresets, savePreset, parsePresetConfig } from "./presets.js";
 // happen in a throwaway folder, whichever config Vitest was started with.
 const dataDir = useTempDataDir();
 import { normalizeTitle } from "./match.js";
-import { borrowGame, importShelfTitles, removeFromShelf } from "./shelf.js";
+import { borrowGame, importShelfTitles, removeFromShelf, returnGame } from "./shelf.js";
 
 beforeEach(() => {
   setDbForTests(new Database(":memory:"));
@@ -862,6 +862,32 @@ describe("the borrowed shelf in backups", () => {
       ownership: "borrowed",
       borrowed_at: borrowedAt,
     });
+  });
+
+  it("keeps a disc you borrowed and returned marked as once borrowed across a fresh start", () => {
+    importShelfTitles("Wii Sports", "wii");
+    const id = shelfRow("Wii Sports").id;
+    borrowGame(id);
+    returnGame(id);
+    const backup = parseBackup(JSON.stringify(exportBackup()));
+    expect(backup.games.map((g) => [g.title, g.was_borrowed])).toEqual([["Wii Sports", 1]]);
+
+    setDbForTests(new Database(":memory:"));
+    importShelfTitles("Wii Sports", "wii");
+    importBackup(backup);
+    expect(shelfRow("Wii Sports")).toMatchObject({ ownership: "borrowable", was_borrowed: 1 });
+  });
+
+  it("never clears once-borrowed from a file made before the borrow", () => {
+    importShelfTitles("Okami", "wii");
+    const id = shelfRow("Okami").id;
+    getDb().prepare("UPDATE games SET notes = 'brush' WHERE id = ?").run(id);
+    const before = parseBackup(JSON.stringify(exportBackup()));
+    borrowGame(id);
+    returnGame(id);
+    expect(planRestore(before).games).toEqual([]);
+    importBackup(before);
+    expect(shelfRow("Okami").was_borrowed).toBe(1);
   });
 
   it("brings back the removed-from-shelf list, and undo takes out only what it added", () => {

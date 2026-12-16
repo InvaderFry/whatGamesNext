@@ -189,6 +189,10 @@ const GAMES_INDEXES = `
     CREATE INDEX IF NOT EXISTS idx_games_steam_appid ON games(steam_appid);
     CREATE INDEX IF NOT EXISTS idx_games_epic_app ON games(epic_app_name);
     CREATE INDEX IF NOT EXISTS idx_games_ownership ON games(ownership);
+    -- Fill from IGDB looks every catalogue entry up by id: without this, a
+    -- plan against a full shelf scans the table once per entry (0.8s for
+    -- 5,000 entries against 4,400 rows; measured, see the 8b notes).
+    CREATE INDEX IF NOT EXISTS idx_games_igdb ON games(igdb_id);
 `;
 
 function columnsOf(db: Database.Database, table: string): string[] {

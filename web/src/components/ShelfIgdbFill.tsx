@@ -113,6 +113,10 @@ export default function ShelfIgdbFill({
   }
 
   const adding = plan ? plan.add.length + keep.size : 0;
+  // The cutoff moved but its preview didn't arrive (an error, or still on
+  // its way). Applying now would apply the old cutoff, which the select no
+  // longer shows, so Apply waits for a preview that matches.
+  const stale = plan != null && plan.minRating !== minRating;
   const nothingToDo = plan != null && adding === 0 && plan.remove.length === 0;
   const withConsole = (g: { title: string; platform: keyof typeof PLATFORM_LABEL }) =>
     `${g.title} (${PLATFORM_LABEL[g.platform]})`;
@@ -121,8 +125,10 @@ export default function ShelfIgdbFill({
     <div className="shelf-fill">
       <h4>Fill from IGDB</h4>
       <p className="hint">
-        Every retail Wii and GameCube disc released in North America, from IGDB. Unrated games are
-        included. You see what would change before anything does.
+        Retail Wii and GameCube discs released in North America, as IGDB lists them. Unrated games
+        are included. IGDB's data isn't perfect, so some discs may be missing or misfiled: check
+        Needs review, and paste anything that's missing. You see what would change before anything
+        does.
       </p>
       <div className="row">
         <label className="shelf-cutoff">
@@ -208,7 +214,22 @@ export default function ShelfIgdbFill({
             <p className="restore-missing">Adds {sample(plan.add.map(withConsole))}.</p>
           )}
           {plan.remove.length > 0 && (
-            <p className="restore-missing">Removes {sample(plan.remove.map(withConsole))}.</p>
+            // Every removal is listed, not sampled: these are the only rows
+            // Apply deletes.
+            <details className="shelf-review" open={plan.remove.length <= TITLES_SHOWN}>
+              <summary>Remove {plural(plan.remove.length, "game")}</summary>
+              <p className="hint">
+                Filled from IGDB, untouched by you, and now below the cutoff. To keep one, shortlist
+                it, borrow it or rate it, then preview again.
+              </p>
+              <ul>
+                {plan.remove.map((g) => (
+                  <li key={g.id}>
+                    {withConsole(g)} <span className="hint">— IGDB {g.rating ?? "unrated"}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
           {plan.ownedOnPc.length > 0 && (
             <ul className="shelf-fill-owned">
@@ -247,10 +268,43 @@ export default function ShelfIgdbFill({
             </details>
           )}
 
+          {plan.excluded.length > 0 && (
+            <details className="shelf-review">
+              <summary>
+                Left out{" "}
+                {plural(
+                  plan.excluded.reduce((n, e) => n + e.count, 0),
+                  "entry",
+                  "entries",
+                )}
+              </summary>
+              <ul>
+                {plan.excluded.map((e) => (
+                  <li key={e.reason}>
+                    {e.count} <span className="hint">— {e.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+
+          {stale && (
+            <p className="notice error" role="alert">
+              This preview is for {starsLabel(plan.minRating)}, not {starsLabel(minRating)}.{" "}
+              <button
+                className="btn secondary"
+                disabled={busy !== null}
+                onClick={() => void changeCutoff(minRating)}
+              >
+                Preview at {starsLabel(minRating)}
+              </button>
+            </p>
+          )}
+
           <div className="row">
             <button
               className="btn"
-              disabled={busy !== null || nothingToDo}
+              disabled={busy !== null || nothingToDo || stale}
               onClick={() => void apply()}
             >
               {nothingToDo ? "Nothing to change" : "Apply"}

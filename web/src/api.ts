@@ -162,6 +162,8 @@ export interface ShelfFillPlan {
   previouslyRemoved: ShelfFillGame[];
   belowCutoff: number;
   needsReview: { igdbId: number; title: string; platform: Platform; reason: string }[];
+  /** Catalogue entries left out, counted by reason. */
+  excluded: { reason: string; count: number }[];
   fingerprint: string;
 }
 
@@ -360,7 +362,8 @@ export type RestoreField =
   | "never_recommend"
   | "taste_feedback"
   | "ownership"
-  | "borrowed_at";
+  | "borrowed_at"
+  | "was_borrowed";
 
 /** The moods the server knows (server/src/lib/mood.ts), with what the page calls them. */
 export type Mood =

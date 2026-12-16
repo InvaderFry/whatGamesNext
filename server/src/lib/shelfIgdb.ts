@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { getDb, type GameRow, type Platform } from "../db.js";
 import { IGDB_PLATFORM, type IgdbCatalogueGame } from "../sources/igdb.js";
+import { AUTHORED_FILTER } from "./backup.js";
 import { findExistingGame } from "./library.js";
 import { normalizeTitle } from "./match.js";
 import { ShelfError, type OwnedMatch } from "./shelf.js";
@@ -247,7 +248,9 @@ export function classifyCatalogue(games: IgdbCatalogueGame[]): ClassifiedCatalog
         reject("never released");
         continue;
       }
-      if (download) {
+      // WiiWare and the Virtual Console only ever existed on the Wii, so a
+      // keyword about either says nothing about a GameCube disc.
+      if (download && platform === "wii") {
         reject(download[1]);
         continue;
       }
@@ -342,20 +345,28 @@ export interface ShelfFillPlan {
   previouslyRemoved: FillGame[];
   belowCutoff: number;
   needsReview: ShelfReviewEntry[];
+  /**
+   * Catalogue entries left out, counted by reason, largest first. Mostly for
+   * reading the first real fetch: a WiiWare count of zero, or a huge "no North
+   * American release", says the rules above need another look.
+   */
+  excluded: Array<{ reason: string; count: number }>;
   /** Hash of everything above, so Apply can tell the preview is still current. */
   fingerprint: string;
 }
 
 /**
  * A shelf game is protected from a refresh if anything about it is yours: it
- * was pasted, it's borrowed now or was once, or it has a status, playtime,
- * progress, notes, a personal rating, a finish date or a shortlist place.
+ * was pasted, it's borrowed now or was once, it has a status, playtime or a
+ * snooze, or it carries anything a backup would keep (AUTHORED_FILTER in
+ * lib/backup.ts: notes, ratings, progress, a finish date, the shortlist,
+ * hidden, Never recommend, More/Less like this, a difficulty override).
+ * Sharing the backup's list means a field added there is protected here too.
  */
 const PROTECTED_SQL = `(
   shelf_source = 'pasted' OR ownership = 'borrowed' OR was_borrowed = 1
-  OR status != 'unplayed' OR playtime_minutes > 0 OR progress_pct IS NOT NULL
-  OR (notes IS NOT NULL AND TRIM(notes) != '') OR personal_rating IS NOT NULL
-  OR finished_at IS NOT NULL OR queue_position IS NOT NULL
+  OR status != 'unplayed' OR playtime_minutes > 0 OR snoozed_until IS NOT NULL
+  OR ${AUTHORED_FILTER}
 )`;
 
 type ShelfRow = Pick<
@@ -371,6 +382,14 @@ type ShelfRow = Pick<
 
 function fingerprint(plan: Omit<ShelfFillPlan, "fingerprint">): string {
   return createHash("sha256").update(JSON.stringify(plan)).digest("hex").slice(0, 16);
+}
+
+function countReasons(entries: ShelfReviewEntry[]): ShelfFillPlan["excluded"] {
+  const counts = new Map<string, number>();
+  for (const e of entries) counts.set(e.reason, (counts.get(e.reason) ?? 0) + 1);
+  return [...counts]
+    .map(([reason, count]) => ({ reason, count }))
+    .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
 }
 
 const keyOf = (platform: Platform, igdbId: number) => `${platform}:${igdbId}`;
@@ -393,16 +412,23 @@ export function planShelfFill(catalogue: ClassifiedCatalogue, minRating: number)
             ${PROTECTED_SQL} AS protected
      FROM games WHERE store = 'shelf' AND igdb_id = ? AND platform = ? ORDER BY id LIMIT 1`,
   );
-  const byId = db.prepare(
+  // A title only claims a row with no IGDB identity of its own: a pasted
+  // game (whose id, if any, came from a title search) or one never enriched.
+  // Two IGDB entries that spell the same stay two games, so one entry's
+  // rating can never remove the other.
+  const byTitle = db.prepare(
     `SELECT id, title, platform, igdb_id, shelf_source, igdb_critic_rating, igdb_user_rating,
             ${PROTECTED_SQL} AS protected
-     FROM games WHERE id = ?`,
+     FROM games WHERE normalized_title = ? AND platform = ?
+       AND (igdb_id IS NULL OR shelf_source = 'pasted')
+     ORDER BY id LIMIT 1`,
   );
   const removedById = db.prepare(
     "SELECT 1 FROM shelf_removed WHERE igdb_id = ? AND platform = ? LIMIT 1",
   );
   const removedByTitle = db.prepare(
-    "SELECT 1 FROM shelf_removed WHERE normalized_title = ? AND platform = ? LIMIT 1",
+    `SELECT 1 FROM shelf_removed
+     WHERE normalized_title = ? AND platform = ? AND igdb_id IS NULL LIMIT 1`,
   );
 
   const plan: Omit<ShelfFillPlan, "fingerprint"> = {
@@ -416,27 +442,23 @@ export function planShelfFill(catalogue: ClassifiedCatalogue, minRating: number)
     previouslyRemoved: [],
     belowCutoff: 0,
     needsReview: catalogue.review,
+    excluded: countReasons(catalogue.rejected),
   };
 
-  // Rows already spoken for, and titles already planned, so two IGDB entries
-  // that spell the same never count one game twice or add it twice.
+  // A pasted row claimed by one entry isn't claimed again by another that
+  // spells the same.
   const seenRows = new Set<number>();
-  const plannedTitles = new Set<string>();
 
   for (const c of catalogue.accepted) {
     const below = c.rating != null && c.rating < minRating;
     const titles = [c.title, ...c.altTitles].map(normalizeTitle).filter(Boolean);
 
-    // On the shelf already: by IGDB id first, then by title on this console
-    // (a pasted game, or anything else on that console).
+    // On the shelf already: by IGDB id first, then by title on this console.
     let row = byIgdbId.get(c.igdbId, c.platform) as ShelfRow | undefined;
     if (!row) {
       for (const norm of titles) {
-        const match = findExistingGame({ normalizedTitle: norm, platform: c.platform });
-        if (match) {
-          row = byId.get(match.id) as ShelfRow;
-          break;
-        }
+        row = byTitle.get(norm, c.platform) as ShelfRow | undefined;
+        if (row) break;
       }
     }
     if (row) {
@@ -444,11 +466,12 @@ export function planShelfFill(catalogue: ClassifiedCatalogue, minRating: number)
       seenRows.add(row.id);
       // Only IGDB's own unprotected games go when they fall below the
       // cutoff. Anything else on the console stays exactly as it is.
-      if (below && row.shelf_source === "igdb") {
+      // Removal also needs the same IGDB id, not just the same title.
+      if (below && row.shelf_source === "igdb" && row.igdb_id === c.igdbId) {
         const ref = { id: row.id, title: row.title, platform: row.platform, rating: c.rating };
         if (row.protected) plan.keptDespiteCutoff.push(ref);
         else plan.remove.push(ref);
-      } else if (below && row.shelf_source === "pasted") {
+      } else if (below) {
         plan.keptDespiteCutoff.push({
           id: row.id,
           title: row.title,
@@ -465,10 +488,6 @@ export function planShelfFill(catalogue: ClassifiedCatalogue, minRating: number)
       plan.belowCutoff++;
       continue;
     }
-    const titleKey = `${c.platform}:${titles[0] ?? c.igdbId}`;
-    if (plannedTitles.has(titleKey)) continue;
-    plannedTitles.add(titleKey);
-
     const game: FillGame = {
       igdbId: c.igdbId,
       platform: c.platform,
