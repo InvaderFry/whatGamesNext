@@ -71,3 +71,34 @@ it("rejects backups, invalid identifiers, unrelated CSV and broken files", () =>
     expect(() => parseLibrary(data)).toThrow();
   expect(parseLibrary(file([]))).toEqual([]);
 });
+it("doesn't trust a game whose ID another game in the same file also claims", () => {
+  // Friend's A and B both say Steam 1. A also has a unique Epic ID and B a
+  // unique title, and neither may be used to slip past the duplicate.
+  for (const [mine, theirs] of [
+    [
+      [game("A", null, "a"), game("B")],
+      [game("A", 1, "a"), game("B", 1)],
+    ],
+    [
+      [game("A", 1, "a"), game("B", 1)],
+      [game("A", null, "a"), game("B")],
+    ],
+  ]) {
+    const result = compareLibraries(mine, theirs);
+    expect(result.confirmed).toHaveLength(0);
+    expect(result.possible).toHaveLength(0);
+    expect(result.skipped).toBe(2);
+  }
+});
+it("reads IGDB's and Steam's long names for MMOs as multiplayer", () => {
+  const [g] = parseLibrary(
+    file([
+      {
+        ...game("EVE"),
+        tags: ["Massively Multiplayer Online (MMO)"],
+        genres: ["Massively Multiplayer"],
+      },
+    ]),
+  );
+  expect(g.tags).toEqual(["Massively Multiplayer Online (MMO)", "Massively Multiplayer"]);
+});

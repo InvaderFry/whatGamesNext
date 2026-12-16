@@ -120,6 +120,14 @@ function index(games: SharedGame[]) {
   return map;
 }
 
+/**
+ * A game claims an ID that another game in its own file also claims. Either
+ * file can be hand-edited or come from a buggy export, and then neither game
+ * is trustworthy: not by that ID, not by another ID, and not by title.
+ */
+const sharesId = (game: SharedGame, own: ReturnType<typeof index>) =>
+  ids(game).some((k) => own.get(k) === null);
+
 function byId(game: SharedGame, other: ReturnType<typeof index>) {
   const found = new Set(
     ids(game)
@@ -144,6 +152,8 @@ export function compareLibraries(mine: SharedGame[], theirs: SharedGame[]) {
     // Both directions must agree, including when a dual-store row points to two games.
     if (
       !friend ||
+      sharesId(game, own) ||
+      sharesId(friend, friends) ||
       (game.steam_appid && friend.steam_appid && game.steam_appid !== friend.steam_appid) ||
       (game.epic_app_name && friend.epic_app_name && game.epic_app_name !== friend.epic_app_name)
     ) {

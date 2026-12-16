@@ -24,6 +24,9 @@ const multiplayer = new Set([
   "split screen",
   "party",
   "mmo",
+  // IGDB's game mode spells it out, and Steam's genre is the long form too.
+  "massively multiplayer online (mmo)",
+  "massively multiplayer",
   "battle royale",
 ]);
 export function isCoop(label: string) {

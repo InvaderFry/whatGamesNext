@@ -32,6 +32,7 @@ it("filters the local library, compares privately, separates possible matches an
     file(library([{ ...games[0], notes: "private" }, games[2]])),
   );
   expect(await screen.findByText(/Confirmed matches/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "All games" }));
   expect(screen.getByText(/Possible matches/)).toBeInTheDocument();
   expect(screen.getByText("Solo")).toBeInTheDocument();
   expect(screen.queryByText("private")).toBeNull();
@@ -55,4 +56,24 @@ it("replaces old results on a bad file and handles zero overlap", async () => {
   await user.upload(input, file('{"kind":"whatgamesnext-backup","games":[]}'));
   expect(await screen.findByRole("alert")).toHaveTextContent(/Backups/);
   expect(screen.queryByText(/No shared games/)).toBeNull();
+});
+
+it("keeps the filter someone picked when a friend's file loads or is cleared", async () => {
+  vi.spyOn(api, "friendsLibrary").mockResolvedValue(library(games));
+  const user = userEvent.setup();
+  render(<Friends />);
+  await screen.findByText("Arena");
+  await user.click(screen.getByRole("button", { name: "Co-op only" }));
+  await user.upload(screen.getByLabelText("Compare a friend’s file"), file(library(games)));
+  expect(await screen.findByText(/Confirmed matches/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Co-op only" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.queryByText("Arena")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Clear comparison" }));
+  expect(screen.getByRole("button", { name: "Co-op only" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });

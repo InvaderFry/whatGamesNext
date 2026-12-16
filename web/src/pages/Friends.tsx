@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, STORE_LABEL } from "../api";
 import { compareLibraries, parseLibrary, type SharedGame } from "../comparison";
 import { isCoop, playModes } from "../../../server/src/lib/playModes";
@@ -102,6 +102,8 @@ export default function Friends() {
   const [mine, setMine] = useState<SharedGame[] | null>(null);
   const [friend, setFriend] = useState<SharedGame[] | null>(null);
   const [mode, setMode] = useState<Mode>("multi");
+  // Once someone picks a filter, loading or clearing a file mustn't quietly swap it back.
+  const picked = useRef(false);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -125,7 +127,7 @@ export default function Friends() {
   function clear() {
     setFriend(null);
     setError("");
-    setMode("multi");
+    if (!picked.current) setMode("multi");
     setQuery("");
   }
   async function open(file: File) {
@@ -135,7 +137,7 @@ export default function Friends() {
       if (file.size > 20 * 1024 * 1024) throw new Error("Choose an export under 20 MB.");
       const games = parseLibrary(await file.text());
       setFriend(games);
-      setMode("all");
+      if (!picked.current) setMode("all");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn’t read the file.");
     } finally {
@@ -212,7 +214,10 @@ export default function Friends() {
               key={key}
               className={mode === key ? "active" : ""}
               aria-pressed={mode === key}
-              onClick={() => setMode(key)}
+              onClick={() => {
+                picked.current = true;
+                setMode(key);
+              }}
             >
               {label}
             </button>
