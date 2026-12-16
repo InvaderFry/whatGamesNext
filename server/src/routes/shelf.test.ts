@@ -201,6 +201,29 @@ describe("removing from the shelf", () => {
     });
   });
 
+  it("closes the gap a removed game leaves in the shortlist, so the rest still reorder", async () => {
+    ownGame("Hades");
+    await paste("Wii Music");
+    ownGame("Celeste");
+    for (const g of [row("Hades", "pc"), row("Wii Music"), row("Celeste", "pc")]) {
+      await request(app).post(`/api/queue/${g.id}`).expect(200);
+    }
+    await request(app)
+      .delete(`/api/shelf/games/${row("Wii Music").id}`)
+      .expect(200);
+
+    await request(app)
+      .post(`/api/queue/${row("Celeste", "pc").id}/move`)
+      .send({ direction: "up" })
+      .expect(200);
+    expect(
+      getDb()
+        .prepare("SELECT title FROM games WHERE queue_position IS NOT NULL ORDER BY queue_position")
+        .pluck()
+        .all(),
+    ).toEqual(["Celeste", "Hades"]);
+  });
+
   it("only removes shelf games", async () => {
     ownGame("Hades");
     expect((await request(app).delete("/api/shelf/games/1")).status).toBe(400);

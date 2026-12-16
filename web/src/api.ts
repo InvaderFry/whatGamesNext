@@ -376,6 +376,12 @@ export interface PlannedPreset {
   to: PresetConfig | null;
 }
 
+/** An entry in the removed-from-shelf list as a backup carries it. */
+export interface RemovedShelfEntry {
+  title: string;
+  platform: Platform;
+}
+
 export interface RestorePreview {
   /** A recovery file undoes one restore, field by field, and can clear fields as well as set them. */
   kind: "whatgamesnext-backup" | "whatgamesnext-recovery";
@@ -392,6 +398,11 @@ export interface RestorePreview {
   presets?: PlannedPreset[];
   /** Undo only: presets changed since the restore, which it will leave alone. */
   presetConflicts?: string[];
+  /**
+   * Games the file adds to the removed-from-shelf list (a backup) or takes back
+   * off it (an undo). Neither touches a game on the shelf.
+   */
+  shelfRemoved?: { add: RemovedShelfEntry[]; drop: RemovedShelfEntry[] };
   /** Sent back with the apply, which is refused if the library changed since. */
   fingerprint: string;
 }

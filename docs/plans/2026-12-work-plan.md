@@ -20,20 +20,21 @@ what should I play right now?_
 
 ## Sessions
 
-| #   | Phase                    | Session                       | Status        |
-| --- | ------------------------ | ----------------------------- | ------------- |
-| 1   | 1 — Reliability          | Data safety (backup vs share) | done (PR #17) |
-| 2   | 1 — Reliability          | Scoring correctness           | done (PR #18) |
-| 3   | 1 — Reliability          | Time-budget modes             | done (PR #18) |
-| 4   | 1 — Reliability          | Enrichment polish             | done (PR #19) |
-| 5   | 2 — Recommendations      | Recommendation feedback       | done (PR #20) |
-| 6   | 2 — Recommendations      | Moods + saved presets         | done (PR #21) |
-| 7   | 3 — Continue playing     | Continue-playing dashboard    | done (PR #22) |
-| 8a  | 4 — Social discovery     | Borrowed shelf: foundations   | done (PR #24) |
-| 8b  | 4 — Social discovery     | Borrowed shelf: IGDB import   | todo          |
-| 8c  | 4 — Social discovery     | Borrowed shelf: borrowing UX  | todo          |
-| 9   | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
-| 10+ | 5–7 — Expansion / review | Re-plan when we get here      | later         |
+| #    | Phase                    | Session                       | Status        |
+| ---- | ------------------------ | ----------------------------- | ------------- |
+| 1    | 1 — Reliability          | Data safety (backup vs share) | done (PR #17) |
+| 2    | 1 — Reliability          | Scoring correctness           | done (PR #18) |
+| 3    | 1 — Reliability          | Time-budget modes             | done (PR #18) |
+| 4    | 1 — Reliability          | Enrichment polish             | done (PR #19) |
+| 5    | 2 — Recommendations      | Recommendation feedback       | done (PR #20) |
+| 6    | 2 — Recommendations      | Moods + saved presets         | done (PR #21) |
+| 7    | 3 — Continue playing     | Continue-playing dashboard    | done (PR #22) |
+| 8a   | 4 — Social discovery     | Borrowed shelf: foundations   | done (PR #24) |
+| 8a.1 | 4 — Social discovery     | Shelf integration fixes       | done (PR #25) |
+| 8b   | 4 — Social discovery     | Borrowed shelf: IGDB import   | todo          |
+| 8c   | 4 — Social discovery     | Borrowed shelf: borrowing UX  | todo          |
+| 9    | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
+| 10+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
 
 _On 2026-12-16 the borrowed shelf (8a–8c) was put ahead of co-op and library comparison, which
 moved to 9. Notes from earlier sessions that pointed at "session 8" for library comparison now say
@@ -327,6 +328,9 @@ find shared games without importing their data. Needs stable game identifiers in
 
 ### 10+. Later phases (re-plan before starting)
 
+- **4 — Social discovery, more:** recommend a game you and a friend both own; split co-op into
+  online and local (Steam's _Online Co-op_ and _Shared/Split Screen Co-op_ tags already tell
+  them apart, where a game has them); explain each skipped comparison match.
 - **5 — Library expansion:** tracker imports, Steam Deck compatibility, metadata correction and
   confidence (show sources, last refresh, allow corrections).
 - **6 — Long-term engagement:** activity snapshots (needed because cumulative playtime can't
@@ -824,5 +828,33 @@ For session 8b:
   rating, progress or `queue_position` already cover most of it).
 
 Suite after merging session 9 (PR #23): 654 tests (469 server, 185 web).
+
+### Session 8a.1 — Shelf integration fixes (PR #25)
+
+A post-merge review of PRs #23 and #24 found three places where older features hadn't learned
+about the shelf. All three reproduced, and each has a test that fails without its fix.
+
+- **Removing a shelf game left a gap in the shortlist.** Reordering swaps neighbours, so the game
+  below the gap couldn't move up. `removeFromShelf` now runs `compactQueue` in its transaction.
+  It is the only place that deletes a game row.
+- **A restore could put a disc back on the shelf with its borrowed date still set.** A backup
+  never clears with a null, and an on-the-shelf game carries no date. `planRestore` now clears
+  `borrowed_at` whenever the result isn't `borrowed`. The change is in the plan, so the preview
+  shows it and undo puts the date back.
+- **Settings ignored removed-from-shelf entries in a restore.** A backup holding only those
+  said "nothing to restore" and couldn't be applied, and other previews didn't list them. The
+  preview, its count, the apply summary and the undo message now include them.
+
+Not done, on purpose:
+
+- **Keeping the row when a game is removed from the shelf (soft delete).** _Friend doesn't have
+  it_ is for a disc that was never there, so there's rarely anything of yours on it: playing it
+  meant borrowing it, which means the friend has it. The button already asks first. A hidden row
+  would also have to be left out of every query, sync match and backup. Revisit if a real case
+  turns up.
+- The borrowing shortlist and the _Currently borrowed_ group the review suggested are already in
+  the 8c brief.
+
+Suite: 657 tests (471 server, 186 web).
 
 - Next is session 8b, the IGDB import for the borrowed shelf.

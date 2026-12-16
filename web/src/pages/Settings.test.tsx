@@ -703,6 +703,30 @@ describe("restore", () => {
     expect(screen.queryByRole("button", { name: "Undo last restore" })).not.toBeInTheDocument();
   });
 
+  it("offers a backup whose only change is the removed-from-shelf list, and says what it adds", async () => {
+    previewRestore.mockResolvedValue(
+      preview(0, {
+        shelfRemoved: { add: [{ title: "Wii Music", platform: "wii" }], drop: [] },
+      }),
+    );
+    restoreBackup.mockResolvedValue({
+      restored: 0,
+      unchanged: 0,
+      notFound: [],
+      recoveryFile: RECOVERY,
+      conflicts: [],
+      presetsRestored: 0,
+      shelfRemoved: 1,
+    });
+
+    const user = await pick();
+    const panel = await screen.findByRole("region", { name: "Restore preview" });
+    expect(panel).toHaveTextContent(/would change 1 removed-from-shelf entry\./);
+    expect(panel).toHaveTextContent("Wii Music (Wii): added to the removed-from-shelf list");
+    await user.click(screen.getByRole("button", { name: "Apply restore" }));
+    expect(await screen.findByText(/Restored 1 removed-from-shelf entry\./)).toBeInTheDocument();
+  });
+
   it("says which fields an undo left alone because you changed them since", async () => {
     previewRestore.mockResolvedValue(preview(1));
     restoreBackup.mockResolvedValue({
