@@ -34,7 +34,7 @@ what should I play right now?_
 | 8b   | 4 — Social discovery     | Borrowed shelf: IGDB import   | done (PR #26) |
 | 8c   | 4 — Social discovery     | Borrowed shelf: borrowing UX  | done (PR #27) |
 | 8b.1 | 4 — Social discovery     | Shelf fill: worldwide dates   | done (PR #28) |
-| 8b.2 | 4 — Social discovery     | Shelf fill: unrated switch    | in progress   |
+| 8b.2 | 4 — Social discovery     | Shelf fill: unrated switch    | done (PR #29) |
 | 9    | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
 | 10+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
 
@@ -1126,7 +1126,7 @@ European and Japanese discs dated worldwide. Most of the 75 that recognisably ar
 (Super Meat Boy and Gray Matter on the Wii were cancelled) have a worldwide release with no
 date, so leaving those in review was right.
 
-### Session 8b.2 — Shelf fill: Include unrated games
+### Session 8b.2 — Shelf fill: Include unrated games (PR #29)
 
 Asked for after the run above: 634 of the 1,464 had no rating at all, mostly budget titles, and
 unrated games were always added whatever the cutoff. You wanted them in only as a safety net, so
