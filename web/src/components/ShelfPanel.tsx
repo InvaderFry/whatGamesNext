@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, PLATFORM_LABEL, type ShelfImportPlan, type ShelfSummary } from "../api";
+import ShelfIgdbFill from "./ShelfIgdbFill";
 
 /** Titles named in a preview before the rest are summed up as a count. */
 const PREVIEW_TITLES_SHOWN = 12;
@@ -19,8 +20,11 @@ function sample(titles: string[]): string {
  * time.
  */
 export default function ShelfPanel({
+  igdbConfigured,
   onAdded,
 }: {
+  /** IGDB keys are set, so the shelf can be filled from IGDB as well as pasted. */
+  igdbConfigured: boolean;
   /** Games were added, so the page can offer to enrich them. */
   onAdded: (count: number) => void;
 }) {
@@ -95,7 +99,7 @@ export default function ShelfPanel({
       <p className="hint">
         Wii and GameCube discs a friend lends you. They stay out of your library, stats and
         recommendations until you turn on <b>Include borrowed shelf</b> on the Recommend page, or
-        borrow one. Paste titles one per line.
+        borrow one.
       </p>
       {summary && summary.borrowable + summary.borrowed > 0 && (
         <p className="hint">
@@ -104,6 +108,15 @@ export default function ShelfPanel({
           <a href="?view=library&availability=borrowable">See them in the Library</a>
         </p>
       )}
+      <ShelfIgdbFill
+        configured={igdbConfigured}
+        onApplied={(r) => {
+          setSummary(r);
+          if (r.added > 0) onAdded(r.added);
+        }}
+      />
+      <h4>Paste titles</h4>
+      <p className="hint">One title per line, for one console at a time.</p>
       <div className="row">
         <select
           aria-label="Console"

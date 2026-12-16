@@ -11,6 +11,17 @@ import {
   shelfCounts,
   ShelfError,
 } from "../lib/shelf.js";
+import {
+  applyShelfFill,
+  classifyCatalogue,
+  DEFAULT_MIN_RATING,
+  heldCatalogue,
+  holdCatalogue,
+  isValidMinRating,
+  planShelfFill,
+  StaleShelfPlanError,
+} from "../lib/shelfIgdb.js";
+import { fetchConsoleCatalogue, igdbConfigured } from "../sources/igdb.js";
 import { toApi } from "./library.js";
 
 export const shelfRouter = Router();
@@ -20,6 +31,9 @@ function handle(res: Response, work: () => unknown) {
     res.json(work());
   } catch (err) {
     if (err instanceof ShelfError) return res.status(err.status).json({ error: err.message });
+    if (err instanceof StaleShelfPlanError) {
+      return res.status(409).json({ error: err.message, plan: err.plan });
+    }
     throw err;
   }
 }
@@ -75,5 +89,84 @@ shelfRouter.post("/shelf/removed/:id/restore", (req, res) => {
   handle(res, () => {
     const game = restoreRemoved(Number(req.params.id));
     return { game: toApi(game), ...shelfCounts(), removedGames: listRemoved() };
+  });
+});
+
+/** The cutoff from a request body: absent means the default three stars. */
+function readMinRating(body: unknown): number {
+  const value = (body as { minRating?: unknown } | undefined)?.minRating;
+  if (value === undefined) return DEFAULT_MIN_RATING;
+  if (!isValidMinRating(value)) {
+    throw new ShelfError("minRating must be 20 to 100 in steps of 10 (1 to 5 stars)");
+  }
+  return value;
+}
+
+/**
+ * Fetch IGDB's whole Wii and GameCube catalogue and preview filling the shelf
+ * from it. A failed or partial fetch writes nothing and holds nothing, so it
+ * can simply be tried again.
+ */
+shelfRouter.post("/shelf/igdb/fetch", async (req, res) => {
+  let minRating: number;
+  try {
+    minRating = readMinRating(req.body);
+  } catch (err) {
+    return res.status(400).json({ error: (err as Error).message });
+  }
+  if (!igdbConfigured()) {
+    return res.status(400).json({
+      error: "Add your IGDB Client ID and Client Secret first, or paste titles instead.",
+    });
+  }
+  let games;
+  try {
+    games = await fetchConsoleCatalogue();
+  } catch (err) {
+    return res.status(502).json({
+      error: `IGDB didn't send the whole catalogue (${
+        err instanceof Error ? err.message : String(err)
+      }). Nothing changed; try again later, or paste titles instead.`,
+    });
+  }
+  const catalogue = classifyCatalogue(games);
+  const { id, fetchedAt } = holdCatalogue(catalogue);
+  handle(res, () => ({
+    fetchId: id,
+    fetchedAt,
+    plan: planShelfFill(catalogue, minRating),
+  }));
+});
+
+/** The same fetch at another cutoff, without asking IGDB again. */
+shelfRouter.post("/shelf/igdb/preview", (req, res) => {
+  handle(res, () => {
+    const catalogue = heldCatalogue((req.body as { fetchId?: unknown })?.fetchId);
+    return planShelfFill(catalogue, readMinRating(req.body));
+  });
+});
+
+shelfRouter.post("/shelf/igdb/apply", (req, res) => {
+  handle(res, () => {
+    const body = (req.body ?? {}) as {
+      fetchId?: unknown;
+      fingerprint?: unknown;
+      keepConsole?: unknown;
+    };
+    const catalogue = heldCatalogue(body.fetchId);
+    if (typeof body.fingerprint !== "string") {
+      throw new ShelfError("fingerprint is required: preview before applying");
+    }
+    const keep = body.keepConsole;
+    if (keep !== undefined && (!Array.isArray(keep) || keep.some((k) => typeof k !== "string"))) {
+      throw new ShelfError("keepConsole must be a list of keys from the preview");
+    }
+    const result = applyShelfFill(
+      catalogue,
+      readMinRating(req.body),
+      body.fingerprint,
+      (keep as string[] | undefined) ?? [],
+    );
+    return { ...result, ...shelfCounts(), removedGames: listRemoved() };
   });
 });

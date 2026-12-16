@@ -31,7 +31,7 @@ what should I play right now?_
 | 7    | 3 — Continue playing     | Continue-playing dashboard    | done (PR #22) |
 | 8a   | 4 — Social discovery     | Borrowed shelf: foundations   | done (PR #24) |
 | 8a.1 | 4 — Social discovery     | Shelf integration fixes       | done (PR #25) |
-| 8b   | 4 — Social discovery     | Borrowed shelf: IGDB import   | todo          |
+| 8b   | 4 — Social discovery     | Borrowed shelf: IGDB import   | done (PR #26) |
 | 8c   | 4 — Social discovery     | Borrowed shelf: borrowing UX  | todo          |
 | 9    | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
 | 10+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
@@ -858,3 +858,136 @@ Not done, on purpose:
 Suite: 657 tests (471 server, 186 web).
 
 - Next is session 8b, the IGDB import for the borrowed shelf.
+
+### Session 8b — Borrowed shelf: fill from IGDB (PR #26)
+
+**Built without a live IGDB response.** `api.igdb.com` answered from the sandbox (401 without a
+token), but there were no IGDB keys, so the plan's first job (record real responses for a WiiWare
+game, a Virtual Console game, a retail port, a Japan-only game and one with several editions)
+couldn't be done. The rules rest on IGDB's documentation and on hand-written fixtures in
+`server/src/lib/fixtures/igdbConsoleCatalogue.ts`, which say so at the top. **The first run with
+real keys should check the rules below against the Needs review list and a sample of what was
+added and left out, then replace the fixtures with recorded responses.**
+
+What the docs confirmed: `game_type` replaced `category` (same 0–14 list: main game … update);
+`version_parent`, `game_localizations` (name, region) and `alternative_names` (name, comment)
+exist; 4 requests a second. What they didn't show (the page was cut off for the fetch tool):
+platform ids, the release region ids and the page size. The code assumes Wii 5, GameCube 21,
+region 2 = North America, 8 = worldwide, and 500 a page.
+
+How IGDB is read (`lib/shelfIgdb.ts`, `classifyCatalogue`), per console, so a game on both is
+judged twice:
+
+- **Type:** main game, port, remake, remaster, expanded game and standalone expansion are in.
+  DLC, expansion, bundle, mod, episode, season, pack and update are out. A fork, or no type at
+  all, goes to Needs review. The newer `game_type.type` name is read first, then the number.
+- **Never released** (cancelled or rumoured): out.
+- **WiiWare / Virtual Console:** IGDB has no platform for either; both are filed as Wii. A
+  keyword matching "WiiWare" or "Virtual Console" rules a game out. So does a Wii release on an
+  entry that first came out before the Wii launched on a pre-GameCube system (NES, SNES, N64,
+  Mega Drive, Master System, TurboGrafx-16, Neo Geo, arcade, C64, MSX, Famicom), because a VC
+  release is a date on the original game's entry, while retail compilations get their own.
+  **This is the rule most likely to be wrong**, especially for WiiWare without the keyword. IGDB
+  has a `game_release_format` (physical or digital) on external games that might be a better
+  signal; check it on the first real run.
+- **North America:** a release date with that console and region 2. A date only for other
+  regions rules it out (Japan-only, or North America only on another console). Only a
+  worldwide date, or no date for the console, goes to Needs review.
+- **Title:** a North American localization, else an alternative name labelled American/US/North
+  American, else IGDB's name. IGDB's own name is kept as a second spelling for matching pasted
+  games.
+- **Rating:** critic, else player, rounded. Unrated games are added.
+
+What landed:
+
+- `fetchConsoleCatalogue` (sources/igdb.ts) pages `platforms = (5,21) & version_parent = null`
+  by id, 500 at a time, 300ms apart, retrying a 429 twice. Any failed page throws, and the route
+  answers 502 "Nothing changed".
+- `POST /api/shelf/igdb/fetch {minRating}` fetches, classifies and holds the catalogue in memory
+  (one at a time, by `fetchId`), and returns the plan. `/preview {fetchId, minRating}` re-plans
+  without asking IGDB again. `/apply {fetchId, minRating, fingerprint, keepConsole}` re-plans and
+  refuses with 409 and the new plan if the fingerprint moved. An expired `fetchId` is a 409 too.
+- **Plan:** added (with the unrated count), removed, kept despite the cutoff, already on the
+  shelf, owned on PC (keep the console version per game, keyed `platform:igdbId`), previously
+  removed, below the cutoff and Needs review, as in the brief. A game is matched to the shelf by
+  IGDB id and console, then by title on that console, so a pasted game is never added twice.
+- **Removal** only touches `shelf_source = 'igdb'` rows that are in the fetched catalogue, below
+  the new cutoff and unprotected. A game missing from the catalogue, or now classified
+  differently, is left alone. A cutoff removal isn't written to `shelf_removed`, so lowering the
+  cutoff brings the game back; _Friend doesn't have it_ still is.
+- **Protection:** pasted, borrowed now, `was_borrowed` (a new column, set on borrow and never
+  cleared; the migration sets it for discs borrowed at the time), status other than unplayed,
+  playtime, progress, notes, personal rating, finish date or a shortlist place.
+- **Inserts** carry the IGDB id, both ratings and the North American release date, so a new disc
+  shows its rating at once. Enrichment then looks a console game up by its IGDB id, or by title
+  on its own console only (`lookupIgdb`'s third argument), never as the PC entry.
+- **UI:** Settings → Borrowed shelf → Fill from IGDB, above Paste titles: a 1★–5★ half-star
+  cutoff (default 3★ = 60), Fetch from IGDB, the count table, sample titles, keep-console
+  checkboxes, a collapsible Needs review list with reasons, Apply and Cancel. Without keys it
+  points to pasting.
+
+Checked in Chromium on the demo library, 1280px and 390px, with the three IGDB endpoints
+answered in the browser by plans the real server code computed from the fixtures against the
+demo database: the unconfigured state, the fetching message, the preview, Needs review open, a
+cutoff change, and no console errors. The check moved the "add keys" hint from "under Settings"
+(you're already there) to "under API keys".
+
+Left alone, on purpose:
+
+- **One entry per console.** Twilight Princess comes in twice, once for each disc. That's what
+  the 8a model says (platform is part of a game's identity); merging them is a display question
+  for 8c if it grates.
+- **Needs review has no actions.** Pasting the title adds a disc the owner knows is there.
+- **The held catalogue lives in memory.** A restart between preview and Apply asks for a new
+  fetch.
+
+Fixed after PR review (InvaderFry/whatGamesNext#26). Each fix has a test that fails without it:
+
+- **A refresh could delete a game you'd hidden, marked Never recommend, given More/Less like
+  this, a difficulty override or a snooze.** Protection now includes everything a backup keeps
+  (`AUTHORED_FILTER`, exported from `lib/backup.ts` so the two lists can't drift), plus status,
+  playtime and a snooze. A preview made before you touched the game is refused at Apply, since
+  the game moves from removed to kept.
+- **Two IGDB entries that normalize alike could add and delete each other on alternate runs**
+  (_Example_ rated 40 and _Example: Deluxe Edition_ rated 90). A title now only claims a row
+  without an IGDB identity of its own (a pasted game, or one with no id), and removal needs the
+  same IGDB id. Two entries that spell the same are two games. Three identical runs, in either
+  order, settle after the first.
+- **A cutoff change whose preview failed left Apply on the old cutoff** while the select showed
+  the new one. Apply is now disabled until the preview matches the select, with a _Preview at
+  2★_ retry.
+- **A WiiWare or Virtual Console keyword ruled out the GameCube release too.** Those keywords
+  only apply to the Wii now.
+- **Pasted discs trusted an IGDB id from an old, unrestricted title search.** Enrichment only
+  looks up by id for `shelf_source = 'igdb'`; a pasted disc is searched again on its console,
+  and the new id replaces the old one.
+- **`was_borrowed` is in backups now** (version 6). A restore never clears it, and restoring a
+  borrowed disc sets it. Only undo takes it back off, because undo reverses a restore.
+- **Every removal is listed** in the preview, with its rating, not sampled.
+- **The preview counts what was left out, by reason**, to read the first real fetch against.
+- **The panel no longer promises "every retail disc"**: it says IGDB's data isn't perfect, and
+  points to Needs review and pasting.
+- **`igdb_id` is indexed.** The reviewer asked for a benchmark: planning 5,000 entries against
+  a shelf of 4,400 took 798ms without the index (one table scan per entry) and 26ms with it.
+  Apply plans twice, so it went from about 0.7s to 25ms.
+
+Pushed back on, from the same review:
+
+- **Recording real IGDB responses** still needs IGDB keys, which this environment doesn't have.
+  It stays the first job for whoever runs it with keys. The left-out counts are there to help.
+- **Positive proof of a physical release.** IGDB's `game_release_format` might give one, but
+  without a real response there's no telling which entries carry it. Guessing at its values
+  would be worse than the documented keyword and pre-GameCube rules.
+- **A "keep selected games" control in the removal list.** Shortlisting, borrowing or rating a
+  game already protects it, and the list says so. A second way to protect a game would be a
+  second flag to back up and explain.
+- **A benchmark as a test.** Timing tests are flaky on shared CI runners. The measurement is
+  recorded here, and the index carries a comment saying why it exists.
+
+For session 8c: `ShelfFillPlan` and `ShelfIgdbFill` are self-contained; the to-borrow list
+doesn't need them. `was_borrowed` is there if a reason line wants "borrowed before".
+
+Suite: 724 tests (529 server, 195 web).
+
+- Next is session 8c, the borrowing experience. Before it, or alongside it, a run of Fill from
+  IGDB with real keys should confirm the rules above.

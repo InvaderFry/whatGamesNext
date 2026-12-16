@@ -102,6 +102,10 @@ tab list (arrow keys, Home/End), and `prefers-reduced-motion` is respected.
   (Epic has no official library API).
 - **Other stores** (GOG, itch.io, Humble, physical…): paste titles in Settings → Other stores —
   one per line, or CSV with `title` and optional `playtime_hours` columns.
+- **Borrowed shelf** (a friend's Wii and GameCube discs): Settings → Borrowed shelf. Paste titles,
+  or with IGDB keys, **Fill from IGDB** with every retail disc released in North America above a
+  star cutoff. It previews before writing, and a refresh never removes a game you pasted, borrowed
+  or touched.
 - **Ratings, genres and tags**: [IGDB](https://www.igdb.com/api) (owned by Twitch; free for
   personal use) is the main source — critic and user ratings, genres, themes, keywords and game
   modes. It also knows each game's Steam id, which is how **Epic and pasted games get Steam's

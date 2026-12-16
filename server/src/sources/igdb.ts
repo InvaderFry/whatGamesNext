@@ -1,5 +1,6 @@
 import { getSetting } from "../lib/settings.js";
 import { bestMatch } from "../lib/match.js";
+import type { Platform } from "../db.js";
 
 /**
  * IGDB (igdb.com, owned by Twitch) — the primary source for ratings, genres
@@ -193,8 +194,14 @@ async function query<T>(endpoint: string, body: string): Promise<T> {
     cachedToken = null;
     res = await send(await getToken(clientId, clientSecret));
   }
-  if (!res.ok) throw new Error(`IGDB API error ${res.status}`);
+  if (!res.ok) throw new IgdbHttpError(res.status);
   return (await res.json()) as T;
+}
+
+export class IgdbHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`IGDB API error ${status}`);
+  }
 }
 
 /** Apicalypse strings are double-quoted; a title with a quote in it must not end one early. */
@@ -269,12 +276,28 @@ async function lookupBySteamAppid(appid: number): Promise<IgdbGame | null> {
   return games.find((g) => steamAppidOf(g) === appid) ?? null;
 }
 
-async function lookupByTitle(title: string): Promise<IgdbGame | null> {
+/**
+ * IGDB's platform ids for the two consoles on the borrowed shelf. Taken from
+ * IGDB's platform list (igdb.com/platforms/wii is 5, …/ngc is 21); the API
+ * docs themselves only give PlayStation 4's (48) as an example.
+ */
+export const IGDB_PLATFORM: Record<Exclude<Platform, "pc">, number> = { wii: 5, gamecube: 21 };
+
+async function lookupById(id: number): Promise<IgdbGame | null> {
+  const games = await query<IgdbGame[]>("games", `fields ${FIELDS}; where id = ${id}; limit 1;`);
+  return games[0] ?? null;
+}
+
+async function lookupByTitle(title: string, platform: Platform): Promise<IgdbGame | null> {
+  // A console game is only looked for on its console. Without this the Wii
+  // Resident Evil 4 picks up whichever entry the search ranks first, usually
+  // the PC remake, with its genres, cover and ratings.
+  const onConsole = platform === "pc" ? "" : ` & platforms = (${IGDB_PLATFORM[platform]})`;
   const games = await query<IgdbGame[]>(
     "games",
     // version_parent = null drops the "Deluxe Edition"-style duplicates, which
     // share the main game's name and would otherwise compete with it.
-    `search ${quote(title)}; fields ${FIELDS}; where version_parent = null; limit 10;`,
+    `search ${quote(title)}; fields ${FIELDS}; where version_parent = null${onConsole}; limit 10;`,
   );
   if (!games.length) return null;
   const idx = bestMatch(
@@ -300,9 +323,123 @@ async function lookupByTitle(title: string): Promise<IgdbGame | null> {
 export async function lookupIgdb(
   title: string,
   steamAppid: number | null,
+  console?: { platform: Platform; igdbId: number | null },
 ): Promise<IgdbGameData | null> {
   let game: IgdbGame | null = null;
-  if (steamAppid != null) game = await lookupBySteamAppid(steamAppid);
-  game ??= await lookupByTitle(title);
+  // A shelf game filled from IGDB already knows its entry, and that entry is
+  // the console release: no title guessing at all. A PC game's stored igdb_id
+  // came from a title search itself, so it isn't trusted the same way.
+  if (console?.igdbId != null) game = await lookupById(console.igdbId);
+  if (!game && steamAppid != null) game = await lookupBySteamAppid(steamAppid);
+  game ??= await lookupByTitle(title, console?.platform ?? "pc");
   return game ? toGameData(game) : null;
+}
+
+// --- The console catalogue, for filling the borrowed shelf (lib/shelfIgdb.ts).
+
+/** One IGDB game as the catalogue fetch asks for it. Every field is optional: IGDB leaves out what it doesn't know. */
+export interface IgdbCatalogueGame {
+  id: number;
+  name: string;
+  /** Expanded, the newer table that replaced `category`. */
+  game_type?: { id?: number; type?: string } | number;
+  /** Deprecated in favour of `game_type`, still sent for older entries. */
+  category?: number;
+  game_status?: { id?: number; status?: string } | number;
+  /** Deprecated in favour of `game_status`. */
+  status?: number;
+  aggregated_rating?: number;
+  rating?: number;
+  first_release_date?: number;
+  platforms?: number[];
+  release_dates?: Array<{
+    platform?: number;
+    /** Deprecated enum: 2 is North America, 8 worldwide. */
+    region?: number;
+    /** The table that replaced `region`, with the same ids. */
+    release_region?: { id?: number; region?: string } | number;
+    date?: number;
+  }>;
+  game_localizations?: Array<{ name?: string; region?: { name?: string; identifier?: string } }>;
+  alternative_names?: Array<{ name?: string; comment?: string }>;
+  keywords?: Array<{ name?: string }>;
+}
+
+const CATALOGUE_FIELDS = [
+  "name",
+  "game_type.type",
+  "category",
+  "game_status.status",
+  "status",
+  "aggregated_rating",
+  "rating",
+  "first_release_date",
+  "platforms",
+  "release_dates.platform",
+  "release_dates.region",
+  "release_dates.release_region.region",
+  "release_dates.date",
+  "game_localizations.name",
+  "game_localizations.region.name",
+  "game_localizations.region.identifier",
+  "alternative_names.name",
+  "alternative_names.comment",
+  "keywords.name",
+].join(",");
+
+/** IGDB's largest page. */
+const PAGE_SIZE = 500;
+/**
+ * A ceiling, not an estimate: the Wii and GameCube together have a few
+ * thousand IGDB entries, so 40 pages (20,000 games) only stops a paging bug
+ * from running forever.
+ */
+const MAX_PAGES = 40;
+/** IGDB allows four requests a second; a page every 300ms stays under it. */
+const PAGE_GAP_MS = 300;
+/** A 429 waits this long and tries the same page again, twice at most. */
+const RATE_LIMIT_WAIT_MS = 1000;
+const RATE_LIMIT_RETRIES = 2;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Every main entry IGDB lists on the Wii or the GameCube, page by page.
+ *
+ * All or nothing: any page that fails throws, and the caller reconciles
+ * nothing. A shelf refresh that saw only half the catalogue would otherwise
+ * read the missing half as "gone" (see lib/shelfIgdb.ts).
+ */
+export async function fetchConsoleCatalogue(
+  opts: { pageGapMs?: number; onPage?: (fetched: number) => void } = {},
+): Promise<IgdbCatalogueGame[]> {
+  const gap = opts.pageGapMs ?? PAGE_GAP_MS;
+  const ids = Object.values(IGDB_PLATFORM).join(",");
+  const all: IgdbCatalogueGame[] = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    if (page > 0 && gap > 0) await sleep(gap);
+    // Sorted by id so the pages don't shift under each other while paging.
+    const body =
+      `fields ${CATALOGUE_FIELDS}; where platforms = (${ids}) & version_parent = null; ` +
+      `sort id asc; limit ${PAGE_SIZE}; offset ${page * PAGE_SIZE};`;
+    let games: IgdbCatalogueGame[] | null = null;
+    for (let attempt = 0; games === null; attempt++) {
+      try {
+        games = await query<IgdbCatalogueGame[]>("games", body);
+      } catch (err) {
+        if (
+          !(err instanceof IgdbHttpError && err.status === 429) ||
+          attempt >= RATE_LIMIT_RETRIES
+        ) {
+          throw err;
+        }
+        await sleep(gap > 0 ? RATE_LIMIT_WAIT_MS : 0);
+      }
+    }
+    if (!Array.isArray(games)) throw new Error("IGDB answered with something other than a list");
+    all.push(...games);
+    opts.onPage?.(all.length);
+    if (games.length < PAGE_SIZE) return all;
+  }
+  throw new Error(`IGDB kept sending pages past ${MAX_PAGES * PAGE_SIZE} games; stopped`);
 }

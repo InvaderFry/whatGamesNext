@@ -35,7 +35,7 @@ beforeEach(() => {
 
 async function pasteAndPreview(text: string, console_ = "Wii") {
   const user = userEvent.setup();
-  render(<ShelfPanel onAdded={vi.fn()} />);
+  render(<ShelfPanel igdbConfigured={false} onAdded={vi.fn()} />);
   await user.selectOptions(screen.getByLabelText("Console"), console_);
   await user.type(screen.getByLabelText("Shelf titles, one per line"), text);
   await user.click(screen.getByRole("button", { name: "Preview" }));
@@ -54,7 +54,7 @@ describe("ShelfPanel", () => {
     importShelf.mockResolvedValue({ added: 2, keptAlongsidePc: 0, skipped: 1 });
     const onAdded = vi.fn();
     const user = userEvent.setup();
-    render(<ShelfPanel onAdded={onAdded} />);
+    render(<ShelfPanel igdbConfigured={false} onAdded={onAdded} />);
     await user.selectOptions(screen.getByLabelText("Console"), "GameCube");
     await user.type(screen.getByLabelText("Shelf titles, one per line"), "Metroid Prime");
     await user.click(screen.getByRole("button", { name: "Preview" }));
@@ -112,7 +112,7 @@ describe("ShelfPanel", () => {
       game: {} as never,
     });
     const user = userEvent.setup();
-    render(<ShelfPanel onAdded={vi.fn()} />);
+    render(<ShelfPanel igdbConfigured={false} onAdded={vi.fn()} />);
 
     await user.click(await screen.findByText("Removed from the shelf (1)"));
     await user.click(screen.getByRole("button", { name: "Put Wii Music back on the shelf" }));

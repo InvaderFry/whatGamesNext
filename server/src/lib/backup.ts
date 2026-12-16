@@ -39,14 +39,15 @@ import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
  * 2 added `never_recommend` and `taste_feedback`; 3 added `presets`, your saved
  * Recommend configurations. Version 4 adds manual progress. Version 5 adds the
  * borrowed shelf: each game's `platform`, whether it's borrowed, and the games
- * you took off the shelf (`shelfRemoved`, JSON only, like presets). Presets are JSON only:
+ * you took off the shelf (`shelfRemoved`, JSON only, like presets). Version 6 adds
+ * `was_borrowed`, which keeps a disc you once borrowed safe from an IGDB refresh. Presets are JSON only:
  * a CSV is one row per game, and has
  * nowhere to put them. Older files still restore (anything missing means
  * "leave alone"); this build refuses anything newer, so an older build refuses
  * a newer file by saying "update the app" rather than "a backup doesn't have a
  * column called…".
  */
-export const BACKUP_VERSION = 5;
+export const BACKUP_VERSION = 6;
 
 /**
  * What a file says it is. A backup and a library export both carry titles,
@@ -99,6 +100,8 @@ export interface BackupGame {
   /** Borrowed or back on the shelf. Only a shelf game is ever anything but owned. */
   ownership: Ownership | null;
   borrowed_at: string | null;
+  /** Borrowed at some point, even if it's back on the shelf now. Never cleared by a restore. */
+  was_borrowed: 0 | 1 | null;
   /**
    * Recovery files only: each field one restore changed, as it was before
    * (`from`) and as the restore left it (`to`). The authored fields above are
@@ -187,6 +190,7 @@ const COLUMNS: Exclude<keyof BackupGame, "revert">[] = [
   "taste_feedback",
   "ownership",
   "borrowed_at",
+  "was_borrowed",
 ];
 
 /** Fields a restore writes back. The rest are only there to find the row. */
@@ -204,6 +208,7 @@ const AUTHORED = [
   "taste_feedback",
   "ownership",
   "borrowed_at",
+  "was_borrowed",
 ] as const satisfies readonly (keyof BackupGame)[];
 
 const STATUSES: GameRow["status"][] = ["unplayed", "playing", "finished", "abandoned"];
@@ -216,7 +221,7 @@ const STATUSES: GameRow["status"][] = ["unplayed", "playing", "finished", "aband
  * two hours on it, and `status_changed_at` is written only by the PATCH route,
  * so a value there is what marks a status as yours.
  */
-const AUTHORED_FILTER = `
+export const AUTHORED_FILTER = `
   status_changed_at IS NOT NULL
   OR finished_at IS NOT NULL
   OR personal_rating IS NOT NULL
@@ -228,6 +233,7 @@ const AUTHORED_FILTER = `
   OR never_recommend = 1
   OR taste_feedback IS NOT NULL
   OR borrowed_at IS NOT NULL
+  OR was_borrowed = 1
 `;
 
 export function exportBackup(): Backup {
@@ -339,6 +345,12 @@ function toBackupGame(raw: Record<string, unknown>): BackupGame {
     taste_feedback: feedback as -1 | 1 | null,
     ownership,
     borrowed_at: asText(raw.borrowed_at),
+    was_borrowed:
+      raw.was_borrowed == null || raw.was_borrowed === ""
+        ? null
+        : asNumber(raw.was_borrowed, "was_borrowed", title)
+          ? 1
+          : 0,
   };
 }
 
@@ -705,6 +717,10 @@ export function planRestore(backup: Backup): RestorePlan {
       }
     } else {
       for (const field of AUTHORED) target[field] = entry[field] ?? current[field];
+      // Once borrowed stays borrowed: an older file's 0 doesn't undo a borrow
+      // made since, and a file that says borrowed is a borrow. Only undo,
+      // above, can take the flag back off, because it's reversing a restore.
+      if (current.was_borrowed === 1 || target.ownership === "borrowed") target.was_borrowed = 1;
     }
     // The two travel together. A file that says "on the shelf" carries no
     // date, and a null never clears, so without this a game restored to the

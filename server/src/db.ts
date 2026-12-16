@@ -91,6 +91,12 @@ export interface GameRow {
   borrowed_at: string | null;
   /** Null for every game that isn't on the shelf. */
   shelf_source: ShelfSource | null;
+  /**
+   * Set the first time the disc comes home and never cleared, unlike
+   * borrowed_at. A game you once borrowed is yours to keep track of, so an
+   * IGDB refresh never removes it (lib/shelfIgdb.ts).
+   */
+  was_borrowed: 0 | 1;
 }
 
 let db: Database.Database | null = null;
@@ -165,7 +171,8 @@ const GAMES_DDL = `
       ownership TEXT NOT NULL DEFAULT 'owned'
         CHECK (ownership IN ('owned','borrowable','borrowed')),
       borrowed_at TEXT,
-      shelf_source TEXT CHECK (shelf_source IS NULL OR shelf_source IN ('igdb','pasted'))
+      shelf_source TEXT CHECK (shelf_source IS NULL OR shelf_source IN ('igdb','pasted')),
+      was_borrowed INTEGER NOT NULL DEFAULT 0
     );
 `;
 
@@ -182,6 +189,10 @@ const GAMES_INDEXES = `
     CREATE INDEX IF NOT EXISTS idx_games_steam_appid ON games(steam_appid);
     CREATE INDEX IF NOT EXISTS idx_games_epic_app ON games(epic_app_name);
     CREATE INDEX IF NOT EXISTS idx_games_ownership ON games(ownership);
+    -- Fill from IGDB looks every catalogue entry up by id: without this, a
+    -- plan against a full shelf scans the table once per entry (0.8s for
+    -- 5,000 entries against 4,400 rows; measured, see the 8b notes).
+    CREATE INDEX IF NOT EXISTS idx_games_igdb ON games(igdb_id);
 `;
 
 function columnsOf(db: Database.Database, table: string): string[] {
@@ -272,6 +283,12 @@ function migrate(db: Database.Database) {
     db.exec("ALTER TABLE games ADD COLUMN ownership TEXT NOT NULL DEFAULT 'owned'");
   if (!cols.includes("borrowed_at")) db.exec("ALTER TABLE games ADD COLUMN borrowed_at TEXT");
   if (!cols.includes("shelf_source")) db.exec("ALTER TABLE games ADD COLUMN shelf_source TEXT");
+  if (!cols.includes("was_borrowed")) {
+    db.exec("ALTER TABLE games ADD COLUMN was_borrowed INTEGER NOT NULL DEFAULT 0");
+    // A disc at home now has been borrowed. One already returned can't be
+    // told apart from one never borrowed, which is why the column exists.
+    db.exec("UPDATE games SET was_borrowed = 1 WHERE ownership = 'borrowed'");
+  }
 
   // Older shapes that need the table rebuilt: a store CHECK without 'gog' (only
   // steam/epic/both) or without 'shelf', and one where normalized_title was UNIQUE.
