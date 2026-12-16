@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { feedbackForApi, isSetAside } from "../lib/feedback.js";
-import { listGames } from "../lib/library.js";
+import { listGames, PLATFORM_FILTERS, type PlatformFilter } from "../lib/library.js";
 import { computeFamiliarity, MOODS, type Mood } from "../lib/mood.js";
 import { boundedNumber } from "../lib/params.js";
 import { computeTasteProfile } from "../lib/taste.js";
@@ -107,7 +107,14 @@ recommendRouter.get("/recommend", (req, res) => {
     weights[k] = boundedNumber(q[`w_${k}`], { ...WEIGHT_BOUNDS, fallback: DEFAULT_WEIGHTS[k] });
   }
 
+  // Borrowable shelf games are only offered when the page's switch is on: a
+  // disc at a friend's house is a different kind of evening from one already
+  // here. Borrowed games are yours while they're here, so they're always in.
   const games = listGames({
+    availability: q.shelf === "1" ? "all" : "mine",
+    platform: PLATFORM_FILTERS.includes(q.platform as PlatformFilter)
+      ? (q.platform as PlatformFilter)
+      : undefined,
     genre: typeof q.genre === "string" ? q.genre : undefined,
     tag: typeof q.tag === "string" ? q.tag : undefined,
     maxDifficulty: boundedNumber(q.maxDifficulty, DIFFICULTY_BOUNDS) ?? undefined,

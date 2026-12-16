@@ -3,7 +3,28 @@ import fs from "node:fs";
 import path from "node:path";
 import { env } from "./env.js";
 
-export type Store = "steam" | "epic" | "both" | "gog" | "itch" | "other";
+export type Store = "steam" | "epic" | "both" | "gog" | "itch" | "other" | "shelf";
+
+/**
+ * What a game runs on. Every store the app syncs is PC, so `pc` is what every
+ * row was before the borrowed shelf existed. The console is kept per game even
+ * though the filters offer Wii + GameCube as one choice: the owner plays both
+ * on a Wii, but a card can still say which disc it is.
+ */
+export type Platform = "pc" | "wii" | "gamecube";
+export const PLATFORMS: Platform[] = ["pc", "wii", "gamecube"];
+export const CONSOLE_PLATFORMS: Platform[] = ["wii", "gamecube"];
+
+/**
+ * Whether the owner has the game. `borrowable` is on a friend's shelf and has
+ * to be fetched; `borrowed` is at the owner's place now, so it's treated as
+ * theirs until it goes back. Only shelf rows are ever anything but `owned`.
+ */
+export type Ownership = "owned" | "borrowable" | "borrowed";
+export const OWNERSHIPS: Ownership[] = ["owned", "borrowable", "borrowed"];
+
+/** How a game got onto the shelf. A refresh from IGDB (session 8b) only ever removes its own. */
+export type ShelfSource = "igdb" | "pasted";
 
 export interface GameRow {
   id: number;
@@ -64,6 +85,12 @@ export interface GameRow {
   snoozed_until: string | null;
   never_recommend: 0 | 1;
   taste_feedback: -1 | 1 | null;
+  platform: Platform;
+  ownership: Ownership;
+  /** When the disc came home; cleared when it goes back. */
+  borrowed_at: string | null;
+  /** Null for every game that isn't on the shelf. */
+  shelf_source: ShelfSource | null;
 }
 
 let db: Database.Database | null = null;
@@ -77,7 +104,7 @@ export function getDb(): Database.Database {
   return db;
 }
 
-const STORE_CHECK = "store IN ('steam','epic','both','gog','itch','other')";
+const STORE_CHECK = "store IN ('steam','epic','both','gog','itch','other','shelf')";
 
 /**
  * The current shape of the games table, in one place so a rebuild can recreate
@@ -133,7 +160,12 @@ const GAMES_DDL = `
       recent_seen_at TEXT,
       snoozed_until TEXT,
       never_recommend INTEGER NOT NULL DEFAULT 0,
-      taste_feedback INTEGER CHECK (taste_feedback IS NULL OR taste_feedback IN (-1, 1))
+      taste_feedback INTEGER CHECK (taste_feedback IS NULL OR taste_feedback IN (-1, 1)),
+      platform TEXT NOT NULL DEFAULT 'pc' CHECK (platform IN ('pc','wii','gamecube')),
+      ownership TEXT NOT NULL DEFAULT 'owned'
+        CHECK (ownership IN ('owned','borrowable','borrowed')),
+      borrowed_at TEXT,
+      shelf_source TEXT CHECK (shelf_source IS NULL OR shelf_source IN ('igdb','pasted'))
     );
 `;
 
@@ -149,6 +181,7 @@ const GAMES_INDEXES = `
     CREATE INDEX IF NOT EXISTS idx_games_norm ON games(normalized_title);
     CREATE INDEX IF NOT EXISTS idx_games_steam_appid ON games(steam_appid);
     CREATE INDEX IF NOT EXISTS idx_games_epic_app ON games(epic_app_name);
+    CREATE INDEX IF NOT EXISTS idx_games_ownership ON games(ownership);
 `;
 
 function columnsOf(db: Database.Database, table: string): string[] {
@@ -191,6 +224,19 @@ function migrate(db: Database.Database) {
       name TEXT NOT NULL UNIQUE COLLATE NOCASE,
       config TEXT NOT NULL
     );
+    -- Games taken off the borrowed shelf because the friend doesn't have them
+    -- (lib/shelf.ts). The row itself is deleted; this is what stops a re-paste
+    -- or an IGDB refresh bringing it straight back. Matched on the IGDB id
+    -- when there is one, otherwise on the title within the same console.
+    CREATE TABLE IF NOT EXISTS shelf_removed (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      normalized_title TEXT NOT NULL,
+      platform TEXT NOT NULL,
+      igdb_id INTEGER,
+      shelf_source TEXT NOT NULL,
+      removed_at TEXT NOT NULL
+    );
   `);
 
   // Older databases: add columns introduced after the initial schema. This runs
@@ -217,13 +263,22 @@ function migrate(db: Database.Database) {
   for (const col of ["igdb_critic_rating", "igdb_user_rating", "igdb_id", "steam_link_appid"]) {
     if (!cols.includes(col)) db.exec(`ALTER TABLE games ADD COLUMN ${col} INTEGER`);
   }
+  // Every game before the shelf was a PC game you owned, which is what the
+  // defaults say. The store CHECK below gains 'shelf', so the rebuild that
+  // follows puts the CHECKs on these columns too.
+  if (!cols.includes("platform"))
+    db.exec("ALTER TABLE games ADD COLUMN platform TEXT NOT NULL DEFAULT 'pc'");
+  if (!cols.includes("ownership"))
+    db.exec("ALTER TABLE games ADD COLUMN ownership TEXT NOT NULL DEFAULT 'owned'");
+  if (!cols.includes("borrowed_at")) db.exec("ALTER TABLE games ADD COLUMN borrowed_at TEXT");
+  if (!cols.includes("shelf_source")) db.exec("ALTER TABLE games ADD COLUMN shelf_source TEXT");
 
-  // Two older shapes need the table rebuilt: one where the store CHECK only
-  // allowed steam/epic/both, and one where normalized_title was UNIQUE.
+  // Older shapes that need the table rebuilt: a store CHECK without 'gog' (only
+  // steam/epic/both) or without 'shelf', and one where normalized_title was UNIQUE.
   const schema = db
     .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'games'")
     .get() as { sql: string };
-  const staleStoreCheck = !schema.sql.includes("'gog'");
+  const staleStoreCheck = !schema.sql.includes("'shelf'");
   const uniqueTitle = /normalized_title\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i.test(schema.sql);
   if (staleStoreCheck || uniqueTitle) rebuildGamesTable(db);
 

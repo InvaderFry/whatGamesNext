@@ -316,6 +316,36 @@ describe("IGDB + Steam, with RAWG as the backup", () => {
     expect(g.cover_url).toContain("/apps/1145360/");
   });
 
+  it("never takes a shelf disc's reviews from the PC version on Steam", async () => {
+    useIgdb();
+    seed([{ title: "Hades", store: "shelf" }]);
+    getDb().exec("UPDATE games SET platform = 'wii', ownership = 'borrowable'");
+    lookupIgdb.mockResolvedValue(HADES_IGDB);
+
+    await runQueue();
+
+    expect(fetchStoreDetails).not.toHaveBeenCalled();
+    expect(fetchReviewSummary).not.toHaveBeenCalled();
+    expect(row("Hades")).toMatchObject({ steam_link_appid: null, enrich_status: "done" });
+    expect(row("Hades").cover_url ?? "").not.toContain("/apps/");
+  });
+
+  it("enriches your own games before borrowable shelf games", async () => {
+    seed([{ title: "Wii Sports", store: "shelf" }, { title: "Hades" }]);
+    getDb().exec(
+      "UPDATE games SET platform = 'wii', ownership = 'borrowable' WHERE store = 'shelf'",
+    );
+    const order: string[] = [];
+    lookupHltb.mockImplementation(async (title: string) => {
+      order.push(title);
+      return null;
+    });
+
+    await runQueue();
+
+    expect(order).toEqual(["Hades", "Wii Sports"]);
+  });
+
   it("uses the stored Steam link for an exact IGDB match on the next run", async () => {
     useIgdb();
     seed([{ title: "Hades", store: "epic" }]);

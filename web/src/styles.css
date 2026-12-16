@@ -493,6 +493,36 @@ button.btn:disabled {
 .card .feedback + .controls {
   margin-top: 0;
 }
+/* Borrow / Return sit above the feedback row, so whichever comes first takes
+   the push to the bottom of the card. */
+.card .shelf-actions {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+}
+.card .shelf-actions + .feedback,
+.card .shelf-actions + .controls {
+  margin-top: 0;
+}
+.card .shelf-actions button {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.card .shelf-actions button:first-child {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.card .shelf-actions button:hover {
+  color: var(--text);
+}
 .card .feedback button {
   background: none;
   border: 1px solid var(--border);
@@ -623,7 +653,8 @@ button.btn:disabled {
   margin: 2px 0;
   overflow-wrap: anywhere;
 }
-.settings-card label.check {
+.settings-card label.check,
+.shelf-controls label.check {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -967,6 +998,43 @@ button.btn:disabled {
   width: 100%;
   accent-color: var(--accent);
   height: 6px;
+}
+
+/* The Recommend page's platform choice and shelf switch: one quiet row under
+   the moods, not another set of chips competing with them. */
+.shelf-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin: 4px 0 12px;
+  color: var(--text-dim);
+}
+
+.shelf-panel .restore-preview ul {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+}
+.shelf-removed {
+  margin-top: 10px;
+  font-size: 13px;
+}
+.shelf-removed summary {
+  cursor: pointer;
+  color: var(--text-dim);
+}
+.shelf-removed ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.shelf-removed li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
 }
 
 .friends {

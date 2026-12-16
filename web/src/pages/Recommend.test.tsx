@@ -18,6 +18,7 @@ vi.mock("../api", async (importOriginal) => {
       savePreset: vi.fn(),
       deletePreset: vi.fn(),
       restoreBuiltinPresets: vi.fn(),
+      shelf: vi.fn(),
     },
   };
 });
@@ -28,6 +29,7 @@ const presets = vi.mocked(api.presets);
 const savePreset = vi.mocked(api.savePreset);
 const deletePreset = vi.mocked(api.deletePreset);
 const restoreBuiltinPresets = vi.mocked(api.restoreBuiltinPresets);
+const shelf = vi.mocked(api.shelf);
 
 function config(over: Partial<PresetConfig> = {}): PresetConfig {
   return {
@@ -39,6 +41,8 @@ function config(over: Partial<PresetConfig> = {}): PresetConfig {
     tag: "",
     maxDifficulty: null,
     mood: null,
+    platform: "",
+    includeShelf: false,
     ...over,
   };
 }
@@ -61,6 +65,8 @@ const BUILTINS: Preset[] = [
 beforeEach(() => {
   recommend.mockReset();
   facets.mockReset();
+  shelf.mockReset();
+  shelf.mockResolvedValue({ borrowable: 0, borrowed: 0, removed: 0, removedGames: [] });
   recommend.mockResolvedValue({
     mode: "play-next",
     count: 1,
@@ -579,5 +585,62 @@ describe("presets", () => {
     await user.click(screen.getByRole("button", { name: "Restore built-ins" }));
     expect(await screen.findByRole("button", { name: "Weeknight" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Restore built-ins" })).toBeNull();
+  });
+});
+
+describe("the borrowed shelf", () => {
+  const lastParams = () => recommend.mock.lastCall![0];
+
+  it("hides the platform and shelf controls when there's no shelf", async () => {
+    render(<Recommend />);
+    await screen.findByText("Hades");
+    expect(screen.queryByLabelText("Platform")).toBeNull();
+    expect(screen.queryByLabelText("Include borrowed shelf")).toBeNull();
+    expect(lastParams().get("shelf")).toBeNull();
+  });
+
+  it("asks for borrowable games and one platform only when told to", async () => {
+    shelf.mockResolvedValue({ borrowable: 4, borrowed: 1, removed: 0, removedGames: [] });
+    const user = userEvent.setup();
+    render(<Recommend />);
+    const box = await screen.findByLabelText("Include borrowed shelf");
+    expect(box).not.toBeChecked();
+
+    await user.click(box);
+    await waitFor(() => expect(lastParams().get("shelf")).toBe("1"));
+    await user.selectOptions(screen.getByLabelText("Platform"), "Wii + GameCube");
+    await waitFor(() => expect(lastParams().get("platform")).toBe("console"));
+  });
+
+  it("offers to include the shelf when nothing borrowed fits Wii + GameCube", async () => {
+    shelf.mockResolvedValue({ borrowable: 4, borrowed: 0, removed: 0, removedGames: [] });
+    recommend.mockResolvedValue({ mode: "play-next", count: 0, total: 0, results: [] });
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await user.selectOptions(await screen.findByLabelText("Platform"), "Wii + GameCube");
+
+    await user.click(await screen.findByRole("button", { name: "Include the borrowed shelf" }));
+    expect(screen.getByLabelText("Include borrowed shelf")).toBeChecked();
+    await waitFor(() => expect(lastParams().get("shelf")).toBe("1"));
+  });
+
+  it("saves and applies the shelf settings with a preset", async () => {
+    shelf.mockResolvedValue({ borrowable: 4, borrowed: 0, removed: 0, removedGames: [] });
+    const consoleNight: Preset = {
+      name: "Console night",
+      builtin: false,
+      config: config({ platform: "console", includeShelf: true }),
+    };
+    presets.mockResolvedValue({ presets: [...BUILTINS, consoleNight], hiddenBuiltins: 0 });
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await user.click(await screen.findByRole("button", { name: "Console night" }));
+
+    expect(screen.getByLabelText("Include borrowed shelf")).toBeChecked();
+    expect(screen.getByLabelText("Platform")).toHaveValue("console");
+    await waitFor(() => {
+      expect(lastParams().get("shelf")).toBe("1");
+      expect(lastParams().get("platform")).toBe("console");
+    });
   });
 });

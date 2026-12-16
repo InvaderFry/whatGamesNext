@@ -1,6 +1,15 @@
 import { Router } from "express";
 import { getDb, type GameRow } from "../db.js";
-import { listGames, countGames, type GameFilters, type SortKey } from "../lib/library.js";
+import {
+  listGames,
+  countGames,
+  AVAILABILITIES,
+  PLATFORM_FILTERS,
+  type Availability,
+  type GameFilters,
+  type PlatformFilter,
+  type SortKey,
+} from "../lib/library.js";
 import { feedbackForApi, snoozeUntil, SNOOZE_PERIODS, type SnoozePeriod } from "../lib/feedback.js";
 import { boundedNumber } from "../lib/params.js";
 import { remainingHours } from "../lib/time.js";
@@ -44,7 +53,7 @@ const SORT_KEYS: SortKey[] = [
   "steam_reviews",
 ];
 
-function toApi(g: GameRow) {
+export function toApi(g: GameRow) {
   return {
     ...g,
     remaining_hours: remainingHours(g),
@@ -64,7 +73,9 @@ const STALLED = 90 * DAY;
 libraryRouter.get("/continue", (_req, res) => {
   const now = Date.now();
   const order = { recent: 0, ongoing: 1, stalled: 2 };
-  const games = listGames({ status: "playing" })
+  // Mine, not all: a game handed back unfinished keeps its Playing status for
+  // next time, but it isn't in the house to continue.
+  const games = listGames({ status: "playing", availability: "mine" })
     .map((g) => {
       const last = g.last_played_at ? Date.parse(g.last_played_at) : 0;
       const seen = g.recent_seen_at ? Date.parse(g.recent_seen_at) : 0;
@@ -92,6 +103,14 @@ libraryRouter.get("/games", (req, res) => {
   const q = req.query;
   const filters: GameFilters = {
     store: typeof q.store === "string" ? q.store : undefined,
+    // An unknown value is ignored rather than refused, like the other filters:
+    // a stale bookmark should still list games.
+    platform: PLATFORM_FILTERS.includes(q.platform as PlatformFilter)
+      ? (q.platform as PlatformFilter)
+      : undefined,
+    availability: AVAILABILITIES.includes(q.availability as Availability)
+      ? (q.availability as Availability)
+      : undefined,
     status: typeof q.status === "string" ? q.status : undefined,
     genre: typeof q.genre === "string" ? q.genre : undefined,
     tag: typeof q.tag === "string" ? q.tag : undefined,

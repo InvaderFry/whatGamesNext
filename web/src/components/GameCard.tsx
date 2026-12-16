@@ -3,6 +3,7 @@ import {
   api,
   difficultyLabel,
   formatPlaytime,
+  PLATFORM_LABEL,
   STORE_LABEL,
   type Activity,
   type Game,
@@ -72,6 +73,18 @@ function localToday(): string {
  * 0201, each a complete and valid date as far as the input is concerned.
  */
 const EARLIEST_FINISH = "1970-01-01";
+
+/** The store badge, which for a shelf game says which console and where the disc is. */
+function storeBadge(game: Game): string {
+  if (game.store !== "shelf") return STORE_LABEL[game.store];
+  const where = game.ownership === "borrowed" ? "borrowed" : "on the shelf";
+  return `${PLATFORM_LABEL[game.platform]} · ${where}`;
+}
+
+/** Whole days since `iso`, for "borrowed 5 days ago". */
+function daysSince(iso: string): number {
+  return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000));
+}
 
 function ratingClass(r: number | null): string {
   if (r == null) return "";
@@ -169,6 +182,69 @@ export default function GameCard({
     void setAside({ snooze: period }, message, { snooze: null });
   }
 
+  /**
+   * Borrow or return, then reload the page: either can move the card in or
+   * out of what the page is showing (Continue playing, the default
+   * recommendations), so a local update alone could leave it stranded.
+   */
+  async function shelfAction(work: () => Promise<Game>): Promise<boolean> {
+    setBusy(true);
+    try {
+      setGame(await work());
+      setError(null);
+      onChanged?.();
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Update failed");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** A status change, which on a borrowed disc that's now done offers to hand it back. */
+  async function setStatus(status: string) {
+    if (!(await patch({ status }))) return;
+    if (game.ownership === "borrowed" && (status === "finished" || status === "abandoned")) {
+      const { id, title } = game;
+      toast(`${title} is ${status}. Return it too?`, {
+        label: "Return it",
+        onClick: () => {
+          api
+            .returnGame(id)
+            .then((updated) => {
+              setGame(updated);
+              onChanged?.();
+            })
+            .catch((err: unknown) =>
+              toast(`Couldn't return ${title}: ${err instanceof Error ? err.message : err}`),
+            );
+        },
+      });
+    }
+  }
+
+  async function removeFromShelf() {
+    const yours =
+      game.status !== "unplayed" ||
+      game.notes ||
+      game.personal_rating != null ||
+      game.progress_pct != null;
+    const ask = yours
+      ? `Remove ${game.title} from the borrowed shelf? Its status, rating and notes go with it.`
+      : `Remove ${game.title} from the borrowed shelf? It won't come back if you paste it again.`;
+    if (!window.confirm(ask)) return;
+    setBusy(true);
+    try {
+      await api.removeFromShelf(game.id);
+      toast(`${game.title} removed from the shelf. Settings → Borrowed shelf can put it back.`);
+      onChanged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't remove it");
+      setBusy(false);
+    }
+  }
+
   const snoozeLabel = describeSnooze(game.snoozed_until);
 
   return (
@@ -237,7 +313,14 @@ export default function GameCard({
         {breakdown && <div className="breakdown">why: {describeBreakdown(breakdown)}</div>}
         {error && <div className="card-error">{error}</div>}
         <div className="badges">
-          <span className="badge store">{STORE_LABEL[game.store]}</span>
+          <span className="badge store">{storeBadge(game)}</span>
+          {game.ownership === "borrowed" && game.borrowed_at && (
+            <span className="badge" title="Borrowed on">
+              {daysSince(game.borrowed_at) === 0
+                ? "borrowed today"
+                : `borrowed ${daysSince(game.borrowed_at)}d ago`}
+            </span>
+          )}
           {/* Your own score is shown as itself rather than folded into the
               critic badge, even though it's what the ranking now uses. */}
           {game.personal_rating != null && (
@@ -399,6 +482,37 @@ export default function GameCard({
             </a>
           </div>
         )}
+        {game.store === "shelf" && (
+          <div className="shelf-actions" role="group" aria-label={`Borrowing ${game.title}`}>
+            {game.ownership === "borrowed" ? (
+              <button
+                disabled={busy}
+                aria-label={`Return ${game.title}`}
+                title="It's gone back to your friend. Status and progress are kept for next time."
+                onClick={() => void shelfAction(() => api.returnGame(game.id))}
+              >
+                ↩ Return it
+              </button>
+            ) : (
+              <button
+                disabled={busy}
+                aria-label={`Borrow ${game.title}`}
+                title="The disc is at your place now. It doesn't change the play status."
+                onClick={() => void shelfAction(() => api.borrowGame(game.id))}
+              >
+                📀 Borrow it
+              </button>
+            )}
+            <button
+              disabled={busy}
+              aria-label={`Remove ${game.title} from the borrowed shelf`}
+              title="Take it off the shelf for good: your friend doesn't have this one"
+              onClick={() => void removeFromShelf()}
+            >
+              Friend doesn&rsquo;t have it
+            </button>
+          </div>
+        )}
         {feedback && (
           <div className="feedback" role="group" aria-label={`Feedback on ${game.title}`}>
             <button
@@ -446,9 +560,13 @@ export default function GameCard({
                 aria-label={`Already completed ${game.title}`}
                 title="Mark it finished"
                 onClick={() =>
-                  void setAside({ status: "finished" }, `${game.title} marked finished.`, {
-                    status: game.status,
-                  })
+                  void setAside(
+                    { status: "finished" },
+                    game.ownership === "borrowed"
+                      ? `${game.title} marked finished. Return it from the Library when it goes back.`
+                      : `${game.title} marked finished.`,
+                    { status: game.status },
+                  )
                 }
               >
                 Completed
@@ -477,7 +595,7 @@ export default function GameCard({
           <select
             value={game.status}
             disabled={busy}
-            onChange={(e) => void patch({ status: e.target.value })}
+            onChange={(e) => void setStatus(e.target.value)}
             title="Play status"
             aria-label={`Play status for ${game.title}`}
           >

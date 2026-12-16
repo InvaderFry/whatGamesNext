@@ -29,8 +29,16 @@ what should I play right now?_
 | 5   | 2 — Recommendations      | Recommendation feedback       | done (PR #20) |
 | 6   | 2 — Recommendations      | Moods + saved presets         | done (PR #21) |
 | 7   | 3 — Continue playing     | Continue-playing dashboard    | done (PR #22) |
-| 8   | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
-| 9+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
+| 8a  | 4 — Social discovery     | Borrowed shelf: foundations   | done (PR #24) |
+| 8b  | 4 — Social discovery     | Borrowed shelf: IGDB import   | todo          |
+| 8c  | 4 — Social discovery     | Borrowed shelf: borrowing UX  | todo          |
+| 9   | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
+| 10+ | 5–7 — Expansion / review | Re-plan when we get here      | later         |
+
+_On 2026-12-16 the borrowed shelf (8a–8c) was put ahead of co-op and library comparison, which
+moved to 9. Notes from earlier sessions that pointed at "session 8" for library comparison now say
+session 9. Session 9 had already been built in parallel and merged first (PR #23), so the next
+session is 8b._
 
 ## Decisions made
 
@@ -45,6 +53,12 @@ what should I play right now?_
 - **Local and private:** everything stays local. Friend comparison works by exchanging export files
   by hand, with no accounts, no hosted service and no public-profile scraping. Shared exports
   should leak as little as possible by default.
+- **Borrowed shelf** (sessions 8a–8c): the owner can borrow a friend's Wii and GameCube discs.
+  These are games the owner _can get_, not games they own, so they stay out of recommendations
+  unless a switch is on. Wii and GameCube are one choice in the filters, _Wii + GameCube_, because
+  the owner plays on a Wii, which runs both; each game still records its own console. There's one
+  shelf, called the borrowed shelf, and the friend's name is never stored in the repository.
+  Physical retail discs only, US/North American titles.
 
 ---
 
@@ -120,13 +134,198 @@ Games under way: recently played, estimated time left, last played where known, 
 progress estimate, one-click Steam launch, and games stalled for months. Includes Steam
 `GetRecentlyPlayedGames` (split out from achievements; see `ROADMAP.md` #1).
 
-### 8. Co-op and library comparison
+### 8. Borrowed shelf (Wii + GameCube) — overview
+
+A friend owns nearly every GameCube and Wii game and lends them out. Bring those games into the
+app as a **borrowed shelf**: games the owner can get, kept apart from the ones they own. The
+single `store` column can't hold two facts this needs: what the game runs on, and whether the
+owner has it.
+
+Split into three sessions, each its own branch and PR, in this order:
+
+- **8a** builds the shelf so it's usable from day one by pasting titles. It also ships everything
+  that keeps shelf games from distorting the rest of the app.
+- **8b** fills the shelf from IGDB.
+- **8c** makes borrowing pleasant: the to-borrow list, the Borrowed group, recommendation wording
+  and the Console night preset.
+
+How the three kinds of game behave, across all three sessions:
+
+| Game state                          | Owned | Borrowable | Borrowed |
+| ----------------------------------- | :---: | :--------: | :------: |
+| Can be played right now             |  yes  |     no     |   yes    |
+| Recommended with the switch off     |  yes  |     no     |   yes    |
+| Counts in backlog stats             |  yes  |     no     |   yes    |
+| In shared library exports (default) |  yes  |     no     |    no    |
+| Small recommendation boost (8c)     |  no   |     no     |   yes    |
+
+### 8a. Borrowed shelf — foundations
+
+**Data model.** Keep it light; don't build a per-copy table yet.
+
+- `platform`: `pc` (the default, for every existing row), `wii` or `gamecube`. The console is kept
+  so a card can show a badge. The filters only offer **Wii + GameCube** as one choice, which
+  matches both.
+- `ownership`: `owned` (the default), `borrowable` (on the friend's shelf) or `borrowed` (the disc
+  is at the owner's place now).
+- `borrowed_at`: set when a game is borrowed and cleared when it's returned.
+- `shelf_source`: `igdb` or `pasted`, null for owned games. 8b's refresh only removes `igdb`
+  games, and only if they're unprotected (see 8b).
+- A `shelf` value for `store`, so the existing store filter and import code keep working. Adding it
+  changes the `CHECK` constraint, which means a `rebuildGamesTable` migration (see `db.ts`).
+- **Removed from shelf** is remembered by IGDB id when there is one, otherwise by normalized
+  title, so neither a refresh nor a re-paste brings the game back. Settings can list and restore
+  these.
+
+**Paste a list.** Settings → Borrowed shelf → _Paste titles_. Same parser as the manual import
+(`parseImportText`), one title per line, with a Wii or GameCube choice for the batch. Games come
+in as `borrowable`, `shelf_source = 'pasted'`, status `unplayed`. Pasting the same list twice
+changes nothing. This is also the fallback for 8b when IGDB keys aren't set or IGDB is down.
+
+**Duplicates.** A pasted title that matches a game already in the library on the **same
+platform** is skipped. A match against an owned **PC** game is listed in the import preview,
+skipped by default, with a _Keep the console version too_ checkbox per game (for example, to play
+_Resident Evil 4_ with Wii controls).
+
+**Borrowing lifecycle.** Borrowing and playing are separate decisions.
+
+| Action        | Ownership  | Play status                        |
+| ------------- | ---------- | ---------------------------------- |
+| Import        | borrowable | unplayed                           |
+| Borrow it     | borrowed   | unchanged                          |
+| Start playing | borrowed   | playing (the existing status menu) |
+| Finish        | borrowed   | finished                           |
+| Return it     | borrowable | unchanged; progress kept           |
+| Borrow again  | borrowed   | unchanged; progress kept           |
+
+- Card actions: _Borrow it_, _Return it_, _Remove from shelf_. Marking a borrowed game Finished
+  or Abandoned offers _Return it too?_
+- A returned game that was still `playing` leaves Continue playing (it isn't in the house) but
+  keeps its status, progress and notes for next time.
+
+**Filters.** Library and Recommend get **Platform** (_Any_, _PC_, _Wii + GameCube_). Library also
+gets **Availability** (_All_, _Owned_, _Borrowable_, _Borrowed_), because the shelf can run to
+hundreds of games.
+
+**Recommend switch.** **Include borrowed shelf**, **off by default**, stored in the preset config.
+With it off, `borrowable` games never appear; `borrowed` ones do, because the disc is in the
+house. If Platform is _Wii + GameCube_, the switch is off and nothing is borrowed, the empty state
+says so and offers to turn the switch on.
+
+**Stats, backups and exports.** These ship with the data, not later.
+
+- `borrowable` games are left out of backlog stats, library counts and backlog shame.
+- Backups carry the new columns and the removed-from-shelf list (bump the backup version). A
+  backup made before the shelf existed restores as before.
+- Library exports leave out `borrowable` and `borrowed` games by default: they describe the
+  friend's collection. Session 9's comparison should ignore them too.
+
+**Enrichment.** Shelf games use the normal queue (IGDB details, HowLongToBeat), after owned games.
+No Steam lookups for shelf games.
+
+**Demo library.** A few fictional shelf games (no IGDB ids, in keeping with "never fabricate
+data"), one of them `borrowed`, so the switch, filters and lifecycle can be checked in a real
+browser.
+
+**Tests.** Migration from a database without the new columns. Paste import, including a repeat
+paste and a same-platform duplicate. A PC match kept as a console copy when asked. Borrow without
+starting; return an unfinished game and borrow it again with progress intact; return a finished
+game with its history intact. Removing a pasted game (no IGDB id) is remembered. Recommend with
+the switch off and on, and the Wii + GameCube empty state. Stats exclude `borrowable`. Backup
+round trip, and a pre-shelf backup restoring. A library export without shelf games.
+
+### 8b. Borrowed shelf — fill from IGDB
+
+Settings → Borrowed shelf → _Fill from IGDB_. Needs the IGDB keys from Settings; without them the
+panel points to _Paste titles_.
+
+**What counts as a shelf game.**
+
+- On GameCube or Wii (`platforms` 21 and 5; confirm against the API docs).
+- A physical retail game. Main games, **ports**, remakes, remasters and expanded editions are in;
+  DLC, bundles, mods, episodes and updates are out (`game_type`, and the older `category` field).
+  Many good Wii and GameCube discs are ports, so they must not be excluded.
+- WiiWare and Virtual Console are out. **The first job of the session** is to record real IGDB
+  responses for a sample (a WiiWare game, a Virtual Console game, a retail port, a Japan-only
+  game, a game with several editions) and work out from them how IGDB marks these. Write down the
+  result in the session notes.
+- A **North American release on that console** (`release_dates` with both the platform and the
+  region). A North American release on some other platform doesn't count.
+- Use the North American title where IGDB has one (`game_localizations` / `alternative_names`).
+- A game IGDB can't place with confidence (no release data for the console, or it can't tell disc
+  from download) goes to **Needs review**, not in and not silently dropped.
+
+**Rating cutoff.** IGDB rates on 0–100. Use the critic score (`aggregated_rating`) when there is
+one, else the player score (`rating`), the same order as `effectiveRating` in `lib/score.ts`.
+Shown as stars: **default 3★ = 60**, adjustable in half-star steps (1★–5★ = 20–100). **Unrated
+games are imported.**
+
+**Preview before anything is written.** For example:
+
+```text
+Fill borrowed shelf from IGDB         Minimum rating ★★★☆☆
+
+Will be added             412   (37 unrated)
+Will be removed            18   (no longer meet the cutoff)
+Kept despite the cutoff     7   (borrowed, pasted, or with your activity)
+Already on the shelf      301
+Already owned               9   (3 on PC: keep the console version?)
+Previously removed         14
+Below the cutoff          186
+Needs review               23   [Review]
+
+[Apply]
+```
+
+**Refresh safety.**
+
+- Fetch the whole catalogue first. Only if every page arrived does anything get reconciled; a
+  failed or partial fetch changes nothing and can be retried.
+- Removals are shown in the preview and need _Apply_. Running it again with the same settings
+  changes nothing.
+- A game is **protected** from removal if it was pasted, is or was borrowed, or has any activity:
+  a status other than unplayed, playtime, progress, notes, a personal rating, a finish date, or a
+  place on the shortlist.
+- Metadata missing for a game already on the shelf leaves the game alone.
+
+**Tests.** Against recorded fixtures: DLC, WiiWare, Virtual Console and Japan-only entries
+rejected; a retail port accepted; a North American release on the wrong console doesn't count;
+unrated accepted; the cutoff at 59, 60 and 61. A failed page fetch removes nothing. A repeat run
+changes nothing. A higher cutoff removes unprotected `igdb` games only. Needs-review games are
+listed, not imported.
+
+**Can't confirm here:** IGDB has answered from the sandbox only some of the time (see
+`ROADMAP.md`). If it answers, record the real responses as fixtures; if not, build against
+hand-written fixtures and say so in the PR.
+
+### 8c. Borrowed shelf — borrowing experience
+
+- **Games to borrow.** Reuse the existing shortlist (`lib/queue.ts`) instead of a second list: a
+  borrowable game can go on the shortlist like any other. A _To borrow_ view shows the shortlisted
+  borrowable games, with _Copy list_ (plain text, with the console, to send to the friend) and
+  _Mark all as borrowed_.
+- **Borrowed group on Continue playing.** Every borrowed game, whatever its status: _"Playing ·
+  borrowed 12 days ago"_, _"Not started · borrowed 5 days ago"_, _"Finished · ready to return"_.
+  No due dates.
+- **Scoring.** The borrowed boost is a small bonus, about the size of a tie-breaker. It must never
+  beat mood, time fit or rating. Write a test that a borrowed game with a worse fit loses to an
+  owned game with a better one.
+- **Reason lines:** _"Borrowed: ready to play"_, _"On the borrowed shelf: needs collecting"_,
+  _"Borrowed 3 weeks ago"_.
+- **Console night** built-in preset: Platform _Wii + GameCube_, shelf switch on.
+- Check it in a real browser on the demo library, including at 390px.
+- **Later, not now:** controller and accessory requirements (Nunchuk, MotionPlus, Balance Board,
+  GameCube controller). IGDB doesn't hold this reliably, so it needs its own data source.
+
+### 9. Co-op and library comparison
+
+**Done in PR #23.** See "Session notes" for what shipped; the brief below is kept for the record.
 
 Co-op/multiplayer filtering from the tags already stored. Then load a friend's _library export_ to
 find shared games without importing their data. Needs stable game identifiers in the export (session
 1 is a good moment to add them) and careful handling of ambiguous title matches.
 
-### 9+. Later phases (re-plan before starting)
+### 10+. Later phases (re-plan before starting)
 
 - **5 — Library expansion:** tracker imports, Steam Deck compatibility, metadata correction and
   confidence (show sources, last refresh, allow corrections).
@@ -161,7 +360,7 @@ What landed:
   `POST /api/import/undo {file}` accepts a file name only, never a path. Settings shows "Undo last
   restore".
 - Library export notes are opt-in (`notes=1`; unticked in the UI). CSV and JSON exports now carry
-  `steam_appid` and `epic_app_name`, ready for library comparison in session 8.
+  `steam_appid` and `epic_app_name`, ready for library comparison in session 9.
 - Server tests now run against a temporary `DATA_DIR`. Test files that write to disk call
   `useTempDataDir()` (`server/src/test-data-dir.ts`) themselves, because running Vitest from the
   repo root skips `server/vitest.config.ts` and its setup file. The recovery-file cleanup also
@@ -203,7 +402,7 @@ Useful for later sessions:
 
 - **Test isolation:** a server test file that makes the app write to disk must call
   `useTempDataDir()` at its top.
-- **Session 8 (library comparison)** should read the library export's JSON or CSV
+- **Session 9 (library comparison)** should read the library export's JSON or CSV
   (`kind: "whatgamesnext-library"`, with `steam_appid` / `epic_app_name`). Never route it through
   restore, which refuses it on purpose.
 
@@ -373,7 +572,7 @@ Left alone, on purpose:
 - **Previewing ambiguous title matches during Epic/manual imports** (the plan's "if there's
   room"). It needs a dry-run import path and a confirm step in Settings, which is its own feature.
   Syncs already list every cross-store merge afterwards, so nothing merges unseen. A good fit
-  for session 8, which needs careful title matching for library comparison anyway.
+  for session 9, which needs careful title matching for library comparison anyway.
 - **The HLTB "keeps failing" warning outlives the run** that raised it, until the next run resets
   it. That's existing behaviour, and the wording now points at the lengths retry.
 - **Moving a finished game back to playing keeps its old finish date** (hidden, and back if it's
@@ -536,8 +735,8 @@ Left alone, on purpose:
 - **Presets aren't in the URL**, for the same reason the time mode isn't (session 3).
 
 For session 7 (continue-playing dashboard): `remainingHours` and `fitsMood(…, "short")` already
-answer "what's nearly done". For session 8 (co-op and library comparison), the Play with friends
-mood is the co-op filter the plan asks for. Its tag list is `FRIENDS` in `lib/mood.ts`, so session 8
+answer "what's nearly done". For session 9 (co-op and library comparison), the Play with friends
+mood is the co-op filter the plan asks for. Its tag list is `FRIENDS` in `lib/mood.ts`, so session 9
 should reuse it rather than start a second list.
 
 ### Session 7 — Continue playing (PR #22)
@@ -552,10 +751,12 @@ should reuse it rather than start a second list.
 - Manual progress is independent of status. It takes precedence in `remainingHours`, including
   for recommendations. JSON and CSV backups carry progress from version 4. Last-played data
   comes from sync. Achievements remain separate work.
-- Next is session 8, co-op filtering and comparison with a friend's library export. Reuse the
-  Play with friends mood and keep the friend's data out of the local library.
+- Next is session 8a, the borrowed shelf. Co-op filtering and comparison with a friend's library
+  export moved to session 9 (it shipped first, in PR #23; notes below).
 
-### Session 8 — Social discovery (PR #23)
+### Session 9 — Co-op and library comparison (PR #23)
+
+Built in parallel with the borrowed shelf and merged before session 8a.
 
 - `?view=friends` filters visible games by play mode. The Friends page and Play with friends
   mood share Steam and IGDB labels in `server/src/lib/playModes.ts`. Tags cannot guarantee
@@ -565,5 +766,63 @@ should reuse it rather than start a second list.
 - The browser compares Friends JSON and regular JSON or CSV library exports locally. Store
   IDs must agree both ways. Unique normalized title matches are tentative. Conflicts and
   ambiguous candidates are skipped. No friend rows are written or uploaded.
-- This completes the scheduled sessions. Re-plan phases 5–7 before starting session 9.
-  Metadata correction is a useful candidate because the new filters depend on accurate tags.
+- Metadata correction is a useful candidate for session 10+, because the new filters depend on
+  accurate tags.
+
+### Session 8a — Borrowed shelf: foundations (PR #24)
+
+What landed:
+
+- **Schema.** `games` gains `platform` (`pc`/`wii`/`gamecube`), `ownership`
+  (`owned`/`borrowable`/`borrowed`), `borrowed_at` and `shelf_source` (`igdb`/`pasted`), and
+  `store` gains `shelf`. The new store value forces `rebuildGamesTable`, which also puts the
+  CHECKs on the new columns. A `shelf_removed` table remembers games taken off the shelf.
+- **Platform is part of a game's identity.** `findExistingGame` takes a `platform` (default
+  `pc`) and only matches rows on it. Without this a Steam sync of _Resident Evil 4_ folded into
+  the Wii disc on the shelf. Every store sync and pasted import is PC, so nothing else changed.
+  8b's import should go through the same rule.
+- **Paste import** (`lib/shelf.ts`, `routes/shelf.ts`): preview, then import. The preview
+  splits titles into new, already on the shelf, removed before, and owned on PC (skipped unless
+  ticked). A repeat paste adds nothing.
+- **Lifecycle:** `POST /api/games/:id/borrow` and `/return` change ownership only, never status.
+  `DELETE /api/shelf/games/:id` deletes the row and records it in `shelf_removed` (by IGDB id
+  and by title + console); Settings can put one back.
+- **Filters:** `listGames` takes `platform` (`pc`/`console`) and `availability`
+  (`mine`/`all`/`owned`/`borrowable`/`borrowed`). Recommend uses `mine` unless `shelf=1`, and
+  Continue playing always uses `mine`. Presets carry `platform` and `includeShelf`.
+- **Stats** use `MINE_SQL` in every query. **Library exports** leave out all shelf games.
+  **Sync status** counts the shelf on its own. **Enrichment** queues shelf games last and never
+  asks Steam about a console game.
+- **Backups** are version 5: `platform` is part of the identity, `ownership` and `borrowed_at`
+  are restored, and JSON carries `shelfRemoved` (undo takes out what a restore added).
+- **UI:** shelf badge and _Borrow it_ / _Return it_ / _Friend doesn't have it_ on cards; a
+  _Return it_ toast after marking a borrowed game finished or abandoned; Platform and
+  Availability filters in the Library; Platform and _Include borrowed shelf_ on Recommend, with
+  an empty state that offers the switch; Settings → Borrowed shelf. The shelf controls only
+  appear once a shelf exists. Checked in Chromium at 1280px and 390px on the demo library.
+- **Demo:** four real Wii/GameCube titles, Wii Sports borrowed.
+
+Decided in the session:
+
+- **The Library opens on _My games_ (owned + borrowed), not _Everything_.** A few hundred shelf
+  discs would otherwise bury your own games. The plan said _All_.
+- **A backup still doesn't create games.** It restores borrowing and notes onto shelf rows that
+  exist and keeps the removed list, but after deleting `games.db` the shelf has to be pasted (or,
+  after 8b, fetched) again before a restore can attach to it. Same rule as every other game.
+- **_Completed_ on a recommendation card** keeps its Undo toast, so a borrowed game marked that
+  way says to return it from the Library rather than offering a second action.
+
+For session 8b:
+
+- **IGDB lookups for console games match by title only**, so a shelf game can pick up the PC
+  entry's ratings, genres and cover. 8b's platform-aware query should feed enrichment too
+  (pass the platform into `lookupIgdb`).
+- Reuse the `ShelfImportPlan` shape and the Settings panel's preview for _Fill from IGDB_; set
+  `shelf_source = 'igdb'` and `igdb_id` on insert so the removed list can match by id.
+- The protection rule for a refresh (pasted, ever borrowed, any activity) isn't written yet;
+  `borrowed_at` is cleared on return, so "ever borrowed" needs its own evidence (status, notes,
+  rating, progress or `queue_position` already cover most of it).
+
+Suite after merging session 9 (PR #23): 654 tests (469 server, 185 web).
+
+- Next is session 8b, the IGDB import for the borrowed shelf.

@@ -7,7 +7,16 @@ export interface Game {
   remaining_hours?: number | null;
   id: number;
   title: string;
-  store: "steam" | "epic" | "both" | "gog" | "itch" | "other";
+  store: "steam" | "epic" | "both" | "gog" | "itch" | "other" | "shelf";
+  /** Every synced store is PC; Wii and GameCube are discs on the borrowed shelf. */
+  platform: Platform;
+  /**
+   * Only shelf games are anything but owned: `borrowable` is still at your
+   * friend's, `borrowed` is at yours now.
+   */
+  ownership: Ownership;
+  /** When a borrowed disc came home. */
+  borrowed_at: string | null;
   steam_appid: number | null;
   playtime_minutes: number;
   metacritic: number | null;
@@ -51,6 +60,36 @@ export interface Game {
   taste_feedback: "more" | "less" | null;
 }
 
+export type Platform = "pc" | "wii" | "gamecube";
+export type Ownership = "owned" | "borrowable" | "borrowed";
+
+export const PLATFORM_LABEL: Record<Platform, string> = {
+  pc: "PC",
+  wii: "Wii",
+  gamecube: "GameCube",
+};
+
+/**
+ * Platform as the filters offer it. Wii and GameCube are one choice because
+ * both play on the same Wii; each game still says which it is.
+ */
+export type PlatformFilter = "" | "pc" | "console";
+export const PLATFORM_FILTERS: [PlatformFilter, string][] = [
+  ["", "Any platform"],
+  ["pc", "PC"],
+  ["console", "Wii + GameCube"],
+];
+
+/** The Library's Availability filter, as the server names it. */
+export type Availability = "mine" | "all" | "owned" | "borrowable" | "borrowed";
+export const AVAILABILITY_OPTIONS: [Availability, string][] = [
+  ["mine", "My games"],
+  ["all", "Everything"],
+  ["owned", "Owned"],
+  ["borrowed", "Borrowed"],
+  ["borrowable", "On the shelf"],
+];
+
 /** Ask me later's choices, as the server names them; "tonight" is Not tonight. */
 export type SnoozePeriod = "tonight" | "week" | "month" | "quarter";
 
@@ -61,7 +100,38 @@ export const STORE_LABEL: Record<Game["store"], string> = {
   gog: "GOG",
   itch: "itch.io",
   other: "Other",
+  shelf: "Borrowed shelf",
 };
+
+/** What pasting titles onto the shelf would do (POST /api/shelf/preview). */
+export interface ShelfImportPlan {
+  platform: Platform;
+  add: string[];
+  onShelf: string[];
+  removed: string[];
+  /** Owned on PC already: skipped unless kept as a console copy too. */
+  ownedOnPc: { title: string; owned: string }[];
+}
+
+export interface ShelfImportResult {
+  added: number;
+  keptAlongsidePc: number;
+  skipped: number;
+}
+
+export interface RemovedShelfGame {
+  id: number;
+  title: string;
+  platform: Platform;
+  removed_at: string;
+}
+
+export interface ShelfSummary {
+  borrowable: number;
+  borrowed: number;
+  removed: number;
+  removedGames: RemovedShelfGame[];
+}
 
 export interface ScoreBreakdown {
   rating: number;
@@ -121,6 +191,8 @@ export interface SyncStatus {
     steam: number;
     epic: number;
     other: number;
+    /** Games on the borrowed shelf, borrowed or not. */
+    shelf: number;
     enriched: number;
     enrich_failed: number;
     enrich_pending: number;
@@ -227,6 +299,8 @@ export interface RestoreSummary {
   presetsRestored?: number;
   /** Undo only: presets changed since the restore, which it left alone. */
   presetConflicts?: string[];
+  /** Games added to (or, on undo, taken back out of) the removed-from-shelf list. */
+  shelfRemoved?: number;
 }
 
 export interface RestoreConflict {
@@ -246,7 +320,9 @@ export type RestoreField =
   | "hidden"
   | "difficulty_override"
   | "never_recommend"
-  | "taste_feedback";
+  | "taste_feedback"
+  | "ownership"
+  | "borrowed_at";
 
 /** The moods the server knows (server/src/lib/mood.ts), with what the page calls them. */
 export type Mood =
@@ -275,6 +351,9 @@ export interface PresetConfig {
   tag: string;
   maxDifficulty: number | null;
   mood: Mood | null;
+  platform: PlatformFilter;
+  /** Offer borrowable games from the borrowed shelf too. */
+  includeShelf: boolean;
 }
 
 export interface Preset {
@@ -430,6 +509,27 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ titles }),
+    }),
+  shelf: () => request<ShelfSummary>("/api/shelf"),
+  previewShelf: (text: string, platform: Platform) =>
+    request<ShelfImportPlan>("/api/shelf/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, platform }),
+    }),
+  importShelf: (text: string, platform: Platform, keepConsole: string[]) =>
+    request<ShelfImportResult>("/api/shelf/import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, platform, keepConsole }),
+    }),
+  borrowGame: (id: number) => request<Game>(`/api/games/${id}/borrow`, { method: "POST" }),
+  returnGame: (id: number) => request<Game>(`/api/games/${id}/return`, { method: "POST" }),
+  removeFromShelf: (id: number) =>
+    request<ShelfSummary>(`/api/shelf/games/${id}`, { method: "DELETE" }),
+  restoreRemovedShelfGame: (id: number) =>
+    request<ShelfSummary & { game: Game }>(`/api/shelf/removed/${id}/restore`, {
+      method: "POST",
     }),
   stats: () => request<Stats>("/api/stats"),
   settings: () => request<SettingsMap>("/api/settings"),

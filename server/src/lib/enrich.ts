@@ -204,10 +204,15 @@ export function getInterruptedRun(): InterruptedRun | null {
   return raw ? (JSON.parse(raw) as InterruptedRun) : null;
 }
 
+/** Queue order for a run: shelf games after everything you own, otherwise as stored. */
+const SHELF_LAST = "ORDER BY (ownership = 'borrowable'), id";
+
 export function startEnrichment(): { started: boolean } {
   if (progress.running) return { started: false };
   const pending = getDb()
-    .prepare("SELECT * FROM games WHERE enrich_status = 'pending'")
+    // Your own games first: a pasted shelf can be hundreds of discs, and a
+    // stopped run should have spent its time on games you can play tonight.
+    .prepare(`SELECT * FROM games WHERE enrich_status = 'pending' ${SHELF_LAST}`)
     .all() as GameRow[];
   if (!pending.length) return { started: false };
   startRun("full", pending, enrichOne, markFailed);
@@ -231,7 +236,7 @@ export const MISSING_LENGTH_WHERE =
 export function startLengthsRetry(): { started: boolean; total: number } {
   if (progress.running) return { started: false, total: 0 };
   const missing = getDb()
-    .prepare(`SELECT * FROM games WHERE ${MISSING_LENGTH_WHERE}`)
+    .prepare(`SELECT * FROM games WHERE ${MISSING_LENGTH_WHERE} ${SHELF_LAST}`)
     .all() as GameRow[];
   if (!missing.length) return { started: false, total: 0 };
   // An HLTB error here says nothing about the game's other data, so it must
@@ -436,8 +441,12 @@ async function enrichOne(game: GameRow) {
   // --- Steam: for every game with an appid, owned there or linked by IGDB. --
   // A linked appid is only recorded for games not synced from Steam; see the
   // steam_link_appid column in db.ts for why the two are kept apart.
-  const linkedAppid = game.steam_appid == null ? (igdbData?.steamAppid ?? null) : null;
-  const appid = game.steam_appid ?? linkedAppid ?? game.steam_link_appid;
+  //
+  // Not for a console game: IGDB links a title to Steam whatever the platform,
+  // and the Wii Resident Evil 4 would pick up the PC version's reviews.
+  const pc = game.platform === "pc";
+  const linkedAppid = pc && game.steam_appid == null ? (igdbData?.steamAppid ?? null) : null;
+  const appid = pc ? (game.steam_appid ?? linkedAppid ?? game.steam_link_appid) : null;
 
   // HLTB is unofficial and flaky — missing lengths are acceptable, but flag
   // a run of consecutive errors so the UI can say lengths are being skipped.

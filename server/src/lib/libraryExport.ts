@@ -77,7 +77,10 @@ export function exportLibrary(options: ExportOptions = {}): LibraryExport {
   };
   // Hidden games are the ones you asked never to see suggested; handing them
   // to an AI asked for suggestions would undo that.
-  const where = ["hidden = 0"];
+  // Shelf games are left out, borrowed or not: they're a list of what your
+  // friend owns, and this file is for sharing. Session 9's comparison relies
+  // on an export holding only your own games.
+  const where = ["hidden = 0", "store <> 'shelf'"];
   if (opts.unfinishedOnly) where.push("status IN ('unplayed', 'playing')");
   const rows = getDb()
     .prepare(`SELECT * FROM games WHERE ${where.join(" AND ")} ORDER BY title COLLATE NOCASE`)

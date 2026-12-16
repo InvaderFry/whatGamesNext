@@ -5,7 +5,7 @@ whole codebase; the items already built are listed at the bottom for context.
 
 **Active plan:** [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md) sets the
 order of current work; this file stays the long-term reference.
-**Suite:** 592 tests — 436 server, 156 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
+**Suite:** 654 tests — 469 server, 185 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
 `npm run format:check`; all four should stay green.
 
 ---
@@ -175,7 +175,8 @@ For context on what's been touched, and so nothing gets built twice.
 | S5  | Recommendation feedback: snooze, never, completed, more/less      | PR #20               |
 | S6  | Moods (one-at-a-time filters) and saved presets                   | PR #21               |
 | S7  | Continue playing, Steam recent activity and manual progress       | PR #22               |
-| S8  | Friends, co-op filters and local library comparison               | PR #23               |
+| S9  | Friends, co-op filters and local library comparison               | PR #23               |
+| S8a | Borrowed shelf: paste import, borrow/return, platform filters     | PR #24               |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 
