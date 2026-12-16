@@ -46,9 +46,14 @@ describe("Fill from IGDB", () => {
     const res = await fetchCatalogue();
     expect(res.status).toBe(200);
     expect(res.body.fetchId).toMatch(/^[0-9a-f]{16}$/);
-    expect(res.body.plan).toMatchObject({ minRating: 60, unrated: 1, alreadyOnShelf: 0 });
-    expect(res.body.plan.add).toHaveLength(7);
-    expect(res.body.plan.needsReview).toHaveLength(2);
+    expect(res.body.plan).toMatchObject({
+      minRating: 60,
+      unrated: 1,
+      worldwideOnly: 1,
+      alreadyOnShelf: 0,
+    });
+    expect(res.body.plan.add).toHaveLength(8);
+    expect(res.body.plan.needsReview).toHaveLength(1);
     expect(shelfSize()).toBe(0);
   });
 
@@ -60,10 +65,10 @@ describe("Fill from IGDB", () => {
       fingerprint: body.plan.fingerprint,
     });
     expect(applied.status).toBe(200);
-    expect(applied.body).toMatchObject({ added: 7, removed: 0, borrowable: 7 });
+    expect(applied.body).toMatchObject({ added: 8, removed: 0, borrowable: 8 });
 
     const again = await fetchCatalogue();
-    expect(again.body.plan).toMatchObject({ add: [], remove: [], alreadyOnShelf: 7 });
+    expect(again.body.plan).toMatchObject({ add: [], remove: [], alreadyOnShelf: 8 });
   });
 
   it("re-plans at another cutoff without asking IGDB again", async () => {

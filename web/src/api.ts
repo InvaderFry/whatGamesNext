@@ -155,6 +155,8 @@ export interface ShelfFillPlan {
   minRating: number;
   add: ShelfFillGame[];
   unrated: number;
+  /** Of `add`, those IGDB dates worldwide only. */
+  worldwideOnly: number;
   remove: ShelfFillRef[];
   keptDespiteCutoff: ShelfFillRef[];
   alreadyOnShelf: number;

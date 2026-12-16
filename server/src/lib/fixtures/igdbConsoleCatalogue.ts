@@ -14,7 +14,7 @@ import type { IgdbCatalogueGame } from "../../sources/igdb.js";
  * Regions: 1 Europe, 2 North America, 5 Japan, 8 worldwide.
  */
 
-const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 1000;
+export const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 1000;
 
 /** A plain retail Wii game. */
 export const SUPER_MARIO_GALAXY: IgdbCatalogueGame = {

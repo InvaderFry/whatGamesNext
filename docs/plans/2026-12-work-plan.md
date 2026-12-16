@@ -33,6 +33,7 @@ what should I play right now?_
 | 8a.1 | 4 — Social discovery     | Shelf integration fixes       | done (PR #25) |
 | 8b   | 4 — Social discovery     | Borrowed shelf: IGDB import   | done (PR #26) |
 | 8c   | 4 — Social discovery     | Borrowed shelf: borrowing UX  | done (PR #27) |
+| 8b.1 | 4 — Social discovery     | Shelf fill: worldwide dates   | done (PR #28) |
 | 9    | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
 | 10+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
 
@@ -1082,3 +1083,37 @@ Suite: 750 tests (548 server, 202 web).
 
 - Next is row 10+: re-plan phases 5–7 before starting. Fill from IGDB still wants a run with real
   keys to check its rules (see the 8b notes).
+
+### Session 8b.1 — Shelf fill: worldwide release dates (PR #28)
+
+The first run of Fill from IGDB with real keys, at three stars, previewed 833 to add, 250 below
+the cutoff, and 939 in Needs review, with 2,073 left out. North America had roughly 1,250 retail
+Wii and 550 GameCube discs, so half the catalogue wasn't being placed. The Left out reasons looked
+right (718 Virtual Console, 439 WiiWare, 415 with no North American release, then mods, bundles
+and so on).
+
+Nearly all of Needs review had the same reason: "IGDB only gives a worldwide release, not a North
+American one". Most of those were real North American discs: Madden NFL 2004, Spider-Man 2, Tony
+Hawk's Pro Skater 3, Rock Band 3, WWE Day of Reckoning. A few were Japan-only (Bleach GC),
+Europe-only (AFL, We Sing Deutsche Hits, Taxi 3) or homebrew (Xeno Crisis, 240p Test Suite,
+SuperTux Wii).
+About 25 had no date for the console, and a handful were pack add-ons (bonus discs).
+
+Decided:
+
+- **A worldwide date inside the console's retail years counts as a North American release.** The
+  years run from the Japanese launch (a worldwide date is often the first release anywhere) to a
+  year past the last North American retail disc: GameCube 14 Sept 2001 to the end of 2008, Wii 19
+  Nov 2006 to the end of 2020. A worldwide date after that is rejected as homebrew, before it as
+  "released worldwide before the console came out". A worldwide release with no date stays in
+  Needs review.
+- **The few European and Japanese discs that come in with them aren't filtered.** IGDB gives
+  nothing to tell them apart, and a wrong one costs a click (_Friend doesn't have it_, which also
+  stops a refresh bringing it back). The preview counts them ("N dated worldwide only") and the
+  hint says so.
+- No dates and pack add-ons stay in Needs review: there are few of them, and guessing would be
+  worse.
+
+Not checked here: the new numbers against IGDB. This sandbox still has no keys, so the next
+real run should show the Needs review count drop from 939 to a few dozen, and Will be added rise
+by the rated-above-cutoff share of the rest.

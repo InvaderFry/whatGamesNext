@@ -5,7 +5,7 @@ whole codebase; the items already built are listed at the bottom for context.
 
 **Active plan:** [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md) sets the
 order of current work; this file stays the long-term reference.
-**Suite:** 750 tests — 548 server, 202 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
+**Suite:** 753 tests — 551 server, 202 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
 `npm run format:check`; all four should stay green.
 
 ---
@@ -180,6 +180,7 @@ For context on what's been touched, and so nothing gets built twice.
 | S8a.1 | Shelf fixes: shortlist gap, borrowed date on restore, removed list in restore preview | PR #25               |
 | S8b   | Borrowed shelf: Fill from IGDB with a star cutoff, preview and safe refresh           | PR #26               |
 | S8c   | Borrowed shelf: To borrow list, Borrowed group, tie-break boost, Console night        | PR #27               |
+| S8b.1 | Shelf fill: a worldwide-only IGDB date within the console's retail years counts       | PR #28               |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 

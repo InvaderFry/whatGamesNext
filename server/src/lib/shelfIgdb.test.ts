@@ -12,6 +12,7 @@ import {
   CANCELLED,
   CAPTAIN_RAINBOW,
   CATALOGUE,
+  day,
   CATEGORY_ONLY_PORT,
   FATAL_FRAME_II_WII,
   METROID_BUNDLE,
@@ -97,8 +98,40 @@ describe("which IGDB entries count as shelf discs", () => {
     expect(verdict(UNRATED_WII_GAME)).toBe("accepted");
   });
 
+  // The first run with real keys (8b.1): 900-odd entries, nearly all of them
+  // real North American discs (Madden, Spider-Man 2, Rock Band 3), had only a
+  // worldwide release date, so Needs review held half the catalogue.
+  it("accepts a game IGDB dates worldwide only, within the console's retail years", () => {
+    expect(verdict(WORLDWIDE_ONLY)).toBe("accepted");
+    const [pinball] = classifyCatalogue([WORLDWIDE_ONLY]).accepted;
+    expect(pinball).toMatchObject({ releaseDate: "2008-10-21", worldwideOnly: true });
+    const gamecube = {
+      ...WORLDWIDE_ONLY,
+      platforms: [21],
+      release_dates: [{ platform: 21, region: 8, date: day("2003-08-12") }],
+    };
+    expect(verdict(gamecube)).toBe("accepted");
+  });
+
+  it("rejects a worldwide-only release dated after the console's retail years, which is homebrew", () => {
+    const homebrew = (platform: number, date: string) => ({
+      ...WORLDWIDE_ONLY,
+      platforms: [platform],
+      release_dates: [{ platform, region: 8, date: day(date) }],
+    });
+    expect(verdict(homebrew(21, "2019-10-24"))).toMatch(/^rejected: .*homebrew/);
+    expect(verdict(homebrew(5, "2023-05-01"))).toMatch(/^rejected: .*homebrew/);
+  });
+
+  it("still names a disc with a North American date as not worldwide-only", () => {
+    const [galaxy] = classifyCatalogue([SUPER_MARIO_GALAXY]).accepted;
+    expect(galaxy.worldwideOnly).toBe(false);
+  });
+
   it("sends a game IGDB can't place to Needs review instead of guessing", () => {
-    expect(verdict(WORLDWIDE_ONLY)).toMatch(/^review: .*worldwide/);
+    expect(verdict({ ...WORLDWIDE_ONLY, release_dates: [{ platform: 5, region: 8 }] })).toMatch(
+      /^review: .*worldwide release with no date/,
+    );
     expect(verdict(NO_RELEASE_DATES)).toMatch(/^review: .*no release date/);
     expect(verdict({ ...SUPER_MARIO_GALAXY, game_type: undefined })).toMatch(
       /^review: .*what kind of release/,
@@ -136,6 +169,7 @@ describe("the rating cutoff", () => {
     const plan = planShelfFill(classifyCatalogue(games), 60);
     expect(plan.add.map((g) => g.title)).toEqual(["Sixty", "Sixty One", "No Rating"]);
     expect(plan.unrated).toBe(1);
+    expect(plan.worldwideOnly).toBe(0);
     expect(plan.belowCutoff).toBe(1);
   });
 
@@ -147,7 +181,7 @@ describe("the rating cutoff", () => {
 describe("filling the shelf", () => {
   it("adds borrowable IGDB games with their id, ratings and North American release", () => {
     const { result } = fill();
-    expect(result.added).toBe(7);
+    expect(result.added).toBe(8);
     expect(shelfRow("Resident Evil 4: Wii Edition")).toMatchObject({
       ownership: "borrowable",
       shelf_source: "igdb",
@@ -162,15 +196,12 @@ describe("filling the shelf", () => {
   it("changes nothing when run again with the same settings", () => {
     fill();
     const again = planShelfFill(classifyCatalogue(CATALOGUE), 60);
-    expect(again).toMatchObject({ add: [], remove: [], alreadyOnShelf: 7 });
+    expect(again).toMatchObject({ add: [], remove: [], alreadyOnShelf: 8 });
   });
 
   it("lists Needs review games without importing them", () => {
     const { plan } = fill();
-    expect(plan.needsReview.map((g) => g.title).sort()).toEqual([
-      "Cubivore: Survival of the Fittest",
-      "Pinball Hall of Fame: The Williams Collection",
-    ]);
+    expect(plan.needsReview.map((g) => g.title)).toEqual(["Cubivore: Survival of the Fittest"]);
     expect(shelfRow("Cubivore: Survival of the Fittest", "gamecube")).toBeUndefined();
   });
 
