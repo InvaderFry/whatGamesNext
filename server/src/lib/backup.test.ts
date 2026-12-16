@@ -839,6 +839,31 @@ describe("the borrowed shelf in backups", () => {
     expect(shelfRow("Resident Evil 4").borrowed_at).not.toBeNull();
   });
 
+  it("clears the borrowed date when a backup puts a borrowed disc back on the shelf, and undo restores it", () => {
+    importShelfTitles("Super Mario Galaxy", "wii");
+    const galaxy = shelfRow("Super Mario Galaxy");
+    getDb().prepare("UPDATE games SET notes = 'star bits' WHERE id = ?").run(galaxy.id);
+    const onShelf = parseBackup(JSON.stringify(exportBackup()));
+
+    borrowGame(galaxy.id);
+    const borrowedAt = shelfRow("Super Mario Galaxy").borrowed_at;
+    expect(planRestore(onShelf).games[0].changes).toEqual([
+      { field: "ownership", from: "borrowed", to: "borrowable" },
+      { field: "borrowed_at", from: borrowedAt, to: null },
+    ]);
+    const summary = importBackup(onShelf);
+    expect(shelfRow("Super Mario Galaxy")).toMatchObject({
+      ownership: "borrowable",
+      borrowed_at: null,
+    });
+
+    importBackup(readRecoveryFile(summary.recoveryFile!));
+    expect(shelfRow("Super Mario Galaxy")).toMatchObject({
+      ownership: "borrowed",
+      borrowed_at: borrowedAt,
+    });
+  });
+
   it("brings back the removed-from-shelf list, and undo takes out only what it added", () => {
     importShelfTitles("Wii Music\nSuper Mario Galaxy", "wii");
     removeFromShelf(shelfRow("Wii Music").id);

@@ -5,7 +5,7 @@ whole codebase; the items already built are listed at the bottom for context.
 
 **Active plan:** [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md) sets the
 order of current work; this file stays the long-term reference.
-**Suite:** 654 tests — 469 server, 185 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
+**Suite:** 657 tests — 471 server, 186 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
 `npm run format:check`; all four should stay green.
 
 ---
@@ -137,46 +137,47 @@ aggregates. Large, and the least valuable for a tool most people run alone. Do i
 
 For context on what's been touched, and so nothing gets built twice.
 
-| #   | Item                                                              | Commit               |
-| --- | ----------------------------------------------------------------- | -------------------- |
-| R1  | Fix `EDITION_SUFFIXES` over-stripping (silent data loss)          | PR #3                |
-| R2  | Make enrichment re-runnable; stop marking games done with no data | PR #3                |
-| R3  | Bind to `127.0.0.1` by default                                    | PR #3                |
-| R9  | Test `lib/enrich.ts`                                              | PR #3                |
-| R4  | Paginate the Library, debounce search                             | `87a4ec2`            |
-| R5  | Expose scoring weights + genre/tag/difficulty filters             | `87a4ec2`            |
-| F1  | Steam launch + store links on the card                            | `c3a17fb`            |
-| R12 | Filter/sort/page state in the URL                                 | `c3a17fb`            |
-| R7  | Offer to enrich right after a sync                                | `0a66a87`            |
-| R8  | Infer `playing` status from playtime                              | `0a66a87`            |
-| R10 | Persist enrichment run state, show an ETA                         | `ee79d37`            |
-| R11 | Parallel enrichment with per-host rate limiting (2.6× measured)   | `ee79d37`            |
-| R13 | Cap difficulty tag adjustment, drop non-signal genres             | `5219214`, `f4fc166` |
-| R14 | A11y pass — tablist, light theme, loading skeletons               | `5219214`            |
-| F2  | "Tonight" mode — games already under way, ranked by time left     | `106d866`            |
-| F3  | Shortlist queue                                                   | `106d866`            |
-| F7  | Personal 1–10 rating + notes                                      | `808f441`            |
-| F9  | Richer Stats — genre breakdown, backlog estimate, year-on-year    | `808f441`            |
-| F5  | Learned taste from your own history                               | `683d0db`            |
-| R6  | Match on a store id first, so two DOOMs stay two rows             | `911a001`            |
-| F4  | Backup/restore of everything you authored (JSON + CSV)            | `39b8559`            |
-| R15 | A failed RAWG lookup no longer marks a game enriched              | `93ac818`            |
-| R16 | Quick wins checks the rating its own subtitle promises            | `7744609`            |
-| R17 | Restore normalizes hand-written titles; backup version guard      | `d035fa0`            |
-| R18 | Narrow-screen layout — the app fits a 390px phone                 | `ef438c3`            |
-| R19 | Bounded numeric query params on `/api/recommend` and `/api/games` | `b6c5325`            |
-| R20 | Library responses can no longer land out of order                 | `74b46fb`            |
-| R21 | `%` and `_` in the search box are characters, not wildcards       | `92a28b1`            |
-| R22 | API keys masked, with a per-field reveal toggle                   | `128e9ac`, `c7ac599` |
-| S1  | Restore refuses library exports; preview, recovery file and undo  | PR #17               |
-| S2  | Scoring correctness: Quick wins, zero weights, median, rerolls    | PR #18               |
-| S3  | Time-budget modes: Play for, Finish within, Start something new   | PR #18               |
-| S4  | Stop enrichment, retry missing lengths, edit finish dates         | PR #19               |
-| S5  | Recommendation feedback: snooze, never, completed, more/less      | PR #20               |
-| S6  | Moods (one-at-a-time filters) and saved presets                   | PR #21               |
-| S7  | Continue playing, Steam recent activity and manual progress       | PR #22               |
-| S9  | Friends, co-op filters and local library comparison               | PR #23               |
-| S8a | Borrowed shelf: paste import, borrow/return, platform filters     | PR #24               |
+| #     | Item                                                                                  | Commit               |
+| ----- | ------------------------------------------------------------------------------------- | -------------------- |
+| R1    | Fix `EDITION_SUFFIXES` over-stripping (silent data loss)                              | PR #3                |
+| R2    | Make enrichment re-runnable; stop marking games done with no data                     | PR #3                |
+| R3    | Bind to `127.0.0.1` by default                                                        | PR #3                |
+| R9    | Test `lib/enrich.ts`                                                                  | PR #3                |
+| R4    | Paginate the Library, debounce search                                                 | `87a4ec2`            |
+| R5    | Expose scoring weights + genre/tag/difficulty filters                                 | `87a4ec2`            |
+| F1    | Steam launch + store links on the card                                                | `c3a17fb`            |
+| R12   | Filter/sort/page state in the URL                                                     | `c3a17fb`            |
+| R7    | Offer to enrich right after a sync                                                    | `0a66a87`            |
+| R8    | Infer `playing` status from playtime                                                  | `0a66a87`            |
+| R10   | Persist enrichment run state, show an ETA                                             | `ee79d37`            |
+| R11   | Parallel enrichment with per-host rate limiting (2.6× measured)                       | `ee79d37`            |
+| R13   | Cap difficulty tag adjustment, drop non-signal genres                                 | `5219214`, `f4fc166` |
+| R14   | A11y pass — tablist, light theme, loading skeletons                                   | `5219214`            |
+| F2    | "Tonight" mode — games already under way, ranked by time left                         | `106d866`            |
+| F3    | Shortlist queue                                                                       | `106d866`            |
+| F7    | Personal 1–10 rating + notes                                                          | `808f441`            |
+| F9    | Richer Stats — genre breakdown, backlog estimate, year-on-year                        | `808f441`            |
+| F5    | Learned taste from your own history                                                   | `683d0db`            |
+| R6    | Match on a store id first, so two DOOMs stay two rows                                 | `911a001`            |
+| F4    | Backup/restore of everything you authored (JSON + CSV)                                | `39b8559`            |
+| R15   | A failed RAWG lookup no longer marks a game enriched                                  | `93ac818`            |
+| R16   | Quick wins checks the rating its own subtitle promises                                | `7744609`            |
+| R17   | Restore normalizes hand-written titles; backup version guard                          | `d035fa0`            |
+| R18   | Narrow-screen layout — the app fits a 390px phone                                     | `ef438c3`            |
+| R19   | Bounded numeric query params on `/api/recommend` and `/api/games`                     | `b6c5325`            |
+| R20   | Library responses can no longer land out of order                                     | `74b46fb`            |
+| R21   | `%` and `_` in the search box are characters, not wildcards                           | `92a28b1`            |
+| R22   | API keys masked, with a per-field reveal toggle                                       | `128e9ac`, `c7ac599` |
+| S1    | Restore refuses library exports; preview, recovery file and undo                      | PR #17               |
+| S2    | Scoring correctness: Quick wins, zero weights, median, rerolls                        | PR #18               |
+| S3    | Time-budget modes: Play for, Finish within, Start something new                       | PR #18               |
+| S4    | Stop enrichment, retry missing lengths, edit finish dates                             | PR #19               |
+| S5    | Recommendation feedback: snooze, never, completed, more/less                          | PR #20               |
+| S6    | Moods (one-at-a-time filters) and saved presets                                       | PR #21               |
+| S7    | Continue playing, Steam recent activity and manual progress                           | PR #22               |
+| S9    | Friends, co-op filters and local library comparison                                   | PR #23               |
+| S8a   | Borrowed shelf: paste import, borrow/return, platform filters                         | PR #24               |
+| S8a.1 | Shelf fixes: shortlist gap, borrowed date on restore, removed list in restore preview | PR #25               |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 

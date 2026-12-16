@@ -706,6 +706,10 @@ export function planRestore(backup: Backup): RestorePlan {
     } else {
       for (const field of AUTHORED) target[field] = entry[field] ?? current[field];
     }
+    // The two travel together. A file that says "on the shelf" carries no
+    // date, and a null never clears, so without this a game restored to the
+    // shelf would keep the date it was borrowed and read as borrowed.
+    if (target.ownership !== "borrowed") target.borrowed_at = null;
     after.set(match.id, target);
   }
 

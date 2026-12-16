@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
   ApiError,
+  PLATFORM_LABEL,
   STORE_LABEL,
   type LibraryExportOptions,
   type MergeNote,
@@ -71,18 +72,28 @@ function describeConflicts(conflicts: RestoreConflict[], presets: string[] = [])
 }
 
 /**
- * "3 games", "1 preset", "2 games and 1 preset". Games are always named when
- * there are no presets, so a backup of games reads as it always did.
+ * "3 games", "1 preset", "2 games and 1 preset", "1 removed-from-shelf entry".
+ * Games are always named when nothing else is, so a backup of games reads as
+ * it always did.
  */
-function countChanges(games: number, presets = 0): string {
-  const g = `${games} game${games === 1 ? "" : "s"}`;
-  const p = `${presets} preset${presets === 1 ? "" : "s"}`;
-  if (!presets) return g;
-  return games ? `${g} and ${p}` : p;
+function countChanges(games: number, presets = 0, removed = 0): string {
+  const parts: string[] = [];
+  if (games || (!presets && !removed)) parts.push(`${games} game${games === 1 ? "" : "s"}`);
+  if (presets) parts.push(`${presets} preset${presets === 1 ? "" : "s"}`);
+  if (removed) parts.push(`${removed} removed-from-shelf entr${removed === 1 ? "y" : "ies"}`);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
 }
 
+/** Entries a file adds to (or, on undo, takes off) the removed-from-shelf list. */
+const removedChanges = (p: RestorePreview) =>
+  (p.shelfRemoved?.add.length ?? 0) + (p.shelfRemoved?.drop.length ?? 0);
+
+/** Anything at all to apply: a backup can hold nothing but removed-from-shelf entries. */
+const hasChanges = (p: RestorePreview) =>
+  p.games.length > 0 || (p.presets?.length ?? 0) > 0 || removedChanges(p) > 0;
+
 function summarizeRestore(r: RestoreSummary): string {
-  const parts = [`Restored ${countChanges(r.restored, r.presetsRestored)}.`];
+  const parts = [`Restored ${countChanges(r.restored, r.presetsRestored, r.shelfRemoved)}.`];
   if (r.unchanged > 0) parts.push(`${r.unchanged} already matched the backup.`);
   // Naming them beats a count: the usual cause is a store not synced yet, and
   // the titles are what tell you which one.
@@ -285,8 +296,8 @@ export default function Settings() {
       "preview",
       () => api.previewRestore(text),
       (p) => {
-        if (p.games.length || p.presets?.length) {
-          return `${file.name} would change ${countChanges(p.games.length, p.presets?.length)} — check the list under Backup, then apply it.`;
+        if (hasChanges(p)) {
+          return `${file.name} would change ${countChanges(p.games.length, p.presets?.length, removedChanges(p))} — check the list under Backup, then apply it.`;
         }
         // Nothing to change because nothing matched is the opposite of
         // "already matches": it's what restoring before a first sync looks like.
@@ -296,8 +307,7 @@ export default function Settings() {
         return `${file.name} matches your library already — nothing to restore.`;
       },
     );
-    if (preview && (preview.games.length || preview.presets?.length))
-      setPendingRestore({ fileName: file.name, text, preview });
+    if (preview && hasChanges(preview)) setPendingRestore({ fileName: file.name, text, preview });
     // Clearing the input means picking the same file again re-runs it, which is
     // what you want after fixing a sync and retrying.
     if (restoreRef.current) restoreRef.current.value = "";
@@ -335,7 +345,7 @@ export default function Settings() {
       () => api.undoRestore(file),
       (r) =>
         [
-          `Restore undone — put back ${countChanges(r.restored, r.presetsRestored)} as they were.`,
+          `Restore undone — put back ${countChanges(r.restored, r.presetsRestored, r.shelfRemoved)} as they were.`,
           ...(r.conflicts.length || r.presetConflicts?.length
             ? [describeConflicts(r.conflicts, r.presetConflicts)]
             : []),
@@ -944,12 +954,17 @@ function RestorePreviewPanel({
   const { games, unchanged, notFound, conflicts, kind } = pending.preview;
   const presets = pending.preview.presets ?? [];
   const presetConflicts = pending.preview.presetConflicts ?? [];
+  const removed = [
+    ...(pending.preview.shelfRemoved?.add ?? []).map((e) => ({ ...e, back: false })),
+    ...(pending.preview.shelfRemoved?.drop ?? []).map((e) => ({ ...e, back: true })),
+  ];
   const hidden = games.length - PREVIEW_GAMES_SHOWN;
+  const hiddenRemoved = removed.length - PREVIEW_GAMES_SHOWN;
   return (
     <div className="restore-preview" role="region" aria-label="Restore preview">
       <p>
         <strong>{pending.fileName}</strong> would change{" "}
-        {countChanges(games.length, presets.length)}
+        {countChanges(games.length, presets.length, removed.length)}
         {unchanged > 0 && `; ${unchanged} already match`}
         {notFound.length > 0 && `; ${notFound.length} aren't in your library`}.
         {kind === "whatgamesnext-recovery" &&
@@ -974,6 +989,15 @@ function RestorePreviewPanel({
             {p.from == null ? "added" : p.to == null ? "removed" : "replaced"}
           </li>
         ))}
+        {removed.slice(0, PREVIEW_GAMES_SHOWN).map((e) => (
+          <li key={`removed-${e.platform}-${e.title}`}>
+            <strong>{e.title}</strong> ({PLATFORM_LABEL[e.platform]}):{" "}
+            {e.back
+              ? "taken off the removed-from-shelf list, so a paste can add it again"
+              : "added to the removed-from-shelf list, so a paste won't bring it back"}
+          </li>
+        ))}
+        {hiddenRemoved > 0 && <li>…and {hiddenRemoved} more removed-from-shelf entries.</li>}
       </ul>
       {notFound.length > 0 && <p className="restore-missing">{describeMissing(notFound)}</p>}
       {(conflicts.length > 0 || presetConflicts.length > 0) && (
