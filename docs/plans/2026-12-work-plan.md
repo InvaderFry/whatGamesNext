@@ -32,7 +32,7 @@ what should I play right now?_
 | 8a   | 4 — Social discovery     | Borrowed shelf: foundations   | done (PR #24) |
 | 8a.1 | 4 — Social discovery     | Shelf integration fixes       | done (PR #25) |
 | 8b   | 4 — Social discovery     | Borrowed shelf: IGDB import   | done (PR #26) |
-| 8c   | 4 — Social discovery     | Borrowed shelf: borrowing UX  | done (PR —)   |
+| 8c   | 4 — Social discovery     | Borrowed shelf: borrowing UX  | done (PR #27) |
 | 9    | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
 | 10+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
 
@@ -992,7 +992,7 @@ Suite: 724 tests (529 server, 195 web).
 - Next is session 8c, the borrowing experience. Before it, or alongside it, a run of Fill from
   IGDB with real keys should confirm the rules above.
 
-### Session 8c — Borrowed shelf: borrowing experience
+### Session 8c — Borrowed shelf: borrowing experience (PR #27)
 
 Started from `main` at `aafd686`, after #26 merged. Each behaviour got a failing test first.
 
