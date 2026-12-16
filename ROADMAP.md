@@ -5,7 +5,7 @@ whole codebase; the items already built are listed at the bottom for context.
 
 **Active plan:** [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md) sets the
 order of current work; this file stays the long-term reference.
-**Suite:** 641 tests — 467 server, 174 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
+**Suite:** 654 tests — 469 server, 185 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
 `npm run format:check`; all four should stay green.
 
 ---
@@ -98,13 +98,10 @@ public profile, so treat it like HLTB: fail soft, say so in the README.
 Needs a decision on whether wishlist entries live in `games` behind a flag or in their own table.
 They shouldn't pollute backlog counts or recommendations either way.
 
-### 4. Co-op / multiplayer filter
+### 4. Optional live Steam friend comparison
 
-The cheap half is nearly free: enrichment already stores IGDB's game modes ("Co-operative",
-"Multiplayer", "Split screen") and Steam's play-mode categories ("Co-op", "Online Co-op", "PvP") as
-tags, and the Library and Recommend pages both have tag filtering. The expensive half — intersecting with a
-friend's library via `GetFriendList` + their `GetOwnedGames` to answer "what do we both own" — is a
-much bigger feature and depends on their profile being public.
+Session 8 shipped co-op filtering and local file comparison. Direct Steam friend lookup would
+require permission and access to a friend's library. The file workflow works with private profiles.
 
 ### 5. Steam Deck compatibility
 
@@ -114,8 +111,8 @@ and it slots into enrichment alongside the other per-game lookups.
 
 ### 6. PWA
 
-Deciding what to play from the couch. The layout half is done (R18): there's a `max-width: 640px`
-block at the bottom of `web/src/styles.css`, the header wraps, the nav scrolls sideways and the
+Deciding what to play from the couch. The layout half is done (R18): there's a `max-width: 890px`
+block at the bottom of `web/src/styles.css`, the header wraps, the nav wraps and the
 Shortlist stacks, all verified at 390px in Chromium. What's left is the PWA proper — a manifest, a
 service worker, an install prompt, and offline access to the last synced library — plus the
 couch-sized rethink of the controls, which is a design job rather than a CSS one.
@@ -178,6 +175,7 @@ For context on what's been touched, and so nothing gets built twice.
 | S5  | Recommendation feedback: snooze, never, completed, more/less      | PR #20               |
 | S6  | Moods (one-at-a-time filters) and saved presets                   | PR #21               |
 | S7  | Continue playing, Steam recent activity and manual progress       | PR #22               |
+| S9  | Friends, co-op filters and local library comparison               | PR #23               |
 | S8a | Borrowed shelf: paste import, borrow/return, platform filters     | PR #24               |
 
 Things shipped with known, deliberate limits, in case they look like oversights:

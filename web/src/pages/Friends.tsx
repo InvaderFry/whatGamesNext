@@ -1,0 +1,268 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, STORE_LABEL } from "../api";
+import { compareLibraries, parseLibrary, type SharedGame } from "../comparison";
+import { isCoop, playModes } from "../../../server/src/lib/playModes";
+
+type Mode = "all" | "multi" | "coop";
+const modes: [Mode, string][] = [
+  ["all", "All games"],
+  ["multi", "Multiplayer"],
+  ["coop", "Co-op only"],
+];
+type Row = { mine: SharedGame; friend?: SharedGame };
+
+function Results({
+  title,
+  rows,
+  mode,
+  query,
+  possible = false,
+}: {
+  title: string;
+  rows: Row[];
+  mode: Mode;
+  query: string;
+  possible?: boolean;
+}) {
+  const [limit, setLimit] = useState(40);
+  const shown = rows
+    .map(({ mine, friend }) => ({
+      mine,
+      friend,
+      // A title resemblance isn't enough evidence to borrow the other game's tags.
+      tags: friend && !possible ? playModes([...mine.tags, ...friend.tags]) : mine.tags,
+    }))
+    .filter(
+      ({ mine, friend, tags }) =>
+        (mode === "all" || (mode === "coop" ? tags.some(isCoop) : tags.length > 0)) &&
+        [mine, friend].some((g) => g?.title.toLowerCase().includes(query.trim().toLowerCase())),
+    );
+  if (!rows.length) return null;
+  return (
+    <section className="friends-results">
+      <h3>
+        {title}{" "}
+        <small>
+          {shown.length} of {rows.length}
+        </small>
+      </h3>
+      {possible && <p>Only the titles match. Check the edition with your friend before playing.</p>}
+      {!shown.length && <p>No games fit these filters. Try All games or clear your search.</p>}
+      <ul>
+        {shown.slice(0, limit).map(({ mine, friend, tags }, i) => (
+          <li key={i}>
+            <div>
+              <strong>{mine.title}</strong>
+              <small>
+                {STORE_LABEL[mine.store]}
+                {mine.release_year && ` · ${mine.release_year}`}
+                {friend && (
+                  <>
+                    {" "}
+                    · Friend: {friend.title !== mine.title && `${friend.title} · `}
+                    {STORE_LABEL[friend.store]}
+                    {friend.release_year && ` · ${friend.release_year}`}
+                  </>
+                )}
+              </small>
+            </div>
+            <div className="badges">
+              {tags.length ? (
+                tags.map((tag) => (
+                  <span key={tag} className="badge">
+                    {tag}
+                  </span>
+                ))
+              ) : (
+                <small>No multiplayer tags</small>
+              )}
+            </div>
+            {mine.steam_appid && (
+              <a
+                className="btn secondary"
+                href={`steam://rungameid/${mine.steam_appid}`}
+                aria-label={`Launch ${mine.title} in Steam`}
+              >
+                ▶ Play
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+      {shown.length > limit && (
+        <button className="btn secondary" onClick={() => setLimit((v) => v + 40)}>
+          Show more
+        </button>
+      )}
+    </section>
+  );
+}
+
+export default function Friends() {
+  const [mine, setMine] = useState<SharedGame[] | null>(null);
+  const [friend, setFriend] = useState<SharedGame[] | null>(null);
+  const [mode, setMode] = useState<Mode>("multi");
+  // Once someone picks a filter, loading or clearing a file mustn't quietly swap it back.
+  const picked = useRef(false);
+  const [query, setQuery] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .friendsLibrary(controller.signal)
+      .then((text) => {
+        if (!controller.signal.aborted) setMine(parseLibrary(text));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError("Couldn’t load your library.");
+      });
+    return () => controller.abort();
+  }, [attempt]);
+  const matches = useMemo(
+    () => (mine && friend ? compareLibraries(mine, friend) : null),
+    [mine, friend],
+  );
+  function clear() {
+    setFriend(null);
+    setError("");
+    if (!picked.current) setMode("multi");
+    setQuery("");
+  }
+  async function open(file: File) {
+    clear();
+    setBusy(true);
+    try {
+      if (file.size > 20 * 1024 * 1024) throw new Error("Choose an export under 20 MB.");
+      const games = parseLibrary(await file.text());
+      setFriend(games);
+      if (!picked.current) setMode("all");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn’t read the file.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  if (!mine)
+    return error ? (
+      <div className="notice error" role="alert">
+        {error}{" "}
+        <button
+          className="btn secondary"
+          onClick={() => {
+            setError("");
+            retry((v) => v + 1);
+          }}
+        >
+          Retry
+        </button>
+      </div>
+    ) : (
+      <p>Loading your library…</p>
+    );
+  return (
+    <div className="friends">
+      <h2>Play together</h2>
+      <div className="friends-panel">
+        <div>
+          <h3>Compare libraries</h3>
+          <p>
+            Choose a friend’s JSON or CSV library export. It stays in this browser tab and clears
+            when you leave Friends.
+          </p>
+          <label className="btn">
+            Compare a friend’s file
+            <input
+              type="file"
+              accept=".json,.csv"
+              disabled={busy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void open(file);
+              }}
+            />
+          </label>
+          {matches && (
+            <button className="btn secondary" onClick={clear}>
+              Clear comparison
+            </button>
+          )}
+        </div>
+        <div>
+          <h3>Share yours</h3>
+          <p>
+            Send your friend a list of visible titles, stores, game IDs, release years and play
+            modes. Notes and play history stay private.
+          </p>
+          <a className="btn secondary" href={api.friendsDownload} download>
+            Save Friends JSON
+          </a>
+        </div>
+      </div>
+      {error && (
+        <p className="notice error" role="alert">
+          {error}
+        </p>
+      )}
+      {busy && <p role="status">Comparing…</p>}
+      <div className="toolbar">
+        <div className="mode-chips" role="group" aria-label="Play mode">
+          {modes.map(([key, label]) => (
+            <button
+              key={key}
+              className={mode === key ? "active" : ""}
+              aria-pressed={mode === key}
+              onClick={() => {
+                picked.current = true;
+                setMode(key);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <input
+          type="text"
+          aria-label="Search games"
+          placeholder="Search games"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
+      <p>
+        Multiplayer includes co-op. Tags can be incomplete and don’t guarantee online or
+        cross-platform play.
+      </p>
+      {matches ? (
+        <>
+          <p role="status">
+            {matches.confirmed.length} shared by store ID · {matches.possible.length} to check by
+            title · {matches.skipped} ambiguous or conflicting results skipped
+          </p>
+          {!matches.confirmed.length && !matches.possible.length && (
+            <p>No shared games found in this export.</p>
+          )}
+          <Results title="Confirmed matches" rows={matches.confirmed} mode={mode} query={query} />
+          <Results
+            title="Possible matches"
+            possible
+            rows={matches.possible}
+            mode={mode}
+            query={query}
+          />
+        </>
+      ) : mine.length ? (
+        <Results
+          title="Your library"
+          rows={mine.map((game) => ({ mine: game }))}
+          mode={mode}
+          query={query}
+        />
+      ) : (
+        <p>Sync or add games in Settings to get started.</p>
+      )}
+    </div>
+  );
+}

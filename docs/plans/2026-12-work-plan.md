@@ -32,12 +32,13 @@ what should I play right now?_
 | 8a  | 4 — Social discovery     | Borrowed shelf: foundations   | done (PR #24) |
 | 8b  | 4 — Social discovery     | Borrowed shelf: IGDB import   | todo          |
 | 8c  | 4 — Social discovery     | Borrowed shelf: borrowing UX  | todo          |
-| 9   | 4 — Social discovery     | Co-op + library comparison    | todo          |
+| 9   | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
 | 10+ | 5–7 — Expansion / review | Re-plan when we get here      | later         |
 
 _On 2026-12-16 the borrowed shelf (8a–8c) was put ahead of co-op and library comparison, which
 moved to 9. Notes from earlier sessions that pointed at "session 8" for library comparison now say
-session 9._
+session 9. Session 9 had already been built in parallel and merged first (PR #23), so the next
+session is 8b._
 
 ## Decisions made
 
@@ -317,6 +318,8 @@ hand-written fixtures and say so in the PR.
   GameCube controller). IGDB doesn't hold this reliably, so it needs its own data source.
 
 ### 9. Co-op and library comparison
+
+**Done in PR #23.** See "Session notes" for what shipped; the brief below is kept for the record.
 
 Co-op/multiplayer filtering from the tags already stored. Then load a friend's _library export_ to
 find shared games without importing their data. Needs stable game identifiers in the export (session
@@ -749,8 +752,22 @@ should reuse it rather than start a second list.
   for recommendations. JSON and CSV backups carry progress from version 4. Last-played data
   comes from sync. Achievements remain separate work.
 - Next is session 8a, the borrowed shelf. Co-op filtering and comparison with a friend's library
-  export moved to session 9. Reuse the Play with friends mood there and keep the friend's data out
-  of the local library.
+  export moved to session 9 (it shipped first, in PR #23; notes below).
+
+### Session 9 — Co-op and library comparison (PR #23)
+
+Built in parallel with the borrowed shelf and merged before session 8a.
+
+- `?view=friends` filters visible games by play mode. The Friends page and Play with friends
+  mood share Steam and IGDB labels in `server/src/lib/playModes.ts`. Tags cannot guarantee
+  online play or cross-platform support.
+- Friends and Settings offer a minimal JSON download via `/api/library-export?format=json&comparison=1`.
+  Only visible titles, stores, store IDs, release years and play modes are shared.
+- The browser compares Friends JSON and regular JSON or CSV library exports locally. Store
+  IDs must agree both ways. Unique normalized title matches are tentative. Conflicts and
+  ambiguous candidates are skipped. No friend rows are written or uploaded.
+- Metadata correction is a useful candidate for session 10+, because the new filters depend on
+  accurate tags.
 
 ### Session 8a — Borrowed shelf: foundations (PR #24)
 
@@ -763,7 +780,7 @@ What landed:
 - **Platform is part of a game's identity.** `findExistingGame` takes a `platform` (default
   `pc`) and only matches rows on it. Without this a Steam sync of _Resident Evil 4_ folded into
   the Wii disc on the shelf. Every store sync and pasted import is PC, so nothing else changed.
-  Session 9's comparison and 8b's import should go through the same rule.
+  8b's import should go through the same rule.
 - **Paste import** (`lib/shelf.ts`, `routes/shelf.ts`): preview, then import. The preview
   splits titles into new, already on the shelf, removed before, and owned on PC (skipped unless
   ticked). A repeat paste adds nothing.
@@ -806,4 +823,6 @@ For session 8b:
   `borrowed_at` is cleared on return, so "ever borrowed" needs its own evidence (status, notes,
   rating, progress or `queue_position` already cover most of it).
 
-Suite: 641 tests (467 server, 174 web).
+Suite after merging session 9 (PR #23): 654 tests (469 server, 185 web).
+
+- Next is session 8b, the IGDB import for the borrowed shelf.

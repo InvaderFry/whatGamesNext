@@ -669,6 +669,13 @@ export default function Settings() {
       <div className="settings-card">
         <h3>Export library</h3>
         <p className="hint">
+          For the Friends tab, share only visible game titles, stores, game IDs, release years and
+          play modes. This download always omits personal fields and ignores the options below.
+        </p>
+        <a className="btn secondary" href={api.friendsDownload} download>
+          Save Friends JSON
+        </a>
+        <p className="hint">
           Every game you own, with its status, playtime, length, ratings, genres and tags — for
           comparing with a friend in a spreadsheet, or pasting into an AI chat to ask what to play
           next. Hidden games are left out. This is for reading elsewhere; it can't be restored, and
