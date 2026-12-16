@@ -33,7 +33,7 @@ what should I play right now?_
 | 8a.1 | 4 — Social discovery     | Shelf integration fixes       | done (PR #25) |
 | 8b   | 4 — Social discovery     | Borrowed shelf: IGDB import   | done (PR #26) |
 | 8c   | 4 — Social discovery     | Borrowed shelf: borrowing UX  | done (PR #27) |
-| 8b.1 | 4 — Social discovery     | Shelf fill: worldwide dates   | in progress   |
+| 8b.1 | 4 — Social discovery     | Shelf fill: worldwide dates   | done (PR #28) |
 | 9    | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
 | 10+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
 
@@ -1084,7 +1084,7 @@ Suite: 750 tests (548 server, 202 web).
 - Next is row 10+: re-plan phases 5–7 before starting. Fill from IGDB still wants a run with real
   keys to check its rules (see the 8b notes).
 
-### Session 8b.1 — Shelf fill: worldwide release dates
+### Session 8b.1 — Shelf fill: worldwide release dates (PR #28)
 
 The first run of Fill from IGDB with real keys, at three stars, previewed 833 to add, 250 below
 the cutoff, and 939 in Needs review, with 2,073 left out. North America had roughly 1,250 retail
