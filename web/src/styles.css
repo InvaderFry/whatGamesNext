@@ -864,16 +864,8 @@ button.btn:disabled {
   text-align: right;
 }
 
-/* Narrow screens.
-   Deciding what to play happens on a phone at least as often as at a desk, and
-   until now nothing in this file mentioned width: the header alone needs about
-   620px for its title and six nav buttons, so it simply ran off the side of a
-   390px screen. The card grid already reflows on its own (auto-fill, 260px
-   minimum) and the toolbar already wraps — what follows is the rest.
-
-   This is the layout fix, not the phone feature. An installable PWA with
-   couch-sized controls is still its own job. */
-@media (max-width: 780px) {
+/* Keep all seven destinations visible, including when opening a bookmarked tab. */
+@media (max-width: 890px) {
   .app-header {
     /* The title takes the first line, the nav drops onto the second, rather
        than the two fighting over one. */
@@ -882,21 +874,16 @@ button.btn:disabled {
     padding: 12px 16px;
   }
   .nav {
-    /* Six buttons still don't fit side by side on the narrowest phones, and a
-       wrapped nav pushes the content down a whole row. Scroll it sideways
-       instead, with the tap targets kept full size. */
     width: 100%;
-    overflow-x: auto;
-    /* No scrollbar gutter eating into a 40px-tall strip. */
-    scrollbar-width: none;
-  }
-  .nav::-webkit-scrollbar {
-    display: none;
+    flex-wrap: wrap;
   }
   .nav button {
+    flex: 1 0 auto;
+    padding-inline: 9px;
     white-space: nowrap;
   }
-
+}
+@media (max-width: 780px) {
   main {
     padding: 16px 16px 48px;
   }
@@ -980,4 +967,83 @@ button.btn:disabled {
   width: 100%;
   accent-color: var(--accent);
   height: 6px;
+}
+
+.friends {
+  max-width: 1060px;
+  margin: auto;
+}
+.friends p,
+.friends small {
+  color: var(--text-dim);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.friends-panel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.friends-panel > div {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px;
+  background: var(--bg-card);
+}
+.friends-panel h3 {
+  margin: 0;
+}
+.friends-panel label {
+  position: relative;
+  overflow: hidden;
+  vertical-align: middle;
+  margin-right: 8px;
+}
+.friends-panel label:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.friends-panel input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.friends-panel .btn {
+  margin-top: 6px;
+}
+.friends .mode-chips {
+  margin: 0;
+}
+.friends-results h3 small {
+  font-weight: 400;
+  margin-left: 8px;
+}
+.friends-results ul {
+  padding: 0;
+  list-style: none;
+}
+.friends-results li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.friends-results li > div:first-child {
+  flex: 1 1 260px;
+}
+.friends-results li small {
+  display: block;
+  margin-top: 4px;
+}
+.friends-results .badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
 }

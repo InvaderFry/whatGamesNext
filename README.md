@@ -239,6 +239,24 @@ nothing is applied and the preview refreshes to show the changes as they now sta
 Restore only takes backup files. A library export (below) is refused, so a friend's file can never
 overwrite your statuses or notes, and so is a file with columns a backup doesn't have.
 
+### Play together
+
+Open **Friends** to search your visible games. **Multiplayer** includes co-op, competitive
+and local play. **Co-op only** looks for explicit cooperative tags. Games without tags still
+appear under **All games**. Check online and cross-platform support before planning a session.
+
+1. Choose **Save Friends JSON** in Friends or Settings. This file includes visible game titles,
+   stores, game IDs, release years and play modes. It omits notes, ratings, status and playtime.
+2. Ask your friend for the same file. Choose **Compare a friend’s file** in Friends. Regular
+   whatGamesNext library exports in JSON or CSV with store ID columns also work. The file limit
+   is 20 MB. Keep backups private.
+3. **Confirmed matches** share a Steam or Epic ID. **Possible matches** have a unique matching
+   title after normalization and need an edition check. The comparison skips ambiguous matches
+   and conflicting store IDs. A title alone cannot resolve conflicting release years.
+
+The browser reads the file locally. **Clear comparison** or leave Friends to discard it.
+Your library stays unchanged. Play links use only your own Steam game IDs.
+
 ### Export your library
 
 **Settings → Export library** is for reading your library somewhere else, not for restoring it.

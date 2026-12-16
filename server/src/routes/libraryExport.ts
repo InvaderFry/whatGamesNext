@@ -1,3 +1,4 @@
+import { playModes } from "../lib/playModes.js";
 import { Router } from "express";
 import { exportLibrary, toLibraryCsv, toLibraryMarkdown } from "../lib/libraryExport.js";
 
@@ -14,17 +15,35 @@ libraryExportRouter.get("/library-export", (req, res) => {
   if (!["csv", "md", "json"].includes(format)) {
     return res.status(400).json({ error: "format must be csv, md or json" });
   }
+  const comparison = req.query.comparison === "1";
+  if (comparison && format !== "json")
+    return res.status(400).json({ error: "Comparison files use JSON" });
   const data = exportLibrary({
     unfinishedOnly: req.query.unfinished === "1",
     // Opt-in: the file is for someone else, and notes can be personal.
-    includeNotes: req.query.notes === "1",
+    includeNotes: !comparison && req.query.notes === "1",
   });
   if (req.query.download === "1") {
     const date = new Date().toISOString().slice(0, 10);
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="whatgamesnext-library-${date}.${format}"`,
+      `attachment; filename="whatgamesnext-${comparison ? "friends" : "library"}-${date}.${format}"`,
     );
+  }
+  if (comparison) {
+    // Allowlist what leaves the library so new personal fields stay private by default.
+    const games = data.games.map(
+      ({ title, store, steam_appid, epic_app_name, release_year, tags, genres }) => ({
+        title,
+        store,
+        steam_appid,
+        epic_app_name,
+        release_year,
+        tags: playModes([...tags, ...genres]),
+      }),
+    );
+    res.set("Cache-Control", "no-store");
+    return res.json({ kind: data.kind, games });
   }
   if (format === "csv") return res.type("text/csv").send(toLibraryCsv(data));
   if (format === "md") return res.type("text/markdown").send(toLibraryMarkdown(data));

@@ -348,7 +348,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+const friendsPath = "/api/library-export?format=json&comparison=1";
 export const api = {
+  friendsDownload: friendsPath + "&download=1",
+  friendsLibrary: async (signal: AbortSignal) => {
+    const response = await fetch(friendsPath, { signal });
+    if (!response.ok) throw new Error("Couldn’t load your library.");
+    return response.text();
+  },
   /** The signal is how the Library drops a request whose filters are already stale. */
   games: (params: URLSearchParams, signal?: AbortSignal) =>
     request<{ count: number; games: Game[] }>(`/api/games?${params}`, { signal }),

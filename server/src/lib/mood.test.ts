@@ -228,3 +228,16 @@ describe("Something completely different", () => {
     ).toBe(false);
   });
 });
+
+it("recognizes the Steam and IGDB multiplayer spellings in Play with friends", () => {
+  for (const tag of [
+    "Co-operative",
+    "Multi-player",
+    "LAN Co-op",
+    "Shared/Split Screen PvP",
+    "Shared/Split Screen Co-op",
+    "Battle Royale",
+  ]) {
+    expect(fits(game({ tags: [tag] }), "friends"), tag).toBe(true);
+  }
+});
