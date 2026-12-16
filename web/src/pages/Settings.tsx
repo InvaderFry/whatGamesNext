@@ -13,6 +13,7 @@ import {
   type SyncResult,
   type SyncStatus,
 } from "../api";
+import ShelfPanel from "../components/ShelfPanel";
 
 function formatEta(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
@@ -104,6 +105,8 @@ const FIELD_LABEL: Record<RestoreField, string> = {
   difficulty_override: "difficulty",
   never_recommend: "never recommend",
   taste_feedback: "more/less like this",
+  ownership: "borrowed",
+  borrowed_at: "borrowed on",
 };
 
 /** Long enough to recognise a note, short enough that one game stays one line. */
@@ -113,7 +116,10 @@ function formatRestoreValue(field: RestoreField, value: string | number | null):
   if (value == null || value === "") return "none";
   if (field === "hidden" || field === "never_recommend") return value ? "yes" : "no";
   if (field === "taste_feedback") return value === 1 ? "more like this" : "less like this";
-  if (field === "status_changed_at" || field === "finished_at") return String(value).slice(0, 10);
+  if (field === "ownership") return value === "borrowed" ? "yes" : "no";
+  if (field === "status_changed_at" || field === "finished_at" || field === "borrowed_at") {
+    return String(value).slice(0, 10);
+  }
   if (field === "notes") {
     const text = String(value).replace(/\s+/g, " ");
     return `“${text.length > PREVIEW_NOTE_CHARS ? `${text.slice(0, PREVIEW_NOTE_CHARS)}…` : text}”`;
@@ -459,8 +465,9 @@ export default function Settings() {
         <h3>Library</h3>
         {lib && (
           <p className="hint">
-            {lib.total} games total — {lib.steam} on Steam, {lib.epic} on Epic
-            {lib.other > 0 && `, ${lib.other} elsewhere`}. {lib.enriched} enriched
+            {lib.total - (lib.shelf ?? 0)} games total — {lib.steam} on Steam, {lib.epic} on Epic
+            {lib.other > 0 && `, ${lib.other} elsewhere`}
+            {lib.shelf > 0 && `, plus ${lib.shelf} on the borrowed shelf`}. {lib.enriched} enriched
             {lib.enrich_failed > 0 && (
               <span className="status-warn">, {lib.enrich_failed} failed</span>
             )}
@@ -651,6 +658,13 @@ export default function Settings() {
           </button>
         </div>
       </div>
+
+      <ShelfPanel
+        onAdded={(n) => {
+          setJustAdded(n);
+          void refresh();
+        }}
+      />
 
       <div className="settings-card">
         <h3>Export library</h3>

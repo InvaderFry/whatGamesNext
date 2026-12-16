@@ -29,7 +29,7 @@ what should I play right now?_
 | 5   | 2 — Recommendations      | Recommendation feedback       | done (PR #20) |
 | 6   | 2 — Recommendations      | Moods + saved presets         | done (PR #21) |
 | 7   | 3 — Continue playing     | Continue-playing dashboard    | done (PR #22) |
-| 8a  | 4 — Social discovery     | Borrowed shelf: foundations   | todo          |
+| 8a  | 4 — Social discovery     | Borrowed shelf: foundations   | done (PR #24) |
 | 8b  | 4 — Social discovery     | Borrowed shelf: IGDB import   | todo          |
 | 8c  | 4 — Social discovery     | Borrowed shelf: borrowing UX  | todo          |
 | 9   | 4 — Social discovery     | Co-op + library comparison    | todo          |
@@ -751,3 +751,59 @@ should reuse it rather than start a second list.
 - Next is session 8a, the borrowed shelf. Co-op filtering and comparison with a friend's library
   export moved to session 9. Reuse the Play with friends mood there and keep the friend's data out
   of the local library.
+
+### Session 8a — Borrowed shelf: foundations (PR #24)
+
+What landed:
+
+- **Schema.** `games` gains `platform` (`pc`/`wii`/`gamecube`), `ownership`
+  (`owned`/`borrowable`/`borrowed`), `borrowed_at` and `shelf_source` (`igdb`/`pasted`), and
+  `store` gains `shelf`. The new store value forces `rebuildGamesTable`, which also puts the
+  CHECKs on the new columns. A `shelf_removed` table remembers games taken off the shelf.
+- **Platform is part of a game's identity.** `findExistingGame` takes a `platform` (default
+  `pc`) and only matches rows on it. Without this a Steam sync of _Resident Evil 4_ folded into
+  the Wii disc on the shelf. Every store sync and pasted import is PC, so nothing else changed.
+  Session 9's comparison and 8b's import should go through the same rule.
+- **Paste import** (`lib/shelf.ts`, `routes/shelf.ts`): preview, then import. The preview
+  splits titles into new, already on the shelf, removed before, and owned on PC (skipped unless
+  ticked). A repeat paste adds nothing.
+- **Lifecycle:** `POST /api/games/:id/borrow` and `/return` change ownership only, never status.
+  `DELETE /api/shelf/games/:id` deletes the row and records it in `shelf_removed` (by IGDB id
+  and by title + console); Settings can put one back.
+- **Filters:** `listGames` takes `platform` (`pc`/`console`) and `availability`
+  (`mine`/`all`/`owned`/`borrowable`/`borrowed`). Recommend uses `mine` unless `shelf=1`, and
+  Continue playing always uses `mine`. Presets carry `platform` and `includeShelf`.
+- **Stats** use `MINE_SQL` in every query. **Library exports** leave out all shelf games.
+  **Sync status** counts the shelf on its own. **Enrichment** queues shelf games last and never
+  asks Steam about a console game.
+- **Backups** are version 5: `platform` is part of the identity, `ownership` and `borrowed_at`
+  are restored, and JSON carries `shelfRemoved` (undo takes out what a restore added).
+- **UI:** shelf badge and _Borrow it_ / _Return it_ / _Friend doesn't have it_ on cards; a
+  _Return it_ toast after marking a borrowed game finished or abandoned; Platform and
+  Availability filters in the Library; Platform and _Include borrowed shelf_ on Recommend, with
+  an empty state that offers the switch; Settings → Borrowed shelf. The shelf controls only
+  appear once a shelf exists. Checked in Chromium at 1280px and 390px on the demo library.
+- **Demo:** four real Wii/GameCube titles, Wii Sports borrowed.
+
+Decided in the session:
+
+- **The Library opens on _My games_ (owned + borrowed), not _Everything_.** A few hundred shelf
+  discs would otherwise bury your own games. The plan said _All_.
+- **A backup still doesn't create games.** It restores borrowing and notes onto shelf rows that
+  exist and keeps the removed list, but after deleting `games.db` the shelf has to be pasted (or,
+  after 8b, fetched) again before a restore can attach to it. Same rule as every other game.
+- **_Completed_ on a recommendation card** keeps its Undo toast, so a borrowed game marked that
+  way says to return it from the Library rather than offering a second action.
+
+For session 8b:
+
+- **IGDB lookups for console games match by title only**, so a shelf game can pick up the PC
+  entry's ratings, genres and cover. 8b's platform-aware query should feed enrichment too
+  (pass the platform into `lookupIgdb`).
+- Reuse the `ShelfImportPlan` shape and the Settings panel's preview for _Fill from IGDB_; set
+  `shelf_source = 'igdb'` and `igdb_id` on insert so the removed list can match by id.
+- The protection rule for a refresh (pasted, ever borrowed, any activity) isn't written yet;
+  `borrowed_at` is cleared on return, so "ever borrowed" needs its own evidence (status, notes,
+  rating, progress or `queue_position` already cover most of it).
+
+Suite: 641 tests (467 server, 174 web).

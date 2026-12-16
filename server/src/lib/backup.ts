@@ -1,7 +1,16 @@
 import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { getDb, type GameRow, type Store } from "../db.js";
+import {
+  getDb,
+  OWNERSHIPS,
+  PLATFORMS,
+  type GameRow,
+  type Ownership,
+  type Platform,
+  type ShelfSource,
+  type Store,
+} from "../db.js";
 import { env } from "../env.js";
 import { LIBRARY_KIND } from "./libraryExport.js";
 import { findExistingGame } from "./library.js";
@@ -28,14 +37,16 @@ import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
 
 /**
  * 2 added `never_recommend` and `taste_feedback`; 3 added `presets`, your saved
- * Recommend configurations. Version 4 adds manual progress. Presets are JSON only:
+ * Recommend configurations. Version 4 adds manual progress. Version 5 adds the
+ * borrowed shelf: each game's `platform`, whether it's borrowed, and the games
+ * you took off the shelf (`shelfRemoved`, JSON only, like presets). Presets are JSON only:
  * a CSV is one row per game, and has
  * nowhere to put them. Older files still restore (anything missing means
  * "leave alone"); this build refuses anything newer, so an older build refuses
  * a newer file by saying "update the app" rather than "a backup doesn't have a
  * column called…".
  */
-export const BACKUP_VERSION = 4;
+export const BACKUP_VERSION = 5;
 
 /**
  * What a file says it is. A backup and a library export both carry titles,
@@ -58,6 +69,12 @@ export interface BackupGame {
   store: Store;
   steam_appid: number | null;
   epic_app_name: string | null;
+  /**
+   * Part of the identity: the Wii disc on the shelf and the Steam game you own
+   * can share a title, and a restore must put each one's notes back on the
+   * right row. Missing (any backup before version 5) means `pc`.
+   */
+  platform: Platform;
   // The authored part. All nullable, including the two columns the database
   // stores NOT NULL: an export always fills them in, but a CSV someone trimmed
   // by hand may not have the column at all, and a missing column has to mean
@@ -79,6 +96,9 @@ export interface BackupGame {
    */
   never_recommend: 0 | 1 | null;
   taste_feedback: -1 | 1 | null;
+  /** Borrowed or back on the shelf. Only a shelf game is ever anything but owned. */
+  ownership: Ownership | null;
+  borrowed_at: string | null;
   /**
    * Recovery files only: each field one restore changed, as it was before
    * (`from`) and as the restore left it (`to`). The authored fields above are
@@ -98,6 +118,16 @@ export interface BackupPreset {
   to?: PresetConfig | null;
 }
 
+/** One game taken off the borrowed shelf (lib/shelf.ts), so it stays off after a restore. */
+export interface RemovedEntry {
+  title: string;
+  normalized_title: string;
+  platform: Platform;
+  igdb_id: number | null;
+  shelf_source: ShelfSource;
+  removed_at: string;
+}
+
 export interface Backup {
   kind: BackupKind;
   version: number;
@@ -105,6 +135,11 @@ export interface Backup {
   games: BackupGame[];
   /** Your own presets; built-ins ship with the app. Absent in CSV and before version 3. */
   presets?: BackupPreset[];
+  /**
+   * In a backup, games taken off the shelf. In a recovery file, the ones that
+   * restore added, which undo takes out again. Absent in CSV and before version 5.
+   */
+  shelfRemoved?: RemovedEntry[];
 }
 
 export interface RestoreSummary {
@@ -123,6 +158,8 @@ export interface RestoreSummary {
   presetsRestored: number;
   /** Undo only: presets changed since the restore, which it left alone. */
   presetConflicts: string[];
+  /** Games added to (or, on undo, taken out of) the removed-from-shelf list. */
+  shelfRemoved: number;
 }
 
 export interface Conflict {
@@ -136,6 +173,7 @@ const COLUMNS: Exclude<keyof BackupGame, "revert">[] = [
   "store",
   "steam_appid",
   "epic_app_name",
+  "platform",
   "status",
   "status_changed_at",
   "finished_at",
@@ -147,6 +185,8 @@ const COLUMNS: Exclude<keyof BackupGame, "revert">[] = [
   "difficulty_override",
   "never_recommend",
   "taste_feedback",
+  "ownership",
+  "borrowed_at",
 ];
 
 /** Fields a restore writes back. The rest are only there to find the row. */
@@ -162,6 +202,8 @@ const AUTHORED = [
   "difficulty_override",
   "never_recommend",
   "taste_feedback",
+  "ownership",
+  "borrowed_at",
 ] as const satisfies readonly (keyof BackupGame)[];
 
 const STATUSES: GameRow["status"][] = ["unplayed", "playing", "finished", "abandoned"];
@@ -185,6 +227,7 @@ const AUTHORED_FILTER = `
   OR hidden = 1
   OR never_recommend = 1
   OR taste_feedback IS NOT NULL
+  OR borrowed_at IS NOT NULL
 `;
 
 export function exportBackup(): Backup {
@@ -197,6 +240,12 @@ export function exportBackup(): Backup {
     exportedAt: new Date().toISOString(),
     games,
     presets: userPresets().map(({ name, config }) => ({ name, config })),
+    shelfRemoved: getDb()
+      .prepare(
+        `SELECT title, normalized_title, platform, igdb_id, shelf_source, removed_at
+         FROM shelf_removed ORDER BY id`,
+      )
+      .all() as RemovedEntry[],
   };
 }
 
@@ -243,6 +292,21 @@ function toBackupGame(raw: Record<string, unknown>): BackupGame {
   }
   const status = asText(raw.status) as GameRow["status"] | null;
   if (status && !STATUSES.includes(status)) fail(`${title}: unknown status "${status}"`);
+  const platform = (asText(raw.platform) ?? "pc") as Platform;
+  if (!PLATFORMS.includes(platform)) fail(`${title}: unknown platform "${platform}"`);
+  const ownership = asText(raw.ownership) as Ownership | null;
+  if (ownership && !OWNERSHIPS.includes(ownership)) {
+    fail(`${title}: unknown ownership "${ownership}"`);
+  }
+  // The shelf's rule, so a hand-edited file can't break it: PC games are
+  // owned, and a console game is on the shelf, borrowed or not.
+  if (ownership && (platform === "pc") !== (ownership === "owned")) {
+    fail(
+      platform === "pc"
+        ? `${title}: a PC game can't be ${ownership} — only games on the borrowed shelf can`
+        : `${title}: a ${platform} game is on the borrowed shelf, so it's borrowable or borrowed`,
+    );
+  }
 
   return {
     title,
@@ -251,6 +315,7 @@ function toBackupGame(raw: Record<string, unknown>): BackupGame {
     store: (asText(raw.store) as Store | null) ?? "other",
     steam_appid: asNumber(raw.steam_appid, "steam_appid", title),
     epic_app_name: asText(raw.epic_app_name),
+    platform,
     status,
     status_changed_at: asText(raw.status_changed_at),
     finished_at: asText(raw.finished_at),
@@ -272,7 +337,33 @@ function toBackupGame(raw: Record<string, unknown>): BackupGame {
           ? 1
           : 0,
     taste_feedback: feedback as -1 | 1 | null,
+    ownership,
+    borrowed_at: asText(raw.borrowed_at),
   };
+}
+
+/** The removed-from-shelf list in a JSON file, checked like everything else in it. */
+function toRemovedEntries(raw: unknown): RemovedEntry[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) fail("`shelfRemoved` must be a list");
+  return raw.map((entry: unknown) => {
+    const e = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+    const title = asText(e.title) ?? fail("every removed shelf game needs a title");
+    const platform = asText(e.platform) as Platform | null;
+    if (!platform || platform === "pc" || !PLATFORMS.includes(platform)) {
+      fail(`${title}: a removed shelf game needs a console platform (wii or gamecube)`);
+    }
+    const source = (asText(e.shelf_source) ?? "pasted") as ShelfSource;
+    if (source !== "pasted" && source !== "igdb") fail(`${title}: unknown shelf_source`);
+    return {
+      title,
+      normalized_title: asText(e.normalized_title) || normalizeTitle(title),
+      platform,
+      igdb_id: asNumber(e.igdb_id, "igdb_id", title),
+      shelf_source: source,
+      removed_at: asText(e.removed_at) ?? "",
+    };
+  });
 }
 
 const KNOWN_COLUMNS = new Set<string>(COLUMNS);
@@ -311,7 +402,7 @@ function checkColumns(columns: string[]) {
   }
 }
 
-const IDENTITY = ["title", "normalized_title", "store", "steam_appid", "epic_app_name"];
+const IDENTITY = ["title", "normalized_title", "store", "steam_appid", "epic_app_name", "platform"];
 
 /**
  * One game from a recovery file. The values are checked the same way a
@@ -409,6 +500,7 @@ export function parseBackup(text: string): Backup {
         exportedAt: typeof body.exportedAt === "string" ? body.exportedAt : "",
         games: games.map((g) => toRecoveryGame(g as Record<string, unknown>)),
         presets: toBackupPresets(body.presets, RECOVERY_KIND),
+        shelfRemoved: toRemovedEntries(body.shelfRemoved),
       };
     }
     checkColumns([
@@ -420,6 +512,7 @@ export function parseBackup(text: string): Backup {
       exportedAt: typeof body.exportedAt === "string" ? body.exportedAt : "",
       games: games.map((g) => toBackupGame(g as Record<string, unknown>)),
       presets: toBackupPresets(body.presets, BACKUP_KIND),
+      shelfRemoved: toRemovedEntries(body.shelfRemoved),
     };
   }
 
@@ -471,6 +564,11 @@ export interface RestorePlan {
   presets: PlannedPreset[];
   /** Undo only: presets changed since the restore, which it will leave alone. */
   presetConflicts: string[];
+  /**
+   * Removed-from-shelf entries to add (a backup) or take out (an undo). A
+   * restore never deletes a shelf game: it only stops one coming back.
+   */
+  shelfRemoved: { add: RemovedEntry[]; drop: RemovedEntry[] };
 }
 
 /** Configs come out of `parsePresetConfig` with their keys in one order, so this is equality. */
@@ -502,6 +600,35 @@ function planPresets(entries: BackupPreset[] | undefined) {
     presets.push({ name, from: now, to: target });
   }
   return { presets, presetConflicts };
+}
+
+const removedKey = (e: Pick<RemovedEntry, "platform" | "normalized_title">) =>
+  `${e.platform}:${e.normalized_title}`;
+
+/**
+ * A backup adds the entries the library doesn't have and never takes one out,
+ * like presets. An undo takes out what its restore added.
+ */
+function planShelfRemoved(backup: Backup): RestorePlan["shelfRemoved"] {
+  const current = new Set(
+    (
+      getDb().prepare("SELECT platform, normalized_title FROM shelf_removed").all() as Pick<
+        RemovedEntry,
+        "platform" | "normalized_title"
+      >[]
+    ).map(removedKey),
+  );
+  const entries = backup.shelfRemoved ?? [];
+  if (backup.kind === RECOVERY_KIND) {
+    return { add: [], drop: entries.filter((e) => current.has(removedKey(e))) };
+  }
+  const add: RemovedEntry[] = [];
+  for (const e of entries) {
+    if (current.has(removedKey(e))) continue;
+    current.add(removedKey(e));
+    add.push(e);
+  }
+  return { add, drop: [] };
 }
 
 /**
@@ -551,6 +678,7 @@ export function planRestore(backup: Backup): RestorePlan {
       normalizedTitle: entry.normalized_title || normalizeTitle(entry.title),
       steamAppid: entry.steam_appid,
       epicAppName: entry.epic_app_name,
+      platform: entry.platform,
     });
     if (!match) {
       notFound.push(entry.title);
@@ -601,6 +729,7 @@ export function planRestore(backup: Backup): RestorePlan {
     notFound,
     conflicts: [...conflicts.values()],
     ...planPresets(backup.presets),
+    shelfRemoved: planShelfRemoved(backup),
   };
   for (const [id, { title, values }] of before) {
     const target = after.get(id)!;
@@ -665,6 +794,7 @@ function writeRecoveryFile(plan: RestorePlan, now: string): string {
     exportedAt: now,
     games,
     presets: plan.presets.map((p) => ({ name: p.name, from: p.from, to: p.to })),
+    shelfRemoved: plan.shelfRemoved.add,
   };
 
   const dir = recoveryDir();
@@ -730,7 +860,11 @@ export function importBackup(
     conflicts: plan.conflicts,
     presetsRestored: plan.presets.length,
     presetConflicts: plan.presetConflicts,
-    recoveryFile: plan.games.length || plan.presets.length ? writeRecoveryFile(plan, now) : null,
+    shelfRemoved: plan.shelfRemoved.add.length + plan.shelfRemoved.drop.length,
+    recoveryFile:
+      plan.games.length || plan.presets.length || plan.shelfRemoved.add.length
+        ? writeRecoveryFile(plan, now)
+        : null,
   };
 
   // All or nothing: a half-applied restore is harder to reason about than one
@@ -744,6 +878,15 @@ export function importBackup(
     }
     compactQueue(db);
     for (const p of plan.presets) writePreset(p.name, p.to);
+    const add = db.prepare(
+      `INSERT INTO shelf_removed (title, normalized_title, platform, igdb_id, shelf_source, removed_at)
+       VALUES (@title, @normalized_title, @platform, @igdb_id, @shelf_source, @removed_at)`,
+    );
+    for (const e of plan.shelfRemoved.add) add.run(e);
+    const drop = db.prepare(
+      "DELETE FROM shelf_removed WHERE platform = @platform AND normalized_title = @normalized_title",
+    );
+    for (const e of plan.shelfRemoved.drop) drop.run(e);
   })();
 
   return summary;

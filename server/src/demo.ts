@@ -10,7 +10,9 @@ import { promoteStartedGames } from "./lib/library.js";
 
 interface DemoGame {
   title: string;
-  store: "steam" | "epic" | "both";
+  store: "steam" | "epic" | "both" | "shelf";
+  /** Shelf games only: which console, and whether the disc is here yet. */
+  shelf?: { platform: "wii" | "gamecube"; borrowed?: boolean };
   playtime: number; // minutes
   metacritic: number | null;
   steamPct?: number;
@@ -320,6 +322,58 @@ const DEMO_GAMES: DemoGame[] = [
     genres: ["Puzzle", "Adventure", "Indie"],
     tags: ["Mystery", "Story Rich", "Surreal"],
   },
+  // The borrowed shelf (session 8a): discs a friend lends out. Wii Sports is
+  // borrowed, so it's offered with the shelf switch off; the rest need it on.
+  {
+    title: "Super Mario Galaxy",
+    store: "shelf",
+    shelf: { platform: "wii" },
+    playtime: 0,
+    metacritic: 97,
+    main: 14.5,
+    extra: 30,
+    completionist: 52,
+    released: "2007-11-12",
+    genres: ["Platform", "Adventure"],
+    tags: ["3D Platformer", "Family Friendly", "Colorful"],
+  },
+  {
+    title: "Wii Sports",
+    store: "shelf",
+    shelf: { platform: "wii", borrowed: true },
+    playtime: 0,
+    metacritic: 76,
+    main: 6,
+    released: "2006-11-19",
+    genres: ["Sports"],
+    tags: ["Local Multiplayer", "Party", "Casual"],
+  },
+  {
+    title: "Metroid Prime",
+    store: "shelf",
+    shelf: { platform: "gamecube" },
+    playtime: 0,
+    metacritic: 97,
+    main: 15,
+    extra: 18,
+    completionist: 22,
+    released: "2002-11-17",
+    genres: ["Shooter", "Adventure"],
+    tags: ["Exploration", "Atmospheric", "Metroidvania"],
+  },
+  {
+    title: "Eternal Darkness: Sanity's Requiem",
+    store: "shelf",
+    shelf: { platform: "gamecube" },
+    playtime: 0,
+    metacritic: 92,
+    main: 17,
+    extra: 22,
+    completionist: 33,
+    released: "2002-06-23",
+    genres: ["Adventure"],
+    tags: ["Horror", "Story Rich", "Psychological Horror"],
+  },
 ];
 
 export function seedDemoData(): number {
@@ -333,13 +387,13 @@ export function seedDemoData(): number {
       metacritic, steam_review_pct, steam_review_count,
       hltb_main, hltb_extra, hltb_completionist,
       difficulty, genres, tags, release_date, cover_url,
-      enrich_status, last_synced
+      enrich_status, last_synced, platform, ownership, borrowed_at, shelf_source
     ) VALUES (
       @title, @norm, @store, NULL, @playtime,
       @metacritic, @steamPct, @steamCount,
       @main, @extra, @completionist,
       @difficulty, @genres, @tags, @released, NULL,
-      'done', @now
+      'done', @now, @platform, @ownership, @borrowedAt, @shelfSource
     )
   `);
   const now = new Date().toISOString();
@@ -361,6 +415,11 @@ export function seedDemoData(): number {
         tags: JSON.stringify(g.tags),
         released: g.released,
         now,
+        platform: g.shelf?.platform ?? "pc",
+        ownership: g.shelf ? (g.shelf.borrowed ? "borrowed" : "borrowable") : "owned",
+        // A few days ago, so the card has something to say about it.
+        borrowedAt: g.shelf?.borrowed ? new Date(Date.now() - 5 * 86_400_000).toISOString() : null,
+        shelfSource: g.shelf ? "pasted" : null,
       });
     }
   });

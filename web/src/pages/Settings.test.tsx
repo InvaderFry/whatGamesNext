@@ -20,6 +20,8 @@ vi.mock("../api", async (importOriginal) => {
       restoreBackup: vi.fn(),
       undoRestore: vi.fn(),
       libraryMarkdown: vi.fn(),
+      // The Borrowed shelf panel loads its own summary; an empty shelf here.
+      shelf: vi.fn(async () => ({ borrowable: 0, borrowed: 0, removed: 0, removedGames: [] })),
     },
   };
 });
@@ -65,6 +67,7 @@ function status(
       steam: 10,
       epic: 0,
       other: 0,
+      shelf: 0,
       enriched: 0,
       enrich_failed: 0,
       enrich_pending: 10,
@@ -738,6 +741,8 @@ describe("restore", () => {
       tag: "",
       maxDifficulty: null,
       mood: null,
+      platform: "" as const,
+      includeShelf: false,
     };
     previewRestore.mockResolvedValue(
       preview(0, {

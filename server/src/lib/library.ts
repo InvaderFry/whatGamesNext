@@ -1,4 +1,4 @@
-import { getDb, type GameRow, type Store } from "../db.js";
+import { getDb, type GameRow, type Platform, type Store } from "../db.js";
 import { SET_ASIDE_SQL } from "./feedback.js";
 import { normalizeTitle } from "./match.js";
 import { steamCoverUrl, type SteamOwnedGame } from "../sources/steam.js";
@@ -25,6 +25,14 @@ export interface MatchKeys {
   normalizedTitle: string;
   steamAppid?: number | null;
   epicAppName?: string | null;
+  /**
+   * Only rows on this platform match; `pc` when left out, which is every store
+   * sync and pasted import. A title is shared between a game you own on Steam
+   * and the Wii disc on the borrowed shelf, and folding one into the other would
+   * either give your Steam playtime to a borrowed disc or put a shelf game in
+   * your Steam library.
+   */
+  platform?: Platform;
 }
 
 /** A merge that happened on a title rather than an id, so it can be reported. */
@@ -51,15 +59,18 @@ export function findExistingGame(keys: MatchKeys): MatchedGame | null {
   const db = getDb();
   const select = "SELECT id, title, store, playtime_minutes FROM games";
   type Row = Omit<MatchedGame, "matchedBy">;
+  const platform = keys.platform ?? "pc";
 
   if (keys.steamAppid != null) {
-    const row = db.prepare(`${select} WHERE steam_appid = ?`).get(keys.steamAppid) as
-      Row | undefined;
+    const row = db
+      .prepare(`${select} WHERE steam_appid = ? AND platform = ?`)
+      .get(keys.steamAppid, platform) as Row | undefined;
     if (row) return { ...row, matchedBy: "steam_appid" };
   }
   if (keys.epicAppName) {
-    const row = db.prepare(`${select} WHERE epic_app_name = ?`).get(keys.epicAppName) as
-      Row | undefined;
+    const row = db
+      .prepare(`${select} WHERE epic_app_name = ? AND platform = ?`)
+      .get(keys.epicAppName, platform) as Row | undefined;
     if (row) return { ...row, matchedBy: "epic_app_name" };
   }
 
@@ -70,8 +81,8 @@ export function findExistingGame(keys: MatchKeys): MatchedGame | null {
   // Oldest wins where several rows share a title: stable across syncs, and the
   // one most likely to be carrying the user's ratings and notes already.
   const row = db
-    .prepare(`${select} WHERE normalized_title = ? ${guards} ORDER BY id LIMIT 1`)
-    .get(keys.normalizedTitle) as Row | undefined;
+    .prepare(`${select} WHERE normalized_title = ? AND platform = ? ${guards} ORDER BY id LIMIT 1`)
+    .get(keys.normalizedTitle, platform) as Row | undefined;
   return row ? { ...row, matchedBy: "title" } : null;
 }
 
@@ -268,8 +279,32 @@ export function upsertImportedGames(
   return { added, updated, promoted: promoteStartedGames(), merged };
 }
 
+/**
+ * Platform as the filters offer it. The owner plays Wii and GameCube discs on
+ * the same Wii, so the two consoles are one choice here even though each game
+ * records its own.
+ */
+export type PlatformFilter = "pc" | "console";
+export const PLATFORM_FILTERS: PlatformFilter[] = ["pc", "console"];
+
+/**
+ * Which games by who has them. `mine` is everything you can play tonight:
+ * what you own plus what you've borrowed. It's what every view outside the
+ * Library means by "your games", so borrowable shelf games never inflate a
+ * backlog or a recommendation unless something asks for them.
+ */
+export type Availability = "mine" | "all" | "owned" | "borrowable" | "borrowed";
+export const AVAILABILITIES: Availability[] = ["mine", "all", "owned", "borrowable", "borrowed"];
+
+/** SQL for an availability, for the routes that count rather than list. */
+export const MINE_SQL = "ownership <> 'borrowable'";
+
 export interface GameFilters {
   store?: string;
+  /** Left out, every platform. */
+  platform?: PlatformFilter;
+  /** Left out, every game: callers that mean "yours" say `mine`. */
+  availability?: Availability;
   status?: string;
   genre?: string;
   tag?: string;
@@ -332,6 +367,13 @@ function buildWhere(filters: GameFilters): { clause: string; params: Record<stri
       where.push("store = @store");
     }
     params.store = filters.store;
+  }
+  if (filters.platform === "pc") where.push("platform = 'pc'");
+  else if (filters.platform === "console") where.push("platform <> 'pc'");
+  if (filters.availability === "mine") where.push(MINE_SQL);
+  else if (filters.availability && filters.availability !== "all") {
+    where.push("ownership = @ownership");
+    params.ownership = filters.availability;
   }
   if (filters.status) {
     where.push("status = @status");

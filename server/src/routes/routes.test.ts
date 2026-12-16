@@ -717,6 +717,8 @@ describe("presets", () => {
     tag: "",
     maxDifficulty: 3,
     mood: "mindless",
+    platform: "console",
+    includeShelf: true,
   };
   const names = (res: { body: { presets: { name: string }[] } }) =>
     res.body.presets.map((p) => p.name);
@@ -756,6 +758,8 @@ describe("presets", () => {
       tag: "",
       maxDifficulty: null,
       mood: null,
+      platform: "",
+      includeShelf: false,
     });
   });
 

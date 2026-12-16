@@ -116,6 +116,7 @@ syncRouter.get("/sync/status", (_req, res) => {
         SUM(CASE WHEN store IN ('steam','both') THEN 1 ELSE 0 END) AS steam,
         SUM(CASE WHEN store IN ('epic','both') THEN 1 ELSE 0 END) AS epic,
         SUM(CASE WHEN store IN ('gog','itch','other') THEN 1 ELSE 0 END) AS other,
+        SUM(CASE WHEN store = 'shelf' THEN 1 ELSE 0 END) AS shelf,
         SUM(CASE WHEN enrich_status = 'done' THEN 1 ELSE 0 END) AS enriched,
         SUM(CASE WHEN enrich_status = 'failed' THEN 1 ELSE 0 END) AS enrich_failed,
         SUM(CASE WHEN enrich_status = 'pending' THEN 1 ELSE 0 END) AS enrich_pending,

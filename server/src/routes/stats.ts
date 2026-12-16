@@ -1,15 +1,22 @@
 import { Router } from "express";
 import { getDb } from "../db.js";
-import { listGames } from "../lib/library.js";
+import { listGames, MINE_SQL } from "../lib/library.js";
 import { computeTasteProfile, tasteHighlights } from "../lib/taste.js";
 
 export const statsRouter = Router();
+
+/**
+ * Stats describe your library, which is what you own plus what you've
+ * borrowed. A friend's shelf can hold hundreds of unplayed discs, and counting
+ * them would make every backlog figure here about their collection.
+ */
+const MINE = MINE_SQL;
 
 statsRouter.get("/stats", (_req, res) => {
   const db = getDb();
 
   const byStatus = db
-    .prepare("SELECT status, COUNT(*) AS n FROM games WHERE hidden = 0 GROUP BY status")
+    .prepare(`SELECT status, COUNT(*) AS n FROM games WHERE hidden = 0 AND ${MINE} GROUP BY status`)
     .all() as { status: string; n: number }[];
   const statusCounts: Record<string, number> = {
     unplayed: 0,
@@ -24,13 +31,15 @@ statsRouter.get("/stats", (_req, res) => {
   const finishedByYear = db
     .prepare(
       `SELECT substr(finished_at, 1, 4) AS year, COUNT(*) AS n
-       FROM games WHERE status = 'finished' AND finished_at IS NOT NULL
+       FROM games WHERE status = 'finished' AND finished_at IS NOT NULL AND ${MINE}
        GROUP BY year ORDER BY year`,
     )
     .all() as { year: string; n: number }[];
   const untrackedFinishes = (
     db
-      .prepare("SELECT COUNT(*) AS n FROM games WHERE status = 'finished' AND finished_at IS NULL")
+      .prepare(
+        `SELECT COUNT(*) AS n FROM games WHERE status = 'finished' AND finished_at IS NULL AND ${MINE}`,
+      )
       .get() as { n: number }
   ).n;
 
@@ -39,20 +48,23 @@ statsRouter.get("/stats", (_req, res) => {
       `SELECT COUNT(*) AS games,
         SUM(COALESCE(hltb_main, 0)) AS known_hours,
         SUM(CASE WHEN hltb_main IS NULL THEN 1 ELSE 0 END) AS unknown_length
-       FROM games WHERE hidden = 0 AND status = 'unplayed'`,
+       FROM games WHERE hidden = 0 AND status = 'unplayed' AND ${MINE}`,
     )
     .get() as { games: number; known_hours: number | null; unknown_length: number };
 
   const playtime =
-    (db.prepare("SELECT SUM(playtime_minutes) AS m FROM games").get() as { m: number | null }).m ??
-    0;
+    (
+      db.prepare(`SELECT SUM(playtime_minutes) AS m FROM games WHERE ${MINE}`).get() as {
+        m: number | null;
+      }
+    ).m ?? 0;
 
   const decided = statusCounts.finished + statusCounts.abandoned;
 
   const recentFinishes = db
     .prepare(
       `SELECT id, title, finished_at FROM games
-       WHERE status = 'finished' AND finished_at IS NOT NULL
+       WHERE status = 'finished' AND finished_at IS NOT NULL AND ${MINE}
        ORDER BY finished_at DESC LIMIT 5`,
     )
     .all() as { id: number; title: string; finished_at: string }[];
@@ -65,7 +77,7 @@ statsRouter.get("/stats", (_req, res) => {
     db
       .prepare(
         `SELECT hltb_main FROM games
-         WHERE hidden = 0 AND status = 'unplayed' AND hltb_main IS NOT NULL
+         WHERE hidden = 0 AND status = 'unplayed' AND hltb_main IS NOT NULL AND ${MINE}
          ORDER BY hltb_main`,
       )
       .all() as { hltb_main: number }[]
@@ -92,7 +104,7 @@ statsRouter.get("/stats", (_req, res) => {
               COUNT(*) AS games,
               SUM(games.playtime_minutes) AS minutes
        FROM games, json_each(games.genres)
-       WHERE games.hidden = 0
+       WHERE games.hidden = 0 AND ${MINE}
        GROUP BY genre
        HAVING minutes > 0
        ORDER BY minutes DESC
@@ -108,13 +120,13 @@ statsRouter.get("/stats", (_req, res) => {
   const rated = db
     .prepare(
       `SELECT COUNT(*) AS n, AVG(personal_rating) AS avg
-       FROM games WHERE personal_rating IS NOT NULL`,
+       FROM games WHERE personal_rating IS NOT NULL AND ${MINE}`,
     )
     .get() as { n: number; avg: number | null };
   const topRated = db
     .prepare(
       `SELECT id, title, personal_rating FROM games
-       WHERE personal_rating IS NOT NULL
+       WHERE personal_rating IS NOT NULL AND ${MINE}
        ORDER BY personal_rating DESC, title LIMIT 5`,
     )
     .all() as { id: number; title: string; personal_rating: number }[];

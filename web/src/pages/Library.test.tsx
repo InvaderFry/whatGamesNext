@@ -9,13 +9,14 @@ vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
   return {
     ...actual,
-    api: { ...actual.api, games: vi.fn(), facets: vi.fn(), patchGame: vi.fn() },
+    api: { ...actual.api, games: vi.fn(), facets: vi.fn(), patchGame: vi.fn(), shelf: vi.fn() },
   };
 });
 
 const games = vi.mocked(api.games);
 const facets = vi.mocked(api.facets);
 const patchGame = vi.mocked(api.patchGame);
+const shelf = vi.mocked(api.shelf);
 
 beforeEach(() => {
   window.history.replaceState(null, "", "/");
@@ -24,6 +25,8 @@ beforeEach(() => {
   patchGame.mockReset();
   games.mockResolvedValue({ count: 1, games: [makeGame()] });
   facets.mockResolvedValue({ genres: ["Action"], tags: ["Roguelike"] });
+  shelf.mockReset();
+  shelf.mockResolvedValue({ borrowable: 0, borrowed: 0, removed: 0, removedGames: [] });
 });
 
 describe("Library", () => {
@@ -250,5 +253,40 @@ describe("Library", () => {
 
     // Four keystrokes; undebounced this would be five calls in total.
     expect(games).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Library with a borrowed shelf", () => {
+  it("shows only your own games by default, and no shelf filters without a shelf", async () => {
+    render(<Library />);
+    await screen.findByText("Hades");
+    expect(games.mock.calls.at(-1)![0].get("availability")).toBe("mine");
+    expect(screen.queryByLabelText("Filter by availability")).toBeNull();
+    expect(screen.queryByLabelText("Filter by platform")).toBeNull();
+  });
+
+  it("filters by platform and availability, and keeps both in the URL", async () => {
+    shelf.mockResolvedValue({ borrowable: 30, borrowed: 2, removed: 0, removedGames: [] });
+    const user = userEvent.setup();
+    render(<Library />);
+
+    await user.selectOptions(
+      await screen.findByLabelText("Filter by availability"),
+      "On the shelf",
+    );
+    await user.selectOptions(screen.getByLabelText("Filter by platform"), "Wii + GameCube");
+    const params = games.mock.calls.at(-1)![0];
+    expect(params.get("availability")).toBe("borrowable");
+    expect(params.get("platform")).toBe("console");
+    expect(window.location.search).toContain("availability=borrowable");
+    expect(window.location.search).toContain("platform=console");
+  });
+
+  it("opens on the shelf from a bookmarked URL", async () => {
+    window.history.replaceState(null, "", "/?availability=borrowed");
+    render(<Library />);
+    await screen.findByText("Hades");
+    expect(games.mock.calls.at(-1)![0].get("availability")).toBe("borrowed");
+    expect(screen.getByLabelText("Filter by availability")).toHaveValue("borrowed");
   });
 });

@@ -5,11 +5,13 @@ import {
   difficultyLabel,
   DEFAULT_WEIGHTS,
   MOOD_LABELS,
+  PLATFORM_FILTERS,
   WEIGHT_LABELS,
   type Facets,
   type Mood,
   type Preset,
   type PresetConfig,
+  type PlatformFilter,
   type PresetList,
   type Recommendation,
   type TimeMode,
@@ -120,6 +122,11 @@ export default function Recommend() {
   const [maxDifficulty, setMaxDifficulty] = useState("");
   const [facets, setFacets] = useState<Facets>({ genres: [], tags: [] });
   const [mood, setMood] = useState<Mood | null>(null);
+  const [platform, setPlatform] = useState<PlatformFilter>("");
+  const [includeShelf, setIncludeShelf] = useState(false);
+  // How many games are on the borrowed shelf, borrowed or not. The platform
+  // and shelf controls only appear once there's a shelf to use them on.
+  const [shelfSize, setShelfSize] = useState(0);
 
   const [presetList, setPresetList] = useState<PresetList | null>(null);
   // The save form: null when closed. `taken` is set when the name clashed, and
@@ -153,6 +160,11 @@ export default function Recommend() {
       .presets()
       .then(setPresetList)
       .catch(() => toast("Couldn't load your presets — is the server running?"));
+    api
+      .shelf()
+      .then((s) => setShelfSize(s.borrowable + s.borrowed))
+      // Not worth a toast: without it the page just hides the shelf controls.
+      .catch(() => {});
   }, []);
 
   // What's on screen, in a preset's shape. Weights and the budget are saved
@@ -167,6 +179,8 @@ export default function Recommend() {
     tag,
     maxDifficulty: maxDifficulty ? Number(maxDifficulty) : null,
     mood,
+    platform,
+    includeShelf,
   };
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const matches = presetList?.presets.filter((p) => sameConfig(p.config, current));
@@ -186,6 +200,8 @@ export default function Recommend() {
     setTag(c.tag);
     setMaxDifficulty(c.maxDifficulty == null ? "" : String(c.maxDifficulty));
     setMood(c.mood);
+    setPlatform(c.platform);
+    setIncludeShelf(c.includeShelf);
   }
 
   async function savePreset(replace: boolean) {
@@ -224,6 +240,8 @@ export default function Recommend() {
     if (tag) params.set("tag", tag);
     if (maxDifficulty) params.set("maxDifficulty", maxDifficulty);
     if (mood) params.set("mood", mood);
+    if (platform) params.set("platform", platform);
+    if (includeShelf) params.set("shelf", "1");
     for (const [key] of WEIGHT_LABELS) params.set(`w_${key}`, String(weights[key]));
     api
       .recommend(params)
@@ -241,7 +259,20 @@ export default function Recommend() {
     return () => {
       stale = true;
     };
-  }, [mode, timeMode, budget, useBudget, roll, weights, genre, tag, maxDifficulty, mood]);
+  }, [
+    mode,
+    timeMode,
+    budget,
+    useBudget,
+    roll,
+    weights,
+    genre,
+    tag,
+    maxDifficulty,
+    mood,
+    platform,
+    includeShelf,
+  ]);
 
   const modeInfo = MODES.find(([k]) => k === mode);
   const showWeights = WEIGHTED_MODES.includes(mode);
@@ -383,6 +414,32 @@ export default function Recommend() {
           </button>
         ))}
       </div>
+
+      {/* Shown once there's a shelf. Without one every game is a PC game you
+          own, and both controls would do nothing. */}
+      {(shelfSize > 0 || platform || includeShelf) && (
+        <div className="shelf-controls">
+          <select
+            aria-label="Platform"
+            value={platform}
+            onChange={(e) => setPlatform(e.target.value as PlatformFilter)}
+          >
+            {PLATFORM_FILTERS.map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={includeShelf}
+              onChange={(e) => setIncludeShelf(e.target.checked)}
+            />
+            Include borrowed shelf
+          </label>
+        </div>
+      )}
 
       <div className="slider-row">
         {showBudget && (
@@ -541,7 +598,15 @@ export default function Recommend() {
       {error && <div className="notice error">{error}</div>}
       {results && results.length === 0 && (
         <div className="empty">
-          {moodLabel ? (
+          {platform === "console" && !includeShelf ? (
+            <>
+              Nothing borrowed fits here right now.
+              <br />
+              <button className="btn secondary" onClick={() => setIncludeShelf(true)}>
+                Include the borrowed shelf
+              </button>
+            </>
+          ) : moodLabel ? (
             <>
               Nothing here fits {moodLabel} in {modeInfo?.[1]}.
               <br />

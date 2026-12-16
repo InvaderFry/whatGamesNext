@@ -1,4 +1,5 @@
 import { getDb } from "../db.js";
+import { PLATFORM_FILTERS, type PlatformFilter } from "./library.js";
 import { MOODS, type Mood } from "./mood.js";
 import { DEFAULT_WEIGHTS, RECOMMEND_MODES, type RecommendMode, type Weights } from "./score.js";
 import { TIME_MODES, type TimeMode } from "./time.js";
@@ -22,6 +23,10 @@ export interface PresetConfig {
   tag: string;
   maxDifficulty: number | null;
   mood: Mood | null;
+  /** Empty means any platform, as the page's "Any platform" option sends. */
+  platform: PlatformFilter | "";
+  /** Offer borrowable games from the borrowed shelf too. Off unless asked for. */
+  includeShelf: boolean;
 }
 
 export interface Preset {
@@ -39,6 +44,8 @@ const DEFAULT_CONFIG: PresetConfig = {
   tag: "",
   maxDifficulty: null,
   mood: null,
+  platform: "",
+  includeShelf: false,
 };
 
 const builtin = (name: string, config: Partial<PresetConfig>): Preset => ({
@@ -147,6 +154,12 @@ export function parsePresetConfig(raw: unknown): PresetConfig {
   }
   const mood = pick("mood") as Mood | null;
   if (mood !== null && !MOODS.includes(mood)) fail(`mood must be one of: ${MOODS.join(", ")}`);
+  const platform = pick("platform") as PlatformFilter | "";
+  if (platform !== "" && !PLATFORM_FILTERS.includes(platform)) {
+    fail(`platform must be one of: ${PLATFORM_FILTERS.join(", ")}, or empty`);
+  }
+  const includeShelf = pick("includeShelf");
+  if (typeof includeShelf !== "boolean") fail("includeShelf must be true or false");
 
   return {
     mode,
@@ -157,6 +170,8 @@ export function parsePresetConfig(raw: unknown): PresetConfig {
     tag: text("tag"),
     maxDifficulty: maxDifficulty as number | null,
     mood,
+    platform,
+    includeShelf: includeShelf as boolean,
   };
 }
 

@@ -149,6 +149,57 @@ describe("migrate", () => {
     expect(indexes).toContain("idx_games_steam_appid");
   });
 
+  it("adds the borrowed shelf to a database from before it, as PC games you own", () => {
+    // The shape just before the shelf: every column up to taste_feedback, and a
+    // store CHECK that knows gog/itch/other but not 'shelf'.
+    const db = new Database(":memory:");
+    db.exec(PREVIOUS_SCHEMA.replace("UNIQUE", ""));
+    db.prepare(
+      `INSERT INTO games (title, normalized_title, store, status, notes, personal_rating)
+       VALUES ('Hades', 'hades', 'steam', 'finished', 'best run yet', 9)`,
+    ).run();
+
+    setDbForTests(db);
+
+    const row = getDb().prepare("SELECT * FROM games").get() as GameRow;
+    expect(row).toMatchObject({
+      title: "Hades",
+      status: "finished",
+      notes: "best run yet",
+      personal_rating: 9,
+      platform: "pc",
+      ownership: "owned",
+      borrowed_at: null,
+      shelf_source: null,
+    });
+    expect(() =>
+      getDb()
+        .prepare(
+          `INSERT INTO games (title, normalized_title, store, platform, ownership, shelf_source)
+           VALUES ('Metroid Prime', 'metroid prime', 'shelf', 'gamecube', 'borrowable', 'pasted')`,
+        )
+        .run(),
+    ).not.toThrow();
+    // The rebuild put the CHECKs on the new columns, which ALTER alone can't.
+    expect(() =>
+      getDb()
+        .prepare(
+          "INSERT INTO games (title, normalized_title, store, platform) VALUES ('X', 'x', 'shelf', 'n64')",
+        )
+        .run(),
+    ).toThrow();
+    expect(() =>
+      getDb()
+        .prepare(
+          "INSERT INTO games (title, normalized_title, store, ownership) VALUES ('X', 'x', 'steam', 'stolen')",
+        )
+        .run(),
+    ).toThrow();
+    expect(
+      (getDb().prepare("SELECT COUNT(*) AS n FROM shelf_removed").get() as { n: number }).n,
+    ).toBe(0);
+  });
+
   it("is idempotent on an already-current database", () => {
     const db = new Database(":memory:");
     setDbForTests(db);

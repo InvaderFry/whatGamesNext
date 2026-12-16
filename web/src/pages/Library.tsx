@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Facets, type Game } from "../api";
+import {
+  api,
+  AVAILABILITY_OPTIONS,
+  PLATFORM_FILTERS,
+  type Availability,
+  type Facets,
+  type Game,
+  type PlatformFilter,
+} from "../api";
 import GameCard from "../components/GameCard";
 import SkeletonGrid from "../components/SkeletonGrid";
 import { toast } from "../components/Toasts";
@@ -28,6 +36,12 @@ const SEARCH_DEBOUNCE_MS = 300;
 
 const DEFAULT_SORT = "rating";
 const DEFAULT_LENGTH = "any";
+/**
+ * Your games: what you own plus what you've borrowed. A friend's shelf can be
+ * hundreds of discs, and opening the Library onto all of them would bury your
+ * own; Availability → Everything or On the shelf shows them.
+ */
+const DEFAULT_AVAILABILITY: Availability = "mine";
 
 function readInitialFilters() {
   const url = readUrl();
@@ -36,6 +50,11 @@ function readInitialFilters() {
     sort: url.get("sort") ?? DEFAULT_SORT,
     dir: (dir === "asc" || dir === "desc" ? dir : "") as "asc" | "desc" | "",
     store: url.get("store") ?? "",
+    platform: (PLATFORM_FILTERS.some(([k]) => k === url.get("platform"))
+      ? url.get("platform")
+      : "") as PlatformFilter,
+    availability: (AVAILABILITY_OPTIONS.find(([k]) => k === url.get("availability"))?.[0] ??
+      DEFAULT_AVAILABILITY) as Availability,
     status: url.get("status") ?? "",
     genre: url.get("genre") ?? "",
     tag: url.get("tag") ?? "",
@@ -59,6 +78,11 @@ export default function Library() {
   const [sort, setSort] = useState(initial.sort);
   const [dir, setDir] = useState<"asc" | "desc" | "">(initial.dir);
   const [store, setStore] = useState(initial.store);
+  const [platform, setPlatform] = useState<PlatformFilter>(initial.platform);
+  const [availability, setAvailability] = useState<Availability>(initial.availability);
+  // Games on the borrowed shelf. The platform and availability filters only
+  // appear once there is one: without it, every game is a PC game you own.
+  const [shelfSize, setShelfSize] = useState(0);
   const [status, setStatus] = useState(initial.status);
   const [genre, setGenre] = useState(initial.genre);
   const [tag, setTag] = useState(initial.tag);
@@ -108,6 +132,8 @@ export default function Library() {
     if (dir) params.set("dir", dir);
     else params.set("dir", sort === "title" ? "asc" : sort === "length" ? "asc" : "desc");
     if (store) params.set("store", store);
+    if (platform) params.set("platform", platform);
+    params.set("availability", availability);
     if (status) params.set("status", status);
     if (genre) params.set("genre", genre);
     if (tag) params.set("tag", tag);
@@ -141,6 +167,8 @@ export default function Library() {
     sort,
     dir,
     store,
+    platform,
+    availability,
     status,
     genre,
     tag,
@@ -160,6 +188,11 @@ export default function Library() {
       .facets()
       .then(setFacets)
       .catch(() => toast("Couldn't load genre/tag filters — is the server running?"));
+    api
+      .shelf()
+      .then((s) => setShelfSize(s.borrowable + s.borrowed))
+      // No toast: without it the shelf filters just stay hidden.
+      .catch(() => {});
   }, []);
 
   // Defaults are written as null so an untouched view leaves a clean URL. The
@@ -170,6 +203,8 @@ export default function Library() {
       sort: sort === DEFAULT_SORT ? null : sort,
       dir,
       store,
+      platform,
+      availability: availability === DEFAULT_AVAILABILITY ? null : availability,
       status,
       genre,
       tag,
@@ -183,6 +218,8 @@ export default function Library() {
     sort,
     dir,
     store,
+    platform,
+    availability,
     status,
     genre,
     tag,
@@ -248,7 +285,40 @@ export default function Library() {
           <option value="gog">GOG</option>
           <option value="itch">itch.io</option>
           <option value="other">Other</option>
+          {shelfSize > 0 && <option value="shelf">Borrowed shelf</option>}
         </select>
+        {(shelfSize > 0 || platform || availability !== DEFAULT_AVAILABILITY) && (
+          <>
+            <select
+              aria-label="Filter by platform"
+              value={platform}
+              onChange={(e) => {
+                setPlatform(e.target.value as PlatformFilter);
+                setPage(0);
+              }}
+            >
+              {PLATFORM_FILTERS.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filter by availability"
+              value={availability}
+              onChange={(e) => {
+                setAvailability(e.target.value as Availability);
+                setPage(0);
+              }}
+            >
+              {AVAILABILITY_OPTIONS.map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </>
+        )}
         <select
           aria-label="Filter by status"
           value={status}

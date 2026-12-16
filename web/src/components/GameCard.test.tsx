@@ -10,13 +10,24 @@ vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
   return {
     ...actual,
-    api: { ...actual.api, patchGame: vi.fn(), addToQueue: vi.fn(), removeFromQueue: vi.fn() },
+    api: {
+      ...actual.api,
+      patchGame: vi.fn(),
+      addToQueue: vi.fn(),
+      removeFromQueue: vi.fn(),
+      borrowGame: vi.fn(),
+      returnGame: vi.fn(),
+      removeFromShelf: vi.fn(),
+    },
   };
 });
 
 const patchGame = vi.mocked(api.patchGame);
 const addToQueue = vi.mocked(api.addToQueue);
 const removeFromQueue = vi.mocked(api.removeFromQueue);
+const borrowGame = vi.mocked(api.borrowGame);
+const returnGame = vi.mocked(api.returnGame);
+const removeFromShelf = vi.mocked(api.removeFromShelf);
 
 beforeEach(() => {
   patchGame.mockReset();
@@ -372,5 +383,84 @@ describe("GameCard recommendation feedback", () => {
     expect(screen.getByText("More like this")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear More like this for Hades" }));
     expect(patchGame).toHaveBeenCalledWith(1, { taste_feedback: null });
+  });
+});
+
+describe("GameCard on the borrowed shelf", () => {
+  const disc = (over: Parameters<typeof makeGame>[0] = {}) =>
+    makeGame({
+      title: "Super Mario Galaxy",
+      store: "shelf",
+      platform: "wii",
+      ownership: "borrowable",
+      steam_appid: null,
+      ...over,
+    });
+
+  beforeEach(() => {
+    borrowGame.mockReset();
+    returnGame.mockReset();
+    removeFromShelf.mockReset();
+  });
+
+  it("says which console it is and that it's still on the shelf", () => {
+    render(<GameCard game={disc()} />);
+    expect(screen.getByText("Wii · on the shelf")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Steam/ })).toBeNull();
+  });
+
+  it("borrows without touching the play status, then offers to return it", async () => {
+    const user = userEvent.setup();
+    const onChanged = vi.fn();
+    borrowGame.mockResolvedValue(
+      disc({ ownership: "borrowed", borrowed_at: new Date().toISOString() }),
+    );
+    render(<GameCard game={disc()} onChanged={onChanged} />);
+
+    await user.click(screen.getByRole("button", { name: "Borrow Super Mario Galaxy" }));
+    expect(borrowGame).toHaveBeenCalledWith(1);
+    expect(patchGame).not.toHaveBeenCalled();
+    expect(onChanged).toHaveBeenCalled();
+    expect(screen.getByText("Wii · borrowed")).toBeInTheDocument();
+    expect(screen.getByText("borrowed today")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Return Super Mario Galaxy" })).toBeInTheDocument();
+  });
+
+  it("offers to return a borrowed disc once it's marked finished", async () => {
+    const user = userEvent.setup();
+    patchGame.mockResolvedValue(disc({ ownership: "borrowed", status: "finished" }));
+    returnGame.mockResolvedValue(disc({ status: "finished" }));
+    render(
+      <>
+        <GameCard game={disc({ ownership: "borrowed", status: "playing" })} />
+        <Toasts />
+      </>,
+    );
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Play status for Super Mario Galaxy" }),
+      "finished",
+    );
+    await user.click(await screen.findByRole("button", { name: "Return it" }));
+    expect(returnGame).toHaveBeenCalledWith(1);
+  });
+
+  it("asks before removing a game the friend doesn't have", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    removeFromShelf.mockResolvedValue({ borrowable: 0, borrowed: 0, removed: 1, removedGames: [] });
+    render(<GameCard game={disc({ notes: "world 3" })} />);
+
+    const remove = screen.getByRole("button", {
+      name: "Remove Super Mario Galaxy from the borrowed shelf",
+    });
+    await user.click(remove);
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/rating and notes go with it/));
+    expect(removeFromShelf).not.toHaveBeenCalled();
+
+    confirm.mockReturnValueOnce(true);
+    await user.click(remove);
+    expect(removeFromShelf).toHaveBeenCalledWith(1);
+    confirm.mockRestore();
   });
 });

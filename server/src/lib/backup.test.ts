@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   BACKUP_KIND,
+  BACKUP_VERSION,
   RECOVERY_FILES_KEPT,
   RECOVERY_KIND,
   exportBackup,
@@ -25,6 +26,7 @@ import { listPresets, savePreset, parsePresetConfig } from "./presets.js";
 // happen in a throwaway folder, whichever config Vitest was started with.
 const dataDir = useTempDataDir();
 import { normalizeTitle } from "./match.js";
+import { borrowGame, importShelfTitles, removeFromShelf } from "./shelf.js";
 
 beforeEach(() => {
   setDbForTests(new Database(":memory:"));
@@ -125,7 +127,7 @@ describe("recommendation feedback in backups", () => {
     expect(backup.games.map((g) => g.title)).toEqual(["Hades", "Celeste"]);
     expect(backup.games[0]).toMatchObject({ never_recommend: 1, taste_feedback: null });
     expect(backup.games[1]).toMatchObject({ never_recommend: 0, taste_feedback: -1 });
-    expect(backup.version).toBe(4);
+    expect(backup.version).toBe(BACKUP_VERSION);
   });
 
   it.each(["json", "csv"])("restores them from a %s backup", (format) => {
@@ -806,5 +808,82 @@ describe("presets in backups", () => {
   it("keeps presets out of a library export, which is for sharing", () => {
     savePreset("Lunch", lunch);
     expect(JSON.stringify(exportLibrary({ includeNotes: true }))).not.toMatch(/Lunch|preset/i);
+  });
+});
+
+describe("the borrowed shelf in backups", () => {
+  const shelfRow = (title: string, platform = "wii") =>
+    getDb()
+      .prepare("SELECT * FROM games WHERE title = ? AND platform = ?")
+      .get(title, platform) as GameRow;
+
+  it("puts each copy's notes back on the right one when a PC game and a shelf disc share a title", () => {
+    seed([{ title: "Resident Evil 4", notes: "the Steam one" }]);
+    importShelfTitles("Resident Evil 4", "wii", ["Resident Evil 4"]);
+    const wii = shelfRow("Resident Evil 4");
+    getDb().prepare("UPDATE games SET notes = 'pointer controls!' WHERE id = ?").run(wii.id);
+    borrowGame(wii.id);
+
+    const backup = parseBackup(JSON.stringify(exportBackup()));
+    getDb().exec("UPDATE games SET notes = NULL");
+    getDb().exec(
+      "UPDATE games SET ownership = 'borrowable', borrowed_at = NULL WHERE store = 'shelf'",
+    );
+    importBackup(backup);
+
+    expect(rowFor("Resident Evil 4").notes).toBe("the Steam one");
+    expect(shelfRow("Resident Evil 4")).toMatchObject({
+      notes: "pointer controls!",
+      ownership: "borrowed",
+    });
+    expect(shelfRow("Resident Evil 4").borrowed_at).not.toBeNull();
+  });
+
+  it("brings back the removed-from-shelf list, and undo takes out only what it added", () => {
+    importShelfTitles("Wii Music\nSuper Mario Galaxy", "wii");
+    removeFromShelf(shelfRow("Wii Music").id);
+    const backup = parseBackup(JSON.stringify(exportBackup()));
+    expect(backup.version).toBe(BACKUP_VERSION);
+    expect(backup.shelfRemoved?.map((e) => e.title)).toEqual(["Wii Music"]);
+
+    setDbForTests(new Database(":memory:"));
+    const summary = importBackup(backup);
+    expect(summary.shelfRemoved).toBe(1);
+    // It stays off the shelf when pasted again.
+    expect(importShelfTitles("Wii Music", "wii").added).toBe(0);
+
+    importBackup(readRecoveryFile(summary.recoveryFile!));
+    expect(importShelfTitles("Wii Music", "wii").added).toBe(1);
+  });
+
+  it("restores a backup from before the shelf existed, as PC games", () => {
+    seed([{ title: "Hades" }]);
+    const old = JSON.stringify({
+      kind: BACKUP_KIND,
+      version: 4,
+      exportedAt: "2026-11-01T00:00:00Z",
+      games: [{ title: "Hades", normalized_title: "hades", store: "steam", personal_rating: 9 }],
+    });
+    const summary = importBackup(parseBackup(old));
+    expect(summary.restored).toBe(1);
+    expect(rowFor("Hades")).toMatchObject({
+      personal_rating: 9,
+      platform: "pc",
+      ownership: "owned",
+    });
+  });
+
+  it("refuses a file that would make a PC game borrowed, or a shelf disc owned", () => {
+    const file = (game: Record<string, unknown>) =>
+      JSON.stringify({ kind: BACKUP_KIND, version: BACKUP_VERSION, games: [game] });
+    expect(() => parseBackup(file({ title: "Hades", ownership: "borrowed" }))).toThrow(
+      /PC game can't be borrowed/,
+    );
+    expect(() =>
+      parseBackup(file({ title: "Metroid Prime", platform: "gamecube", ownership: "owned" })),
+    ).toThrow(/borrowed shelf/);
+    expect(() => parseBackup(file({ title: "Mario 64", platform: "n64" }))).toThrow(
+      /unknown platform/,
+    );
   });
 });
