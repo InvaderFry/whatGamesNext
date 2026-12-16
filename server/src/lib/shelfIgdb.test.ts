@@ -195,7 +195,12 @@ describe("leaving unrated games out", () => {
     const plan = planShelfFill(catalogue, 60, false);
     const result = applyShelfFill(catalogue, 60, plan.fingerprint, ["wii:2"], false);
     expect(result).toMatchObject({ added: 2, keptUnrated: 1 });
-    expect(shelfRow("Never Rated")).toMatchObject({ shelf_source: "pasted", igdb_id: 2 });
+    // Still IGDB's row with its exact id, so enrichment trusts the id.
+    expect(shelfRow("Never Rated")).toMatchObject({
+      shelf_source: "igdb",
+      igdb_id: 2,
+      shelf_kept: 1,
+    });
 
     const again = planShelfFill(catalogue, 60, false);
     expect(again).toMatchObject({ add: [], remove: [], alreadyOnShelf: 1 });
@@ -213,6 +218,24 @@ describe("leaving unrated games out", () => {
     expect(off.unratedLeftOut).toEqual([]);
     applyShelfFill(catalogue, 60, off.fingerprint, [], false);
     expect(shelfRow("Never Rated")).toBeUndefined();
+  });
+
+  it("keeps two editions that spell the same apart when you pick one", () => {
+    for (const order of [
+      [ratedWiiGame(1, "Example", null), ratedWiiGame(2, "Example: Deluxe Edition", null)],
+      [ratedWiiGame(2, "Example: Deluxe Edition", null), ratedWiiGame(1, "Example", null)],
+    ]) {
+      setDbForTests(new Database(":memory:"));
+      const catalogue = classifyCatalogue(order);
+      // Both spell "example" once normalised, which is what could merge them.
+      const plan = planShelfFill(catalogue, 60, false);
+      applyShelfFill(catalogue, 60, plan.fingerprint, ["wii:2"], false);
+
+      const off = planShelfFill(catalogue, 60, false);
+      expect(off.unratedLeftOut.map((g) => g.key)).toEqual(["wii:1"]);
+      const on = planShelfFill(catalogue, 60, true);
+      expect(on.add.map((g) => g.igdbId)).toEqual([1]);
+    }
   });
 
   it("refuses an Apply whose switch doesn't match the preview", () => {

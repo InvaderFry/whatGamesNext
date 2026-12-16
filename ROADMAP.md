@@ -5,7 +5,7 @@ whole codebase; the items already built are listed at the bottom for context.
 
 **Active plan:** [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md) sets the
 order of current work; this file stays the long-term reference.
-**Suite:** 762 tests — 557 server, 205 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
+**Suite:** 767 tests — 560 server, 207 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
 `npm run format:check`; all four should stay green.
 
 ---

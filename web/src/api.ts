@@ -371,7 +371,8 @@ export type RestoreField =
   | "taste_feedback"
   | "ownership"
   | "borrowed_at"
-  | "was_borrowed";
+  | "was_borrowed"
+  | "shelf_kept";
 
 /** The moods the server knows (server/src/lib/mood.ts), with what the page calls them. */
 export type Mood =

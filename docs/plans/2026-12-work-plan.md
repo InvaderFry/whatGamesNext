@@ -1140,6 +1140,37 @@ Decided:
 - **The safety net is a list, not a guess.** With the switch off, the preview lists every unrated
   game left out (Unrated, left out), by title, each with a checkbox. A ticked game is added as
   your own pick (`shelf_source = 'pasted'`), so a refresh with the switch off keeps it. This uses
-  the same `keepConsole` keys as keeping a console version of a game owned on PC.
+  the same `keepConsole` keys as keeping a console version of a game owned on PC. (Changed in
+  review, below: a ticked game keeps `shelf_source = 'igdb'` and gets `shelf_kept = 1`.)
 - **The preview and Apply carry the switch**, so its fingerprint changes with it, and a failed
   re-preview after flipping it disables Apply the way a failed cutoff change does.
+
+Review of #29, fixed:
+
+- **Marking a ticked game `pasted` broke its identity.** `shelf_source` also decides whether
+  enrichment trusts the stored IGDB id (only `igdb` rows are looked up by id), and a `pasted` row
+  can claim any catalogue entry that spells the same. So a ticked game was searched for by title
+  again, and ticking "Example: Deluxe Edition" made "Example" vanish from the list. A ticked game
+  now keeps `shelf_source = 'igdb'` and its exact id, and a new `shelf_kept` column protects it.
+  `shelf_kept` is in `AUTHORED_FILTER`, so the refresh protection and backups both pick it up:
+  backup version 7. A restore only finds a picked disc that is on the shelf, like every shelf
+  game, so after a fresh start you fill with unrated games included, restore, then switch them off.
+- **Ticks were cleared by every re-preview.** They now survive a cutoff change and switching
+  unrated games on and off again; only the ticks the current preview offers are counted and sent.
+- **A ticked game was counted as both added and left out.** The Unrated, left out row now shows
+  what's still left out, plus "N ticked to add".
+- **A title filter** above the unrated list, since it runs to hundreds. Ticks hidden by the filter
+  stay ticked.
+- The enrich test file's IGDB mock lacked `IGDB_PLATFORM`, which importing `lib/shelfIgdb.ts`
+  needs: a test there now fills the shelf, and the whole file failed to load until the mock
+  passed the real ids through.
+
+Review of #29, pushed back on:
+
+- **Console filter chips and a "Selected only" view**: the title filter and the ticked count
+  cover finding and reviewing picks at this size.
+- **A reorganised summary**: the rows already say what Apply does; the ticked count was the gap.
+- **Keep checkboxes on proposed removals**: shortlisting, borrowing or rating a game already keeps
+  it, and the removal list says so. `shelf_kept` would make it easy to add later.
+
+Suite: 767 tests (560 server, 207 web).

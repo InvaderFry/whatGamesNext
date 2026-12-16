@@ -48,7 +48,12 @@ export default function ShelfIgdbFill({
   const [includeUnrated, setIncludeUnrated] = useState(false);
   const [fetchId, setFetchId] = useState<string | null>(null);
   const [plan, setPlan] = useState<ShelfFillPlan | null>(null);
+  // Your ticks, by key. They outlive a re-preview (a new cutoff, or unrated
+  // games switched on and off again), so choosing among hundreds isn't lost
+  // to one change; only the ticks the current preview offers are counted
+  // and sent.
   const [keep, setKeep] = useState<Set<string>>(new Set());
+  const [unratedFilter, setUnratedFilter] = useState("");
   const [busy, setBusy] = useState<"fetch" | "preview" | "apply" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,7 +82,6 @@ export default function ShelfIgdbFill({
         if (fresh) {
           // Apply found the shelf changed: show what it would do now.
           setPlan(fresh);
-          setKeep(new Set());
         } else {
           setPlan(null);
           setFetchId(null);
@@ -103,15 +107,12 @@ export default function ShelfIgdbFill({
     setIncludeUnrated(unrated);
     if (!fetchId) return;
     const p = await run("preview", () => api.previewShelfFill(fetchId, rating, unrated));
-    if (p) {
-      setPlan(p);
-      setKeep(new Set());
-    }
+    if (p) setPlan(p);
   }
 
   async function apply() {
     if (!plan || !fetchId) return;
-    const r = await run("apply", () => api.applyShelfFill(fetchId, plan, [...keep]));
+    const r = await run("apply", () => api.applyShelfFill(fetchId, plan, chosen));
     if (!r) return;
     const parts = [`Added ${plural(r.added, "game")} to the shelf`];
     if (r.removed) parts.push(`removed ${r.removed} that no longer qualify`);
@@ -121,7 +122,22 @@ export default function ShelfIgdbFill({
     onApplied(r);
   }
 
-  const adding = plan ? plan.add.length + keep.size : 0;
+  const offered = new Set(
+    plan ? [...plan.ownedOnPc.map((m) => m.key), ...plan.unratedLeftOut.map((g) => g.key)] : [],
+  );
+  const chosen = [...keep].filter((k) => offered.has(k));
+  const tickedUnrated = plan ? plan.unratedLeftOut.filter((g) => keep.has(g.key)).length : 0;
+  const adding = plan ? plan.add.length + chosen.length : 0;
+  const filterText = unratedFilter.trim().toLowerCase();
+  const unratedShown = plan
+    ? plan.unratedLeftOut.filter((g) => g.title.toLowerCase().includes(filterText))
+    : [];
+  const toggle = (key: string, on: boolean) => {
+    const next = new Set(keep);
+    if (on) next.add(key);
+    else next.delete(key);
+    setKeep(next);
+  };
   // The cutoff moved but its preview didn't arrive (an error, or still on
   // its way). Applying now would apply the old cutoff, which the select no
   // longer shows, so Apply waits for a preview that matches.
@@ -228,9 +244,11 @@ export default function ShelfIgdbFill({
               {!plan.includeUnrated && (
                 <tr>
                   <th scope="row">Unrated, left out</th>
-                  <td>{plan.unratedLeftOut.length}</td>
+                  <td>{plan.unratedLeftOut.length - tickedUnrated}</td>
                   <td>
-                    {plan.unratedLeftOut.length > 0 && "tick any you know are good to add them"}
+                    {tickedUnrated > 0
+                      ? `${tickedUnrated} ticked to add`
+                      : plan.unratedLeftOut.length > 0 && "tick any you know are good to add them"}
                   </td>
                 </tr>
               )}
@@ -276,12 +294,7 @@ export default function ShelfIgdbFill({
                     <input
                       type="checkbox"
                       checked={keep.has(m.key)}
-                      onChange={(e) => {
-                        const next = new Set(keep);
-                        if (e.target.checked) next.add(m.key);
-                        else next.delete(m.key);
-                        setKeep(next);
-                      }}
+                      onChange={(e) => toggle(m.key, e.target.checked)}
                     />
                     Keep the {PLATFORM_LABEL[m.platform]} version of {m.title}
                   </label>
@@ -297,19 +310,25 @@ export default function ShelfIgdbFill({
                 missing its rating. Tick any you want; they're kept as your own picks, so a refresh
                 won&rsquo;t take them off.
               </p>
+              <input
+                type="search"
+                className="shelf-fill-filter"
+                aria-label="Filter unrated games by title"
+                placeholder="Filter by title"
+                value={unratedFilter}
+                onChange={(e) => setUnratedFilter(e.target.value)}
+              />
+              {filterText && unratedShown.length === 0 && (
+                <p className="hint">No unrated game matches that.</p>
+              )}
               <ul className="shelf-fill-owned">
-                {plan.unratedLeftOut.map((g) => (
+                {unratedShown.map((g) => (
                   <li key={g.key}>
                     <label className="check">
                       <input
                         type="checkbox"
                         checked={keep.has(g.key)}
-                        onChange={(e) => {
-                          const next = new Set(keep);
-                          if (e.target.checked) next.add(g.key);
-                          else next.delete(g.key);
-                          setKeep(next);
-                        }}
+                        onChange={(e) => toggle(g.key, e.target.checked)}
                       />
                       Add {withConsole(g)}
                     </label>

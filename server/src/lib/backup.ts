@@ -40,14 +40,16 @@ import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
  * Recommend configurations. Version 4 adds manual progress. Version 5 adds the
  * borrowed shelf: each game's `platform`, whether it's borrowed, and the games
  * you took off the shelf (`shelfRemoved`, JSON only, like presets). Version 6 adds
- * `was_borrowed`, which keeps a disc you once borrowed safe from an IGDB refresh. Presets are JSON only:
+ * `was_borrowed`, which keeps a disc you once borrowed safe from an IGDB refresh.
+ * Version 7 adds `shelf_kept`: an unrated disc you picked by hand to keep on
+ * the shelf. Presets are JSON only:
  * a CSV is one row per game, and has
  * nowhere to put them. Older files still restore (anything missing means
  * "leave alone"); this build refuses anything newer, so an older build refuses
  * a newer file by saying "update the app" rather than "a backup doesn't have a
  * column called…".
  */
-export const BACKUP_VERSION = 6;
+export const BACKUP_VERSION = 7;
 
 /**
  * What a file says it is. A backup and a library export both carry titles,
@@ -102,6 +104,8 @@ export interface BackupGame {
   borrowed_at: string | null;
   /** Borrowed at some point, even if it's back on the shelf now. Never cleared by a restore. */
   was_borrowed: 0 | 1 | null;
+  /** Picked by hand to stay on the shelf (Fill from IGDB's unrated list). */
+  shelf_kept: 0 | 1 | null;
   /**
    * Recovery files only: each field one restore changed, as it was before
    * (`from`) and as the restore left it (`to`). The authored fields above are
@@ -191,6 +195,7 @@ const COLUMNS: Exclude<keyof BackupGame, "revert">[] = [
   "ownership",
   "borrowed_at",
   "was_borrowed",
+  "shelf_kept",
 ];
 
 /** Fields a restore writes back. The rest are only there to find the row. */
@@ -209,6 +214,7 @@ const AUTHORED = [
   "ownership",
   "borrowed_at",
   "was_borrowed",
+  "shelf_kept",
 ] as const satisfies readonly (keyof BackupGame)[];
 
 const STATUSES: GameRow["status"][] = ["unplayed", "playing", "finished", "abandoned"];
@@ -234,6 +240,7 @@ export const AUTHORED_FILTER = `
   OR taste_feedback IS NOT NULL
   OR borrowed_at IS NOT NULL
   OR was_borrowed = 1
+  OR shelf_kept = 1
 `;
 
 export function exportBackup(): Backup {
@@ -349,6 +356,12 @@ function toBackupGame(raw: Record<string, unknown>): BackupGame {
       raw.was_borrowed == null || raw.was_borrowed === ""
         ? null
         : asNumber(raw.was_borrowed, "was_borrowed", title)
+          ? 1
+          : 0,
+    shelf_kept:
+      raw.shelf_kept == null || raw.shelf_kept === ""
+        ? null
+        : asNumber(raw.shelf_kept, "shelf_kept", title)
           ? 1
           : 0,
   };

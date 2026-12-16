@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import { setDbForTests, getDb, type GameRow } from "../db.js";
+import { applyShelfFill, classifyCatalogue, planShelfFill } from "./shelfIgdb.js";
+import { ratedWiiGame } from "./fixtures/igdbConsoleCatalogue.js";
 
 // Settings are mocked rather than written to the test database so a developer's
 // real .env (which dotenv loads as a fallback) can't leak into these tests.
@@ -8,7 +10,9 @@ const settings = new Map<string, string>();
 vi.mock("./settings.js", () => ({
   getSetting: (key: string) => settings.get(key) ?? "",
 }));
-vi.mock("../sources/igdb.js", () => ({
+vi.mock("../sources/igdb.js", async (importOriginal) => ({
+  // The platform ids are real: lib/shelfIgdb.ts reads them to fill the shelf.
+  IGDB_PLATFORM: (await importOriginal<typeof import("../sources/igdb.js")>()).IGDB_PLATFORM,
   lookupIgdb: vi.fn(),
   igdbConfigured: () => !!(settings.get("igdb_client_id") && settings.get("igdb_client_secret")),
 }));
@@ -344,6 +348,18 @@ describe("IGDB + Steam, with RAWG as the backup", () => {
       platform: "wii",
       igdbId: 9726,
     });
+  });
+
+  it("looks up an unrated disc you picked by hand by its exact IGDB id", async () => {
+    useIgdb();
+    const catalogue = classifyCatalogue([ratedWiiGame(123, "Example", null)]);
+    const plan = planShelfFill(catalogue, 60, false);
+    applyShelfFill(catalogue, 60, plan.fingerprint, ["wii:123"], false);
+    lookupIgdb.mockResolvedValue({ ...HADES_IGDB, igdbId: 456 });
+
+    await runQueue();
+
+    expect(lookupIgdb).toHaveBeenCalledWith("Example", null, { platform: "wii", igdbId: 123 });
   });
 
   it("searches again for a pasted disc rather than trusting the id an old search gave it", async () => {

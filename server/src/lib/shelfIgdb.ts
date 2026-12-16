@@ -410,7 +410,8 @@ export interface ShelfFillPlan {
 
 /**
  * A shelf game is protected from a refresh if anything about it is yours: it
- * was pasted, it's borrowed now or was once, it has a status, playtime or a
+ * was pasted, it's borrowed now or was once, you picked it from the unrated
+ * list (shelf_kept, which is in AUTHORED_FILTER so backups carry it too), it has a status, playtime or a
  * snooze, or it carries anything a backup would keep (AUTHORED_FILTER in
  * lib/backup.ts: notes, ratings, progress, a finish date, the shortlist,
  * hidden, Never recommend, More/Less like this, a difficulty override).
@@ -638,9 +639,10 @@ export function applyShelfFill(
   // length from the same IGDB entry (lookupIgdb, by id).
   const insert = db.prepare(`
     INSERT INTO games (title, normalized_title, store, platform, ownership, shelf_source,
-                       igdb_id, igdb_critic_rating, igdb_user_rating, release_date, last_synced)
-    VALUES (@title, @norm, 'shelf', @platform, 'borrowable', @source,
-            @igdbId, @critic, @user, @releaseDate, @now)
+                       igdb_id, igdb_critic_rating, igdb_user_rating, release_date, last_synced,
+                       shelf_kept)
+    VALUES (@title, @norm, 'shelf', @platform, 'borrowable', 'igdb',
+            @igdbId, @critic, @user, @releaseDate, @now, @kept)
   `);
   const remove = db.prepare(
     `DELETE FROM games WHERE id = ? AND store = 'shelf' AND shelf_source = 'igdb' AND NOT ${PROTECTED_SQL}`,
@@ -654,9 +656,11 @@ export function applyShelfFill(
         title: c.title,
         norm: normalizeTitle(c.title),
         platform: c.platform,
-        // An unrated game you ticked in is your choice, as if pasted: a
-        // refresh with the switch off must not take it back off.
-        source: chosen.has(keyOf(c.platform, c.igdbId)) ? "pasted" : "igdb",
+        // An unrated game you ticked in is your choice, so a refresh with the
+        // switch off must not take it back off. It stays an IGDB row with its
+        // exact id: marking it pasted would make enrichment search by title
+        // and let it claim another edition that spells the same.
+        kept: chosen.has(keyOf(c.platform, c.igdbId)) ? 1 : 0,
         igdbId: c.igdbId,
         critic: c.criticRating,
         user: c.userRating,
