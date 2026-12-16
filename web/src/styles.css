@@ -1016,6 +1016,45 @@ button.btn:disabled {
   padding: 0;
   margin: 6px 0;
 }
+.shelf-panel h4 {
+  margin: 14px 0 4px;
+  font-size: 14px;
+}
+.shelf-fill {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.shelf-cutoff {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+/* The Fill from IGDB counts, laid out like the plan's sketch: label, number,
+   a few words on why. */
+.shelf-fill-summary {
+  border-collapse: collapse;
+  margin-bottom: 4px;
+}
+.shelf-fill-summary th {
+  text-align: left;
+  font-weight: normal;
+  padding: 2px 16px 2px 0;
+}
+.shelf-fill-summary td {
+  padding: 2px 12px 2px 0;
+  color: var(--text-dim);
+}
+.shelf-fill-summary td:nth-child(2) {
+  text-align: right;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.shelf-review {
+  margin-top: 8px;
+}
+.shelf-review summary {
+  cursor: pointer;
+}
 .shelf-removed {
   margin-top: 10px;
   font-size: 13px;

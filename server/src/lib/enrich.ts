@@ -350,7 +350,13 @@ async function askIgdb(game: GameRow): Promise<Lookup<IgdbGameData>> {
   // The breaker may have opened while this game waited for its slot.
   if (progress.igdbUnavailable) return { ok: false };
   try {
-    const data = await lookupIgdb(game.title, game.steam_appid ?? game.steam_link_appid);
+    const appid = game.steam_appid ?? game.steam_link_appid;
+    // A console game is looked up on its own console (and by its IGDB id when
+    // the shelf was filled from IGDB), never as whichever PC entry shares its title.
+    const data =
+      game.platform === "pc"
+        ? await lookupIgdb(game.title, appid)
+        : await lookupIgdb(game.title, appid, { platform: game.platform, igdbId: game.igdb_id });
     igdbConsecutiveErrors = 0;
     return { ok: true, data };
   } catch (err) {

@@ -5,7 +5,7 @@ whole codebase; the items already built are listed at the bottom for context.
 
 **Active plan:** [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md) sets the
 order of current work; this file stays the long-term reference.
-**Suite:** 657 tests — 471 server, 186 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
+**Suite:** 706 tests — 513 server, 193 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
 `npm run format:check`; all four should stay green.
 
 ---
@@ -178,6 +178,7 @@ For context on what's been touched, and so nothing gets built twice.
 | S9    | Friends, co-op filters and local library comparison                                   | PR #23               |
 | S8a   | Borrowed shelf: paste import, borrow/return, platform filters                         | PR #24               |
 | S8a.1 | Shelf fixes: shortlist gap, borrowed date on restore, removed list in restore preview | PR #25               |
+| S8b   | Borrowed shelf: Fill from IGDB with a star cutoff, preview and safe refresh           | PR pending           |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 

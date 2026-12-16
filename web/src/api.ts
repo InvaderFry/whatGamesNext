@@ -133,6 +133,44 @@ export interface ShelfSummary {
   removedGames: RemovedShelfGame[];
 }
 
+/** A disc in a Fill from IGDB preview. */
+export interface ShelfFillGame {
+  igdbId: number;
+  platform: Platform;
+  title: string;
+  rating: number | null;
+}
+
+/** A shelf game a Fill from IGDB would remove, or keeps despite the cutoff. */
+export interface ShelfFillRef {
+  id: number;
+  title: string;
+  platform: Platform;
+  rating: number | null;
+}
+
+/** What filling the shelf from IGDB would do (POST /api/shelf/igdb/fetch and /preview). */
+export interface ShelfFillPlan {
+  minRating: number;
+  add: ShelfFillGame[];
+  unrated: number;
+  remove: ShelfFillRef[];
+  keptDespiteCutoff: ShelfFillRef[];
+  alreadyOnShelf: number;
+  /** Owned on PC: skipped unless its `key` is sent in `keepConsole`. */
+  ownedOnPc: { title: string; owned: string; igdbId: number; platform: Platform; key: string }[];
+  previouslyRemoved: ShelfFillGame[];
+  belowCutoff: number;
+  needsReview: { igdbId: number; title: string; platform: Platform; reason: string }[];
+  fingerprint: string;
+}
+
+export interface ShelfFillResult extends ShelfSummary {
+  added: number;
+  removed: number;
+  keptAlongsidePc: number;
+}
+
 export interface ScoreBreakdown {
   rating: number;
   unplayed: number;
@@ -533,6 +571,29 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text, platform, keepConsole }),
+    }),
+  fetchShelfCatalogue: (minRating: number) =>
+    request<{ fetchId: string; fetchedAt: string; plan: ShelfFillPlan }>("/api/shelf/igdb/fetch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ minRating }),
+    }),
+  previewShelfFill: (fetchId: string, minRating: number) =>
+    request<ShelfFillPlan>("/api/shelf/igdb/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fetchId, minRating }),
+    }),
+  applyShelfFill: (fetchId: string, plan: ShelfFillPlan, keepConsole: string[]) =>
+    request<ShelfFillResult>("/api/shelf/igdb/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fetchId,
+        minRating: plan.minRating,
+        fingerprint: plan.fingerprint,
+        keepConsole,
+      }),
     }),
   borrowGame: (id: number) => request<Game>(`/api/games/${id}/borrow`, { method: "POST" }),
   returnGame: (id: number) => request<Game>(`/api/games/${id}/return`, { method: "POST" }),

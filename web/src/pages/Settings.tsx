@@ -670,6 +670,7 @@ export default function Settings() {
       </div>
 
       <ShelfPanel
+        igdbConfigured={!!status?.config.igdbConfigured}
         onAdded={(n) => {
           setJustAdded(n);
           void refresh();

@@ -130,7 +130,9 @@ export function borrowGame(id: number): GameRow {
   const game = shelfGame(id);
   if (game.ownership === "borrowed") return game;
   getDb()
-    .prepare("UPDATE games SET ownership = 'borrowed', borrowed_at = ? WHERE id = ?")
+    .prepare(
+      "UPDATE games SET ownership = 'borrowed', borrowed_at = ?, was_borrowed = 1 WHERE id = ?",
+    )
     .run(new Date().toISOString(), id);
   return reread(id);
 }

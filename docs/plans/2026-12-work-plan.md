@@ -31,7 +31,7 @@ what should I play right now?_
 | 7    | 3 — Continue playing     | Continue-playing dashboard    | done (PR #22) |
 | 8a   | 4 — Social discovery     | Borrowed shelf: foundations   | done (PR #24) |
 | 8a.1 | 4 — Social discovery     | Shelf integration fixes       | done (PR #25) |
-| 8b   | 4 — Social discovery     | Borrowed shelf: IGDB import   | todo          |
+| 8b   | 4 — Social discovery     | Borrowed shelf: IGDB import   | done (PR —)   |
 | 8c   | 4 — Social discovery     | Borrowed shelf: borrowing UX  | todo          |
 | 9    | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
 | 10+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
@@ -858,3 +858,93 @@ Not done, on purpose:
 Suite: 657 tests (471 server, 186 web).
 
 - Next is session 8b, the IGDB import for the borrowed shelf.
+
+### Session 8b — Borrowed shelf: fill from IGDB
+
+**Built without a live IGDB response.** `api.igdb.com` answered from the sandbox (401 without a
+token), but there were no IGDB keys, so the plan's first job (record real responses for a WiiWare
+game, a Virtual Console game, a retail port, a Japan-only game and one with several editions)
+couldn't be done. The rules rest on IGDB's documentation and on hand-written fixtures in
+`server/src/lib/fixtures/igdbConsoleCatalogue.ts`, which say so at the top. **The first run with
+real keys should check the rules below against the Needs review list and a sample of what was
+added and left out, then replace the fixtures with recorded responses.**
+
+What the docs confirmed: `game_type` replaced `category` (same 0–14 list: main game … update);
+`version_parent`, `game_localizations` (name, region) and `alternative_names` (name, comment)
+exist; 4 requests a second. What they didn't show (the page was cut off for the fetch tool):
+platform ids, the release region ids and the page size. The code assumes Wii 5, GameCube 21,
+region 2 = North America, 8 = worldwide, and 500 a page.
+
+How IGDB is read (`lib/shelfIgdb.ts`, `classifyCatalogue`), per console, so a game on both is
+judged twice:
+
+- **Type:** main game, port, remake, remaster, expanded game and standalone expansion are in.
+  DLC, expansion, bundle, mod, episode, season, pack and update are out. A fork, or no type at
+  all, goes to Needs review. The newer `game_type.type` name is read first, then the number.
+- **Never released** (cancelled or rumoured): out.
+- **WiiWare / Virtual Console:** IGDB has no platform for either; both are filed as Wii. A
+  keyword matching "WiiWare" or "Virtual Console" rules a game out. So does a Wii release on an
+  entry that first came out before the Wii launched on a pre-GameCube system (NES, SNES, N64,
+  Mega Drive, Master System, TurboGrafx-16, Neo Geo, arcade, C64, MSX, Famicom), because a VC
+  release is a date on the original game's entry, while retail compilations get their own.
+  **This is the rule most likely to be wrong**, especially for WiiWare without the keyword. IGDB
+  has a `game_release_format` (physical or digital) on external games that might be a better
+  signal; check it on the first real run.
+- **North America:** a release date with that console and region 2. A date only for other
+  regions rules it out (Japan-only, or North America only on another console). Only a
+  worldwide date, or no date for the console, goes to Needs review.
+- **Title:** a North American localization, else an alternative name labelled American/US/North
+  American, else IGDB's name. IGDB's own name is kept as a second spelling for matching pasted
+  games.
+- **Rating:** critic, else player, rounded. Unrated games are added.
+
+What landed:
+
+- `fetchConsoleCatalogue` (sources/igdb.ts) pages `platforms = (5,21) & version_parent = null`
+  by id, 500 at a time, 300ms apart, retrying a 429 twice. Any failed page throws, and the route
+  answers 502 "Nothing changed".
+- `POST /api/shelf/igdb/fetch {minRating}` fetches, classifies and holds the catalogue in memory
+  (one at a time, by `fetchId`), and returns the plan. `/preview {fetchId, minRating}` re-plans
+  without asking IGDB again. `/apply {fetchId, minRating, fingerprint, keepConsole}` re-plans and
+  refuses with 409 and the new plan if the fingerprint moved. An expired `fetchId` is a 409 too.
+- **Plan:** added (with the unrated count), removed, kept despite the cutoff, already on the
+  shelf, owned on PC (keep the console version per game, keyed `platform:igdbId`), previously
+  removed, below the cutoff and Needs review, as in the brief. A game is matched to the shelf by
+  IGDB id and console, then by title on that console, so a pasted game is never added twice.
+- **Removal** only touches `shelf_source = 'igdb'` rows that are in the fetched catalogue, below
+  the new cutoff and unprotected. A game missing from the catalogue, or now classified
+  differently, is left alone. A cutoff removal isn't written to `shelf_removed`, so lowering the
+  cutoff brings the game back; _Friend doesn't have it_ still is.
+- **Protection:** pasted, borrowed now, `was_borrowed` (a new column, set on borrow and never
+  cleared; the migration sets it for discs borrowed at the time), status other than unplayed,
+  playtime, progress, notes, personal rating, finish date or a shortlist place.
+- **Inserts** carry the IGDB id, both ratings and the North American release date, so a new disc
+  shows its rating at once. Enrichment then looks a console game up by its IGDB id, or by title
+  on its own console only (`lookupIgdb`'s third argument), never as the PC entry.
+- **UI:** Settings → Borrowed shelf → Fill from IGDB, above Paste titles: a 1★–5★ half-star
+  cutoff (default 3★ = 60), Fetch from IGDB, the count table, sample titles, keep-console
+  checkboxes, a collapsible Needs review list with reasons, Apply and Cancel. Without keys it
+  points to pasting.
+
+Checked in Chromium on the demo library, 1280px and 390px, with the three IGDB endpoints
+answered in the browser by plans the real server code computed from the fixtures against the
+demo database: the unconfigured state, the fetching message, the preview, Needs review open, a
+cutoff change, and no console errors. The check moved the "add keys" hint from "under Settings"
+(you're already there) to "under API keys".
+
+Left alone, on purpose:
+
+- **`was_borrowed` isn't in backups.** A restore sets `ownership`, which protects a disc
+  borrowed at backup time; one borrowed and returned before the backup loses the flag after a
+  fresh start, and with it only its protection from a cutoff refresh.
+- **One entry per console.** Twilight Princess comes in twice, once for each disc. That's what
+  the 8a model says (platform is part of a game's identity); merging them is a display question
+  for 8c if it grates.
+- **Needs review has no actions.** Pasting the title adds a disc the owner knows is there.
+- **The held catalogue lives in memory.** A restart between preview and Apply asks for a new
+  fetch.
+
+For session 8c: `ShelfFillPlan` and `ShelfIgdbFill` are self-contained; the to-borrow list
+doesn't need them. `was_borrowed` is there if a reason line wants "borrowed before".
+
+Suite: 706 tests (513 server, 193 web).

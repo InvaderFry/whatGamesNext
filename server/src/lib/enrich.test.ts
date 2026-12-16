@@ -330,6 +330,20 @@ describe("IGDB + Steam, with RAWG as the backup", () => {
     expect(row("Hades").cover_url ?? "").not.toContain("/apps/");
   });
 
+  it("looks a shelf disc up on its own console, by its IGDB id when it has one", async () => {
+    useIgdb();
+    seed([{ title: "Resident Evil 4: Wii Edition", store: "shelf" }]);
+    getDb().exec("UPDATE games SET platform = 'wii', ownership = 'borrowable', igdb_id = 9726");
+    lookupIgdb.mockResolvedValue(null);
+
+    await runQueue();
+
+    expect(lookupIgdb).toHaveBeenCalledWith("Resident Evil 4: Wii Edition", null, {
+      platform: "wii",
+      igdbId: 9726,
+    });
+  });
+
   it("enriches your own games before borrowable shelf games", async () => {
     seed([{ title: "Wii Sports", store: "shelf" }, { title: "Hades" }]);
     getDb().exec(

@@ -1,0 +1,148 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import ShelfIgdbFill, { starsLabel } from "./ShelfIgdbFill";
+import { api, ApiError, type ShelfFillPlan } from "../api";
+
+vi.mock("../api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api")>();
+  return {
+    ...actual,
+    api: {
+      ...actual.api,
+      fetchShelfCatalogue: vi.fn(),
+      previewShelfFill: vi.fn(),
+      applyShelfFill: vi.fn(),
+    },
+  };
+});
+
+const fetchCatalogue = vi.mocked(api.fetchShelfCatalogue);
+const previewFill = vi.mocked(api.previewShelfFill);
+const applyFill = vi.mocked(api.applyShelfFill);
+
+const PLAN: ShelfFillPlan = {
+  minRating: 60,
+  add: [
+    { igdbId: 1077, platform: "wii", title: "Super Mario Galaxy", rating: 97 },
+    { igdbId: 20005, platform: "wii", title: "Cocoto Kart Racer", rating: null },
+  ],
+  unrated: 1,
+  remove: [],
+  keptDespiteCutoff: [],
+  alreadyOnShelf: 3,
+  ownedOnPc: [
+    {
+      title: "Resident Evil 4",
+      owned: "Resident Evil 4",
+      igdbId: 974,
+      platform: "gamecube",
+      key: "gamecube:974",
+    },
+  ],
+  previouslyRemoved: [],
+  belowCutoff: 5,
+  needsReview: [
+    {
+      igdbId: 20007,
+      platform: "gamecube",
+      title: "Cubivore",
+      reason: "IGDB has no release date for this console",
+    },
+  ],
+  fingerprint: "abc",
+};
+
+const SUMMARY = { borrowable: 3, borrowed: 0, removed: 0, removedGames: [] };
+
+beforeEach(() => {
+  fetchCatalogue.mockReset();
+  previewFill.mockReset();
+  applyFill.mockReset();
+  fetchCatalogue.mockResolvedValue({ fetchId: "f1", fetchedAt: "now", plan: PLAN });
+});
+
+const row = (name: string) => screen.getByRole("rowheader", { name }).closest("tr")!;
+
+describe("ShelfIgdbFill", () => {
+  it("labels the cutoff in half stars", () => {
+    expect(starsLabel(60)).toBe("3★");
+    expect(starsLabel(70)).toBe("3½★");
+    expect(starsLabel(20)).toBe("1★");
+  });
+
+  it("points to pasting when IGDB isn't set up", () => {
+    render(<ShelfIgdbFill configured={false} onApplied={vi.fn()} />);
+    expect(screen.getByText(/paste titles below/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Fetch from IGDB" })).toBeNull();
+  });
+
+  it("fetches at three stars and previews the counts before anything changes", async () => {
+    const user = userEvent.setup();
+    render(<ShelfIgdbFill configured onApplied={vi.fn()} />);
+    expect(screen.getByLabelText("Minimum rating")).toHaveValue("60");
+    await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
+
+    expect(fetchCatalogue).toHaveBeenCalledWith(60);
+    expect(within(row("Will be added")).getByText("2")).toBeInTheDocument();
+    expect(within(row("Will be added")).getByText("1 unrated")).toBeInTheDocument();
+    expect(within(row("Already on the shelf")).getByText("3")).toBeInTheDocument();
+    expect(within(row("Below the cutoff")).getByText("5")).toBeInTheDocument();
+    expect(screen.getByText(/Super Mario Galaxy \(Wii\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Cubivore \(GameCube\)/)).toBeInTheDocument();
+    expect(applyFill).not.toHaveBeenCalled();
+  });
+
+  it("re-plans a new cutoff from the same fetch", async () => {
+    previewFill.mockResolvedValue({ ...PLAN, minRating: 80, add: [], unrated: 0 });
+    const user = userEvent.setup();
+    render(<ShelfIgdbFill configured onApplied={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
+    await user.selectOptions(screen.getByLabelText("Minimum rating"), "80");
+
+    expect(previewFill).toHaveBeenCalledWith("f1", 80);
+    expect(fetchCatalogue).toHaveBeenCalledTimes(1);
+    expect(within(row("Will be added")).getByText("0")).toBeInTheDocument();
+  });
+
+  it("applies with the console versions you chose to keep", async () => {
+    applyFill.mockResolvedValue({ ...SUMMARY, added: 3, removed: 0, keptAlongsidePc: 1 });
+    const onApplied = vi.fn();
+    const user = userEvent.setup();
+    render(<ShelfIgdbFill configured onApplied={onApplied} />);
+    await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
+    await user.click(screen.getByLabelText("Keep the GameCube version of Resident Evil 4"));
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(applyFill).toHaveBeenCalledWith("f1", PLAN, ["gamecube:974"]);
+    expect(onApplied).toHaveBeenCalledWith(expect.objectContaining({ added: 3 }));
+    expect(screen.getByRole("status")).toHaveTextContent("Added 3 games to the shelf.");
+  });
+
+  it("shows the new preview when the shelf changed since the last one", async () => {
+    applyFill.mockRejectedValue(
+      new ApiError("The shelf changed since the preview.", 409, {
+        plan: { ...PLAN, add: [], alreadyOnShelf: 5, ownedOnPc: [] },
+      }),
+    );
+    const user = userEvent.setup();
+    render(<ShelfIgdbFill configured onApplied={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(screen.getByText(/shelf changed since the preview/)).toBeInTheDocument();
+    expect(within(row("Already on the shelf")).getByText("5")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Nothing to change" })).toBeDisabled();
+  });
+
+  it("says a failed fetch changed nothing", async () => {
+    fetchCatalogue.mockRejectedValue(
+      new ApiError("IGDB didn't send the whole catalogue. Nothing changed.", 502, {}),
+    );
+    const user = userEvent.setup();
+    render(<ShelfIgdbFill configured onApplied={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
+    expect(screen.getByText(/Nothing changed/)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "IGDB shelf preview" })).toBeNull();
+  });
+});

@@ -200,6 +200,27 @@ describe("migrate", () => {
     ).toBe(0);
   });
 
+  it("marks discs borrowed right now as once borrowed when adding was_borrowed", () => {
+    // A shelf database from session 8a, before was_borrowed: build the current
+    // table, then take the column away again.
+    const db = new Database(":memory:");
+    setDbForTests(db);
+    db.exec(`
+      INSERT INTO games (title, normalized_title, store, platform, ownership, shelf_source)
+      VALUES ('Wii Sports', 'wii sports', 'shelf', 'wii', 'borrowed', 'pasted'),
+             ('Okami', 'okami', 'shelf', 'wii', 'borrowable', 'pasted');
+      ALTER TABLE games DROP COLUMN was_borrowed;
+    `);
+
+    setDbForTests(db);
+
+    const flags = getDb().prepare("SELECT title, was_borrowed FROM games ORDER BY title").all();
+    expect(flags).toEqual([
+      { title: "Okami", was_borrowed: 0 },
+      { title: "Wii Sports", was_borrowed: 1 },
+    ]);
+  });
+
   it("is idempotent on an already-current database", () => {
     const db = new Database(":memory:");
     setDbForTests(db);

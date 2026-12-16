@@ -5,7 +5,8 @@ vi.mock("../lib/settings.js", () => ({
   getSetting: (key: string) => settings.get(key) ?? "",
 }));
 
-const { lookupIgdb, toGameData, resetIgdbTokenForTests } = await import("./igdb.js");
+const { lookupIgdb, toGameData, resetIgdbTokenForTests, fetchConsoleCatalogue } =
+  await import("./igdb.js");
 
 const HADES = {
   id: 113112,
@@ -160,5 +161,82 @@ describe("lookupIgdb", () => {
   it("throws without credentials", async () => {
     settings.clear();
     await expect(lookupIgdb("Hades", null)).rejects.toThrow(/IGDB Client ID/);
+  });
+});
+
+describe("lookupIgdb for a console game", () => {
+  const RE4_WII = { ...HADES, id: 9726, name: "Resident Evil 4: Wii Edition", external_games: [] };
+
+  it("fetches a shelf game's own IGDB entry by id, without a title search", async () => {
+    respond((body) => (body.includes("where id = 9726") ? [RE4_WII] : [HADES]));
+    const d = await lookupIgdb("Resident Evil 4: Wii Edition", null, {
+      platform: "wii",
+      igdbId: 9726,
+    });
+    expect(d?.igdbId).toBe(9726);
+    const queries = fetchMock.mock.calls.filter(([u]) => String(u).includes("api.igdb.com"));
+    expect(queries).toHaveLength(1);
+  });
+
+  it("searches only that console for a pasted game", async () => {
+    respond(() => [RE4_WII]);
+    await lookupIgdb("Resident Evil 4: Wii Edition", null, { platform: "gamecube", igdbId: null });
+    const [, init] = fetchMock.mock.calls.find(([u]) => String(u).includes("api.igdb.com"))!;
+    expect(init.body).toContain("where version_parent = null & platforms = (21);");
+  });
+
+  it("leaves a PC search unfiltered", async () => {
+    respond(() => [HADES]);
+    await lookupIgdb("Hades", null);
+    const [, init] = fetchMock.mock.calls.find(([u]) => String(u).includes("api.igdb.com"))!;
+    expect(init.body).toContain("where version_parent = null;");
+  });
+});
+
+describe("fetchConsoleCatalogue", () => {
+  const page = (from: number, n: number) =>
+    Array.from({ length: n }, (_, i) => ({ id: from + i, name: `Game ${from + i}` }));
+
+  /** IGDB pages by offset; answer each with the games at that offset out of `total`. */
+  function catalogueOf(total: number, fail?: (offset: number) => Response | null) {
+    fetchMock.mockImplementation(async (url: string | URL, init?: RequestInit) => {
+      if (String(url).startsWith("https://id.twitch.tv/")) {
+        return json({ access_token: "tok", expires_in: 5000000 });
+      }
+      const offset = Number(/offset (\d+);/.exec(String(init?.body))?.[1] ?? 0);
+      const failure = fail?.(offset);
+      if (failure) return failure;
+      return json(page(offset, Math.max(0, Math.min(500, total - offset))));
+    });
+  }
+
+  it("asks for main Wii and GameCube entries and pages until a short page", async () => {
+    catalogueOf(1203);
+    const games = await fetchConsoleCatalogue({ pageGapMs: 0 });
+    expect(games).toHaveLength(1203);
+    const bodies = fetchMock.mock.calls
+      .filter(([u]) => String(u).includes("api.igdb.com"))
+      .map(([, init]) => String(init.body));
+    expect(bodies).toHaveLength(3);
+    expect(bodies[0]).toContain("where platforms = (5,21) & version_parent = null;");
+    expect(bodies[0]).toContain("sort id asc; limit 500; offset 0;");
+    expect(bodies[2]).toContain("offset 1000;");
+  });
+
+  it("fails as a whole when one page fails, so nothing half-fetched is used", async () => {
+    catalogueOf(1203, (offset) => (offset === 500 ? json({ message: "oops" }, 500) : null));
+    await expect(fetchConsoleCatalogue({ pageGapMs: 0 })).rejects.toThrow(/IGDB API error 500/);
+  });
+
+  it("waits out a rate limit and asks for the same page again", async () => {
+    let limited = false;
+    catalogueOf(600, (offset) => {
+      if (offset === 500 && !limited) {
+        limited = true;
+        return json({ message: "Too Many Requests" }, 429);
+      }
+      return null;
+    });
+    expect(await fetchConsoleCatalogue({ pageGapMs: 0 })).toHaveLength(600);
   });
 });
