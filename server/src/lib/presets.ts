@@ -68,6 +68,17 @@ export const BUILTIN_PRESETS: Preset[] = [
   // Finish what's under way: Tonight ranks by what's left, and 10h is a few
   // evenings — enough to close out most games already well along.
   builtin("Clear my backlog", { mode: "tonight", timeMode: "finish-within", budget: 10 }),
+  // The Wii is on for the evening: every Wii and GameCube disc, at your place
+  // or on the friend's shelf. Borrowed discs win ties (score.ts), and each
+  // reason says whether the disc still needs collecting. It needs a budget
+  // like the others: the page always sends one, so a preset without one
+  // would never show as the one that's on.
+  builtin("Console night", {
+    platform: "console",
+    includeShelf: true,
+    timeMode: "play-for",
+    budget: 2,
+  }),
 ];
 
 /** Long enough for "Weeknight, short and sweet"; short enough to fit a chip on a phone. */
@@ -211,8 +222,45 @@ function setHiddenBuiltins(names: string[]) {
   }
 }
 
+/**
+ * The name a preset of yours gets when a built-in takes its name: "Console
+ * night (custom)", then "(custom 2)" and on, the first that `taken` doesn't
+ * hold. Deterministic, so an older backup's "Console night" lands on the same
+ * renamed preset as the one already in your library.
+ */
+export function unshadowedName(name: string, taken: (candidate: string) => boolean): string {
+  const b = builtinNamed(name);
+  if (!b) return name;
+  for (let n = 1; ; n++) {
+    const candidate = `${b.name} (${n === 1 ? "custom" : `custom ${n}`})`;
+    if (!taken(candidate)) return candidate;
+  }
+}
+
+/**
+ * A new release can ship a built-in named like a preset you already saved
+ * (8c added "Console night"). Left alone, yours would be undeletable (delete
+ * hides the built-in instead) and your own backup unrestorable, so it is
+ * renamed before presets are next read or written.
+ */
+function renameShadowedPresets(): void {
+  const db = getDb();
+  const rows = db.prepare("SELECT id, name FROM presets").all() as { id: number; name: string }[];
+  const taken = (n: string) =>
+    !!db.prepare("SELECT 1 FROM presets WHERE name = ? COLLATE NOCASE").get(n);
+  for (const r of rows) {
+    if (builtinNamed(r.name)) {
+      db.prepare("UPDATE presets SET name = ? WHERE id = ?").run(
+        unshadowedName(r.name, taken),
+        r.id,
+      );
+    }
+  }
+}
+
 /** Your own presets, oldest first, as stored. */
 export function userPresets(): Preset[] {
+  renameShadowedPresets();
   const rows = getDb().prepare("SELECT name, config FROM presets ORDER BY id").all() as {
     name: string;
     config: string;
@@ -252,6 +300,7 @@ export function savePreset(
   config: PresetConfig,
   replace = false,
 ): "created" | "replaced" {
+  renameShadowedPresets();
   if (builtinNamed(name)) {
     fail(`"${builtinNamed(name)!.name}" is a built-in preset — save yours under another name`);
   }
@@ -273,10 +322,11 @@ export function savePreset(
 /**
  * For a restore and its undo: set your preset `name` to `config` exactly, or
  * delete it when `config` is null. No name rules here: the backup parser has
- * already refused built-in names, and a restore must be able to put back
+ * already renamed any that a built-in shadows, and a restore must be able to put back
  * whatever it found.
  */
 export function writePreset(name: string, config: PresetConfig | null): void {
+  renameShadowedPresets();
   const db = getDb();
   if (config === null) {
     db.prepare("DELETE FROM presets WHERE name = ? COLLATE NOCASE").run(name);
@@ -290,14 +340,9 @@ export function writePreset(name: string, config: PresetConfig | null): void {
     db.prepare("INSERT INTO presets (name, config) VALUES (?, ?)").run(name, json);
 }
 
-/** Refuses a built-in's name, for files that arrive from outside the app. */
-export function checkUserPresetName(name: string): void {
-  const b = builtinNamed(name);
-  if (b) fail(`"${b.name}" is a built-in preset, so a backup can't carry one by that name`);
-}
-
 /** Your own presets go for good; a built-in is hidden until `restoreBuiltins`. */
 export function deletePreset(name: string): void {
+  renameShadowedPresets();
   const b = builtinNamed(name);
   if (b) {
     const hidden = hiddenBuiltins();

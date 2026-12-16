@@ -2,6 +2,7 @@ import { getDb } from "./db.js";
 import { normalizeTitle } from "./lib/match.js";
 import { deriveDifficulty } from "./lib/difficulty.js";
 import { promoteStartedGames } from "./lib/library.js";
+import { addToQueue } from "./lib/queue.js";
 
 /**
  * DEMO=1 seed data: a realistic spread of games so the UI and every
@@ -424,6 +425,12 @@ export function seedDemoData(): number {
     }
   });
   tx();
+  // Two shelf discs on the shortlist, so the Shortlist page has a To borrow
+  // list to show (session 8c).
+  for (const title of ["Metroid Prime", "Super Mario Galaxy"]) {
+    const row = db.prepare("SELECT id FROM games WHERE title = ?").get(title) as { id: number };
+    addToQueue(row.id);
+  }
   // Several demo games carry real playtime, so apply the same rule a sync would
   // — otherwise "Tonight" is the one mode a fresh demo can't demonstrate.
   promoteStartedGames();

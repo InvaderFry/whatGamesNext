@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type Game } from "../api";
+import { api, PLATFORM_LABEL, type Game } from "../api";
 import GameCard from "../components/GameCard";
 import SkeletonGrid from "../components/SkeletonGrid";
+import { toast } from "../components/Toasts";
+
+/**
+ * The shortlisted discs still on the friend's shelf, as plain text to send
+ * them: one per line with the console, in shortlist order.
+ */
+export function toBorrowText(games: Pick<Game, "title" | "platform">[]): string {
+  return games.map((g) => `${g.title} (${PLATFORM_LABEL[g.platform]})`).join("\n");
+}
 
 /**
  * The ordered "next up" list. Reordering is buttons rather than drag-and-drop:
@@ -40,9 +49,61 @@ export default function Shortlist() {
 
   if (games === null && !error) return <SkeletonGrid count={4} />;
 
+  // The shortlist doubles as the list of discs to ask for (session 8c), so
+  // there's no second list to keep in step with the first. Finishing a game
+  // doesn't take it off the shortlist, so a finished or abandoned disc you
+  // already gave back stays out of the list: you'd never ask for it again.
+  const toBorrow = (games ?? []).filter(
+    (g) => g.ownership === "borrowable" && g.status !== "finished" && g.status !== "abandoned",
+  );
+
+  async function copyToBorrow() {
+    try {
+      // Missing outside a secure context; the list is on screen to copy by hand.
+      if (!navigator.clipboard) throw new Error("This browser won't allow copying here.");
+      await navigator.clipboard.writeText(toBorrowText(toBorrow));
+      toast(`Copied ${toBorrow.length} disc${toBorrow.length === 1 ? "" : "s"} to send.`);
+    } catch (err) {
+      setError(
+        `${err instanceof Error ? err.message : String(err)} Select the list and copy it instead.`,
+      );
+    }
+  }
+
+  async function borrowAll() {
+    setBusy(true);
+    try {
+      const r = await api.borrowGames(toBorrow.map((g) => g.id));
+      toast(`Marked ${r.newlyBorrowed} disc${r.newlyBorrowed === 1 ? "" : "s"} as borrowed.`);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <>
       {error && <div className="notice error">{error}</div>}
+
+      {toBorrow.length > 0 && (
+        <section className="to-borrow" aria-labelledby="to-borrow-heading">
+          <h3 id="to-borrow-heading">
+            To borrow <span>{toBorrow.length}</span>
+          </h3>
+          <p className="hint">Shortlisted discs that are still on your friend's shelf.</p>
+          <pre className="to-borrow-list">{toBorrowText(toBorrow)}</pre>
+          <div className="row">
+            <button className="btn secondary" disabled={busy} onClick={() => void copyToBorrow()}>
+              Copy list
+            </button>
+            <button className="btn" disabled={busy} onClick={() => void borrowAll()}>
+              Mark all as borrowed
+            </button>
+          </div>
+        </section>
+      )}
 
       {games && games.length === 0 ? (
         <div className="empty">
@@ -88,7 +149,14 @@ export default function Shortlist() {
                     ✕
                   </button>
                 </div>
-                <GameCard game={g} onChanged={() => void load()} showShortlistToggle={false} />
+                {/* The card keeps its own copy of the game, so "Mark all as
+                    borrowed" remounts it to show the Return button. */}
+                <GameCard
+                  key={`${g.id}:${g.ownership}`}
+                  game={g}
+                  onChanged={() => void load()}
+                  showShortlistToggle={false}
+                />
               </li>
             ))}
           </ol>

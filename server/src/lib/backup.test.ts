@@ -801,8 +801,57 @@ describe("presets in backups", () => {
     expect(() => parseBackup(bad([{ name: "Lunch", config: { mode: "nope" } }]))).toThrow(
       /preset "Lunch": mode must be/,
     );
-    expect(() => parseBackup(bad([{ name: "Weekend", config: {} }]))).toThrow(/built-in/);
     expect(() => parseBackup(bad("lots"))).toThrow(/presets/);
+  });
+
+  describe("when a release ships a built-in named like a preset you saved", () => {
+    // What a library from before 8c holds: your own "Console night".
+    const yoursFromBefore = () =>
+      getDb()
+        .prepare("INSERT INTO presets (name, config) VALUES (?, ?)")
+        .run("Console night", JSON.stringify(friday));
+
+    it('keeps yours as "Console night (custom)", beside the built-in', () => {
+      yoursFromBefore();
+      const names = listPresets().presets.map((p) => [p.name, p.builtin]);
+      expect(names).toContainEqual(["Console night", true]);
+      expect(names).toContainEqual(["Console night (custom)", false]);
+    });
+
+    it("exports it under the new name, and that backup restores", () => {
+      yoursFromBefore();
+      const text = JSON.stringify(exportBackup());
+      setDbForTests(new Database(":memory:"));
+      importBackup(parseBackup(text));
+      expect(mine()).toEqual([["Console night (custom)", "play-next"]]);
+    });
+
+    it("restores a backup made before the release onto the renamed preset, not a second copy", () => {
+      const old = JSON.stringify({
+        kind: BACKUP_KIND,
+        version: 3,
+        games: [],
+        presets: [{ name: "Console night", config: lunch }],
+      });
+      yoursFromBefore();
+      importBackup(parseBackup(old));
+      expect(mine()).toEqual([["Console night (custom)", "quick-wins"]]);
+    });
+
+    it('picks the next free name when the file already holds "(custom)"', () => {
+      const both = parseBackup(
+        JSON.stringify({
+          kind: BACKUP_KIND,
+          version: 3,
+          games: [],
+          presets: [
+            { name: "weekend", config: lunch },
+            { name: "Weekend (custom)", config: friday },
+          ],
+        }),
+      );
+      expect(both.presets!.map((p) => p.name)).toEqual(["Weekend (custom 2)", "Weekend (custom)"]);
+    });
   });
 
   it("keeps presets out of a library export, which is for sharing", () => {

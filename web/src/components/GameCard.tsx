@@ -86,6 +86,29 @@ function daysSince(iso: string): number {
   return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000));
 }
 
+const STATUS_WORD: Record<Game["status"], string> = {
+  playing: "Playing",
+  unplayed: "Not started",
+  finished: "Finished",
+  abandoned: "Abandoned",
+};
+
+/**
+ * A borrowed disc's line on Continue playing: what you're doing with it, and
+ * how long it's been at your place. No due dates, because the friend set none;
+ * a finished or abandoned disc just says it can go back.
+ */
+export function borrowedLabel(game: Pick<Game, "status" | "borrowed_at">): string {
+  const status = STATUS_WORD[game.status];
+  if (game.status === "finished" || game.status === "abandoned") {
+    return `${status} · ready to return`;
+  }
+  if (!game.borrowed_at) return `${status} · borrowed`;
+  const days = daysSince(game.borrowed_at);
+  const ago = days === 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago`;
+  return `${status} · borrowed ${ago}`;
+}
+
 function ratingClass(r: number | null): string {
   if (r == null) return "";
   if (r >= 80) return "rating-good";
@@ -262,7 +285,14 @@ export default function GameCard({
       )}
       <div className="body">
         <div className="title">{game.title}</div>
-        {activity && (
+        {activity === "borrowed" && (
+          <div className="resume-info">
+            <strong>{borrowedLabel(game)}</strong>
+          </div>
+        )}
+        {/* A borrowed disc you're playing gets the same time left and progress
+            as any game under way, under its borrowed line. */}
+        {activity && (activity !== "borrowed" || game.status === "playing") && (
           <div className="resume-info">
             <strong>
               {game.remaining_hours == null
@@ -314,7 +344,8 @@ export default function GameCard({
         {error && <div className="card-error">{error}</div>}
         <div className="badges">
           <span className="badge store">{storeBadge(game)}</span>
-          {game.ownership === "borrowed" && game.borrowed_at && (
+          {/* The Borrowed group's line already says how long ago. */}
+          {game.ownership === "borrowed" && game.borrowed_at && activity !== "borrowed" && (
             <span className="badge" title="Borrowed on">
               {daysSince(game.borrowed_at) === 0
                 ? "borrowed today"

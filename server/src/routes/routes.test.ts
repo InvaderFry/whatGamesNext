@@ -3,6 +3,7 @@ import Database from "better-sqlite3";
 import request from "supertest";
 import { setDbForTests, getDb } from "../db.js";
 import { createApp } from "../app.js";
+import type { PresetConfig } from "../lib/presets.js";
 import { useTempDataDir } from "../test-data-dir.js";
 
 // Restores write recovery files; keep them out of the real data/ however
@@ -723,10 +724,23 @@ describe("presets", () => {
   const names = (res: { body: { presets: { name: string }[] } }) =>
     res.body.presets.map((p) => p.name);
 
-  it("ships four read-only built-ins, Steam Deck not among them", async () => {
+  it("ships five read-only built-ins, Steam Deck not among them", async () => {
     const res = await request(app).get("/api/presets");
     expect(res.status).toBe(200);
-    expect(names(res)).toEqual(["Weeknight", "Weekend", "With friends", "Clear my backlog"]);
+    expect(names(res)).toEqual([
+      "Weeknight",
+      "Weekend",
+      "With friends",
+      "Clear my backlog",
+      "Console night",
+    ]);
+    const consoleNight = res.body.presets.find((p: { name: string }) => p.name === "Console night");
+    expect(consoleNight.config).toMatchObject({ platform: "console", includeShelf: true });
+    // The page sends a budget in every time mode but Start something new, so a
+    // built-in without one could never show as pressed once applied.
+    for (const p of res.body.presets as { name: string; config: PresetConfig }[]) {
+      if (p.config.timeMode !== "start-new") expect(p.config.budget, p.name).not.toBeNull();
+    }
     expect(res.body.presets.every((p: { builtin: boolean }) => p.builtin)).toBe(true);
     const friends = res.body.presets.find((p: { name: string }) => p.name === "With friends");
     expect(friends.config.mood).toBe("friends");
@@ -825,12 +839,36 @@ describe("presets", () => {
     expect(builtin.body.hiddenBuiltins).toBe(1);
 
     const restored = await request(app).post("/api/presets/restore-builtins");
-    expect(names(restored)).toEqual(["Weeknight", "Weekend", "With friends", "Clear my backlog"]);
+    expect(names(restored)).toEqual([
+      "Weeknight",
+      "Weekend",
+      "With friends",
+      "Clear my backlog",
+      "Console night",
+    ]);
     expect(restored.body.hiddenBuiltins).toBe(0);
     // Your own deleted preset stays deleted.
     expect(names(restored)).not.toContain("Mine");
 
     expect((await request(app).delete("/api/presets/nothing")).status).toBe(404);
+  });
+
+  it("lets you edit and delete a preset you saved before a built-in took its name", async () => {
+    getDb()
+      .prepare("INSERT INTO presets (name, config) VALUES (?, ?)")
+      .run("console night", JSON.stringify(config));
+    const custom = encodeURIComponent("Console night (custom)");
+
+    const edited = await request(app)
+      .post("/api/presets")
+      .send({ name: "Console night (custom)", config: { ...config, budget: 3 }, replace: true });
+    expect(edited.status).toBe(200);
+
+    const gone = await request(app).delete(`/api/presets/${custom}`);
+    expect(names(gone)).not.toContain("Console night (custom)");
+    // The built-in is still there: deleting yours didn't hide it.
+    expect(names(gone)).toContain("Console night");
+    expect(gone.body.hiddenBuiltins).toBe(0);
   });
 });
 

@@ -976,6 +976,34 @@ button.btn:disabled {
   margin-left: 6px;
   font-weight: 400;
 }
+/* Shortlisted discs still at the friend's, as the text that gets copied. */
+.to-borrow {
+  margin-bottom: 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.to-borrow h3 {
+  margin: 0 0 4px;
+}
+.to-borrow h3 span {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--text-dim);
+}
+.to-borrow .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.to-borrow-list {
+  margin: 8px 0;
+  font: inherit;
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 .resume-info {
   display: grid;
   gap: 6px;

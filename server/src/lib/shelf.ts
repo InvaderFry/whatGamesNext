@@ -138,6 +138,25 @@ export function borrowGame(id: number): GameRow {
 }
 
 /**
+ * Several discs came home at once: the To borrow list on the Shortlist page.
+ * All or nothing, so a stale list naming a game no longer on the shelf
+ * borrows none of them. Discs already here keep their borrowed date.
+ */
+export function borrowGames(ids: number[]): number {
+  const db = getDb();
+  return db.transaction(() => {
+    let borrowed = 0;
+    for (const id of ids) {
+      if (shelfGame(id).ownership === "borrowable") {
+        borrowGame(id);
+        borrowed++;
+      }
+    }
+    return borrowed;
+  })();
+}
+
+/**
  * The disc went back. Status, progress and notes all stay, so borrowing it
  * again picks up where you left off; what changes is that a game you can't
  * play leaves Continue playing and the default recommendations.
