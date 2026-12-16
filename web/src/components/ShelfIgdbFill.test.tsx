@@ -28,6 +28,7 @@ const PLAN: ShelfFillPlan = {
     { igdbId: 20005, platform: "wii", title: "Cocoto Kart Racer", rating: null },
   ],
   unrated: 1,
+  worldwideOnly: 1,
   remove: [],
   keptDespiteCutoff: [],
   alreadyOnShelf: 3,
@@ -89,7 +90,9 @@ describe("ShelfIgdbFill", () => {
 
     expect(fetchCatalogue).toHaveBeenCalledWith(60);
     expect(within(row("Will be added")).getByText("2")).toBeInTheDocument();
-    expect(within(row("Will be added")).getByText("1 unrated")).toBeInTheDocument();
+    expect(
+      within(row("Will be added")).getByText("1 unrated, 1 dated worldwide only"),
+    ).toBeInTheDocument();
     expect(within(row("Already on the shelf")).getByText("3")).toBeInTheDocument();
     expect(within(row("Below the cutoff")).getByText("5")).toBeInTheDocument();
     expect(screen.getByText(/Super Mario Galaxy \(Wii\)/)).toBeInTheDocument();
@@ -98,7 +101,13 @@ describe("ShelfIgdbFill", () => {
   });
 
   it("re-plans a new cutoff from the same fetch", async () => {
-    previewFill.mockResolvedValue({ ...PLAN, minRating: 80, add: [], unrated: 0 });
+    previewFill.mockResolvedValue({
+      ...PLAN,
+      minRating: 80,
+      add: [],
+      unrated: 0,
+      worldwideOnly: 0,
+    });
     const user = userEvent.setup();
     render(<ShelfIgdbFill configured onApplied={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));

@@ -126,9 +126,10 @@ export default function ShelfIgdbFill({
       <h4>Fill from IGDB</h4>
       <p className="hint">
         Retail Wii and GameCube discs released in North America, as IGDB lists them. Unrated games
-        are included. IGDB's data isn't perfect, so some discs may be missing or misfiled: check
-        Needs review, and paste anything that's missing. You see what would change before anything
-        does.
+        are included, and so are games IGDB dates only worldwide, which are mostly North American
+        discs too. IGDB's data isn't perfect, so a European or Japanese disc may slip in (use{" "}
+        <em>Friend doesn&rsquo;t have it</em> on its card) and some may be missing: check Needs
+        review, and paste anything that's missing. You see what would change before anything does.
       </p>
       <div className="row">
         <label className="shelf-cutoff">
@@ -166,7 +167,14 @@ export default function ShelfIgdbFill({
               <tr>
                 <th scope="row">Will be added</th>
                 <td>{adding}</td>
-                <td>{plan.unrated > 0 && `${plan.unrated} unrated`}</td>
+                <td>
+                  {[
+                    plan.unrated > 0 && `${plan.unrated} unrated`,
+                    plan.worldwideOnly > 0 && `${plan.worldwideOnly} dated worldwide only`,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                </td>
               </tr>
               <tr>
                 <th scope="row">Will be removed</th>

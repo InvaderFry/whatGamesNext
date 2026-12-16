@@ -102,6 +102,20 @@ const VIRTUAL_CONSOLE_SOURCES = new Set([18, 19, 4, 29, 64, 86, 80, 52, 15, 27, 
 /** The Wii's North American launch, 19 November 2006. */
 const WII_LAUNCH = Date.UTC(2006, 10, 19) / 1000;
 
+/**
+ * The years each console's discs were sold, for a release IGDB dates
+ * worldwide only. The first real run (8b.1) found 900-odd entries with no
+ * North American date, nearly all real North American discs, so a worldwide
+ * date inside these years counts. The start is the Japanese launch, since a
+ * worldwide date is often the first release anywhere; the end allows a year
+ * past the last North American retail disc (Madden NFL 08 on the GameCube in
+ * 2007, Just Dance 2020 on the Wii in 2019). Later than that is homebrew.
+ */
+const RETAIL_YEARS: Record<"wii" | "gamecube", { from: number; to: number }> = {
+  gamecube: { from: Date.UTC(2001, 8, 14) / 1000, to: Date.UTC(2009, 0, 1) / 1000 },
+  wii: { from: Date.UTC(2006, 10, 19) / 1000, to: Date.UTC(2021, 0, 1) / 1000 },
+};
+
 /** IGDB's release regions: the deprecated enum and the table that replaced it share ids. */
 const NORTH_AMERICA = 2;
 const WORLDWIDE = 8;
@@ -122,8 +136,13 @@ export interface ShelfCandidate {
   rating: number | null;
   criticRating: number | null;
   userRating: number | null;
-  /** The North American release on this console, YYYY-MM-DD. */
+  /** The North American release on this console, YYYY-MM-DD, else the worldwide one. */
   releaseDate: string | null;
+  /**
+   * IGDB dates it worldwide only, so it may be a disc sold only in Europe or
+   * Japan. The preview counts these so you know to look.
+   */
+  worldwideOnly: boolean;
 }
 
 export interface ShelfReviewEntry {
@@ -267,13 +286,36 @@ export function classifyCatalogue(games: IgdbCatalogueGame[]): ClassifiedCatalog
       const releases = (game.release_dates ?? []).filter(
         (r) => r.platform === IGDB_PLATFORM[platform as "wii" | "gamecube"],
       );
-      const na = releases.find((r) => regionOf(r) === NORTH_AMERICA);
+      let na = releases.find((r) => regionOf(r) === NORTH_AMERICA);
+      const worldwideOnly = !na;
       if (!na) {
-        if (!releases.length) review("IGDB has no release date for this console");
-        else if (releases.some((r) => regionOf(r) === WORLDWIDE))
-          review("IGDB only gives a worldwide release, not a North American one");
-        else reject("no North American release on this console");
-        continue;
+        const worldwide = releases.filter((r) => regionOf(r) === WORLDWIDE);
+        if (!releases.length) {
+          review("IGDB has no release date for this console");
+          continue;
+        }
+        if (!worldwide.length) {
+          reject("no North American release on this console");
+          continue;
+        }
+        const dated = worldwide
+          .filter((r) => r.date != null)
+          .sort((a, b) => (a.date ?? 0) - (b.date ?? 0));
+        if (!dated.length) {
+          review("IGDB gives a worldwide release with no date");
+          continue;
+        }
+        const years = RETAIL_YEARS[platform as "wii" | "gamecube"];
+        const inYears = dated.find((r) => r.date! >= years.from && r.date! < years.to);
+        if (!inYears) {
+          reject(
+            dated[0].date! >= years.to
+              ? "released worldwide after the console's retail years (homebrew)"
+              : "released worldwide before the console came out",
+          );
+          continue;
+        }
+        na = inYears;
       }
 
       const critic = round(game.aggregated_rating);
@@ -285,6 +327,7 @@ export function classifyCatalogue(games: IgdbCatalogueGame[]): ClassifiedCatalog
         criticRating: critic,
         userRating: user,
         releaseDate: isoDate(na.date),
+        worldwideOnly,
       });
     }
   }
@@ -334,6 +377,8 @@ export interface ShelfFillPlan {
   add: FillGame[];
   /** How many of `add` have no rating at all; they're added regardless. */
   unrated: number;
+  /** How many of `add` IGDB dates worldwide only: some may not be North American discs. */
+  worldwideOnly: number;
   /** IGDB games on the shelf, untouched by you, that no longer meet the cutoff. */
   remove: ShelfGameRef[];
   /** Below the cutoff but kept: pasted, borrowed now or before, or with your activity. */
@@ -435,6 +480,7 @@ export function planShelfFill(catalogue: ClassifiedCatalogue, minRating: number)
     minRating,
     add: [],
     unrated: 0,
+    worldwideOnly: 0,
     remove: [],
     keptDespiteCutoff: [],
     alreadyOnShelf: 0,
@@ -516,6 +562,7 @@ export function planShelfFill(catalogue: ClassifiedCatalogue, minRating: number)
     }
     plan.add.push(game);
     if (c.rating == null) plan.unrated++;
+    if (c.worldwideOnly) plan.worldwideOnly++;
   }
 
   return { ...plan, fingerprint: fingerprint(plan) };
