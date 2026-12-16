@@ -23,11 +23,12 @@ const applyFill = vi.mocked(api.applyShelfFill);
 
 const PLAN: ShelfFillPlan = {
   minRating: 60,
+  includeUnrated: false,
   add: [
     { igdbId: 1077, platform: "wii", title: "Super Mario Galaxy", rating: 97 },
-    { igdbId: 20005, platform: "wii", title: "Cocoto Kart Racer", rating: null },
+    { igdbId: 1078, platform: "wii", title: "Excite Truck", rating: 79 },
   ],
-  unrated: 1,
+  unrated: 0,
   worldwideOnly: 1,
   remove: [],
   keptDespiteCutoff: [],
@@ -42,6 +43,9 @@ const PLAN: ShelfFillPlan = {
     },
   ],
   previouslyRemoved: [],
+  unratedLeftOut: [
+    { igdbId: 20005, platform: "wii", title: "Cocoto Kart Racer", rating: null, key: "wii:20005" },
+  ],
   belowCutoff: 5,
   needsReview: [
     {
@@ -88,11 +92,10 @@ describe("ShelfIgdbFill", () => {
     expect(screen.getByLabelText("Minimum rating")).toHaveValue("60");
     await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
 
-    expect(fetchCatalogue).toHaveBeenCalledWith(60);
+    expect(fetchCatalogue).toHaveBeenCalledWith(60, false);
     expect(within(row("Will be added")).getByText("2")).toBeInTheDocument();
-    expect(
-      within(row("Will be added")).getByText("1 unrated, 1 dated worldwide only"),
-    ).toBeInTheDocument();
+    expect(within(row("Will be added")).getByText("1 dated worldwide only")).toBeInTheDocument();
+    expect(within(row("Unrated, left out")).getByText("1")).toBeInTheDocument();
     expect(within(row("Already on the shelf")).getByText("3")).toBeInTheDocument();
     expect(within(row("Below the cutoff")).getByText("5")).toBeInTheDocument();
     expect(screen.getByText(/Super Mario Galaxy \(Wii\)/)).toBeInTheDocument();
@@ -113,13 +116,19 @@ describe("ShelfIgdbFill", () => {
     await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
     await user.selectOptions(screen.getByLabelText("Minimum rating"), "80");
 
-    expect(previewFill).toHaveBeenCalledWith("f1", 80);
+    expect(previewFill).toHaveBeenCalledWith("f1", 80, false);
     expect(fetchCatalogue).toHaveBeenCalledTimes(1);
     expect(within(row("Will be added")).getByText("0")).toBeInTheDocument();
   });
 
   it("applies with the console versions you chose to keep", async () => {
-    applyFill.mockResolvedValue({ ...SUMMARY, added: 3, removed: 0, keptAlongsidePc: 1 });
+    applyFill.mockResolvedValue({
+      ...SUMMARY,
+      added: 3,
+      removed: 0,
+      keptAlongsidePc: 1,
+      keptUnrated: 0,
+    });
     const onApplied = vi.fn();
     const user = userEvent.setup();
     render(<ShelfIgdbFill configured onApplied={onApplied} />);
@@ -130,6 +139,128 @@ describe("ShelfIgdbFill", () => {
     expect(applyFill).toHaveBeenCalledWith("f1", PLAN, ["gamecube:974"]);
     expect(onApplied).toHaveBeenCalledWith(expect.objectContaining({ added: 3 }));
     expect(screen.getByRole("status")).toHaveTextContent("Added 3 games to the shelf.");
+  });
+
+  it("leaves unrated games out by default, and adds the ones you tick", async () => {
+    applyFill.mockResolvedValue({
+      ...SUMMARY,
+      added: 3,
+      removed: 0,
+      keptAlongsidePc: 0,
+      keptUnrated: 1,
+    });
+    const user = userEvent.setup();
+    render(<ShelfIgdbFill configured onApplied={vi.fn()} />);
+    expect(screen.getByLabelText("Include unrated games")).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
+    await user.click(screen.getByText("Unrated, left out: 1 game"));
+    await user.click(screen.getByLabelText("Add Cocoto Kart Racer (Wii)"));
+    expect(within(row("Will be added")).getByText("3")).toBeInTheDocument();
+    // Counted once: added, and no longer left out.
+    expect(within(row("Unrated, left out")).getByText("0")).toBeInTheDocument();
+    expect(within(row("Unrated, left out")).getByText("1 ticked to add")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(applyFill).toHaveBeenCalledWith("f1", PLAN, ["wii:20005"]);
+  });
+
+  it("keeps your ticks through a cutoff change and switching unrated games on and off", async () => {
+    const on = {
+      ...PLAN,
+      includeUnrated: true,
+      add: [
+        ...PLAN.add,
+        { igdbId: 20005, platform: "wii" as const, title: "Cocoto Kart Racer", rating: null },
+      ],
+      unrated: 1,
+      unratedLeftOut: [],
+    };
+    previewFill.mockImplementation(async (_id, minRating, includeUnrated) =>
+      includeUnrated ? { ...on, minRating } : { ...PLAN, minRating },
+    );
+    const user = userEvent.setup();
+    render(<ShelfIgdbFill configured onApplied={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
+    await user.click(screen.getByText("Unrated, left out: 1 game"));
+    await user.click(screen.getByLabelText("Add Cocoto Kart Racer (Wii)"));
+
+    await user.selectOptions(screen.getByLabelText("Minimum rating"), "80");
+    expect(screen.getByLabelText("Add Cocoto Kart Racer (Wii)")).toBeChecked();
+    await user.click(screen.getByLabelText("Include unrated games"));
+    // Included anyway now, so the tick isn't sent twice.
+    expect(within(row("Will be added")).getByText("3")).toBeInTheDocument();
+    await user.click(screen.getByLabelText("Include unrated games"));
+    expect(screen.getByLabelText("Add Cocoto Kart Racer (Wii)")).toBeChecked();
+    expect(within(row("Will be added")).getByText("3")).toBeInTheDocument();
+  });
+
+  it("filters the unrated games by title, keeping ticks you can't see", async () => {
+    fetchCatalogue.mockResolvedValue({
+      fetchId: "f1",
+      fetchedAt: "",
+      plan: {
+        ...PLAN,
+        unratedLeftOut: [
+          ...PLAN.unratedLeftOut,
+          {
+            igdbId: 30,
+            platform: "gamecube",
+            title: "Hidden Gem",
+            rating: null,
+            key: "gamecube:30",
+          },
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    render(<ShelfIgdbFill configured onApplied={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
+    await user.click(screen.getByText("Unrated, left out: 2 games"));
+    await user.click(screen.getByLabelText("Add Cocoto Kart Racer (Wii)"));
+    await user.type(screen.getByLabelText("Filter unrated games by title"), "gem");
+
+    expect(screen.queryByLabelText("Add Cocoto Kart Racer (Wii)")).toBeNull();
+    await user.click(screen.getByLabelText("Add Hidden Gem (GameCube)"));
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+    expect(applyFill).toHaveBeenCalledWith(
+      "f1",
+      expect.anything(),
+      expect.arrayContaining(["wii:20005", "gamecube:30"]),
+    );
+  });
+
+  it("re-plans with unrated games when you include them", async () => {
+    previewFill.mockResolvedValue({
+      ...PLAN,
+      includeUnrated: true,
+      add: [
+        ...PLAN.add,
+        { igdbId: 20005, platform: "wii", title: "Cocoto Kart Racer", rating: null },
+      ],
+      unrated: 1,
+      unratedLeftOut: [],
+    });
+    const user = userEvent.setup();
+    render(<ShelfIgdbFill configured onApplied={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
+    await user.click(screen.getByLabelText("Include unrated games"));
+
+    expect(previewFill).toHaveBeenCalledWith("f1", 60, true);
+    expect(within(row("Will be added")).getByText("3")).toBeInTheDocument();
+    expect(screen.queryByRole("rowheader", { name: "Unrated, left out" })).toBeNull();
+  });
+
+  it("won't apply after switching unrated games on failed to preview", async () => {
+    previewFill.mockRejectedValueOnce(new Error("Network error"));
+    const user = userEvent.setup();
+    render(<ShelfIgdbFill configured onApplied={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Fetch from IGDB" }));
+    await user.click(screen.getByLabelText("Include unrated games"));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This preview is for 3★, not 3★ with unrated games.",
+    );
+    expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
   });
 
   it("shows the new preview when the shelf changed since the last one", async () => {
@@ -171,7 +302,7 @@ describe("ShelfIgdbFill", () => {
 
     previewFill.mockResolvedValueOnce({ ...PLAN, minRating: 40 });
     await user.click(screen.getByRole("button", { name: "Preview at 2★" }));
-    expect(previewFill).toHaveBeenLastCalledWith("f1", 40);
+    expect(previewFill).toHaveBeenLastCalledWith("f1", 40, false);
     expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
     expect(screen.queryByRole("alert")).toBeNull();
   });

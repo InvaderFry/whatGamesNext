@@ -119,6 +119,7 @@ const FIELD_LABEL: Record<RestoreField, string> = {
   ownership: "borrowed",
   borrowed_at: "borrowed on",
   was_borrowed: "borrowed before",
+  shelf_kept: "kept on the shelf",
 };
 
 /** Long enough to recognise a note, short enough that one game stays one line. */
@@ -126,7 +127,12 @@ const PREVIEW_NOTE_CHARS = 60;
 
 function formatRestoreValue(field: RestoreField, value: string | number | null): string {
   if (value == null || value === "") return "none";
-  if (field === "hidden" || field === "never_recommend" || field === "was_borrowed") {
+  if (
+    field === "hidden" ||
+    field === "never_recommend" ||
+    field === "was_borrowed" ||
+    field === "shelf_kept"
+  ) {
     return value ? "yes" : "no";
   }
   if (field === "taste_feedback") return value === 1 ? "more like this" : "less like this";

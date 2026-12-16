@@ -1182,3 +1182,10 @@ button.btn:disabled {
   gap: 6px;
   max-width: 100%;
 }
+
+/* Narrowing Fill from IGDB's list of unrated games left out, which runs to hundreds. */
+.shelf-fill-filter {
+  width: 100%;
+  max-width: 320px;
+  margin: 6px 0;
+}

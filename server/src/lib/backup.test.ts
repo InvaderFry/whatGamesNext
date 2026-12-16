@@ -27,6 +27,8 @@ import { listPresets, savePreset, parsePresetConfig } from "./presets.js";
 const dataDir = useTempDataDir();
 import { normalizeTitle } from "./match.js";
 import { borrowGame, importShelfTitles, removeFromShelf, returnGame } from "./shelf.js";
+import { applyShelfFill, classifyCatalogue, planShelfFill } from "./shelfIgdb.js";
+import { ratedWiiGame } from "./fixtures/igdbConsoleCatalogue.js";
 
 beforeEach(() => {
   setDbForTests(new Database(":memory:"));
@@ -925,6 +927,29 @@ describe("the borrowed shelf in backups", () => {
     importShelfTitles("Wii Sports", "wii");
     importBackup(backup);
     expect(shelfRow("Wii Sports")).toMatchObject({ ownership: "borrowable", was_borrowed: 1 });
+  });
+
+  it("carries an unrated disc you picked by hand, so a fresh start can keep it again", () => {
+    const catalogue = classifyCatalogue([
+      ratedWiiGame(1, "Hidden Gem", null),
+      ratedWiiGame(2, "Shovelware", null),
+    ]);
+    applyShelfFill(
+      catalogue,
+      60,
+      planShelfFill(catalogue, 60, false).fingerprint,
+      ["wii:1"],
+      false,
+    );
+    const backup = parseBackup(JSON.stringify(exportBackup()));
+    expect(backup.games.map((g) => [g.title, g.shelf_kept])).toEqual([["Hidden Gem", 1]]);
+
+    // A fresh start: fill with everything, restore, then turn unrated games off.
+    setDbForTests(new Database(":memory:"));
+    applyShelfFill(catalogue, 60, planShelfFill(catalogue, 60, true).fingerprint);
+    importBackup(backup);
+    expect(shelfRow("Hidden Gem").shelf_kept).toBe(1);
+    expect(planShelfFill(catalogue, 60, false).remove.map((g) => g.title)).toEqual(["Shovelware"]);
   });
 
   it("never clears once-borrowed from a file made before the borrow", () => {

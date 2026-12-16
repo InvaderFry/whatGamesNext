@@ -21,6 +21,10 @@ function sample(titles: string[]): string {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+/** "3★" or "3★ with unrated games", for saying which settings a preview is for. */
+const settingsLabel = (minRating: number, includeUnrated: boolean) =>
+  `${starsLabel(minRating)}${includeUnrated ? " with unrated games" : ""}`;
+
 /**
  * Settings → Borrowed shelf → Fill from IGDB: every retail Wii and GameCube
  * disc released in North America, above a star cutoff.
@@ -38,9 +42,18 @@ export default function ShelfIgdbFill({
   onApplied: (result: ShelfFillResult) => void;
 }) {
   const [minRating, setMinRating] = useState(DEFAULT_CUTOFF);
+  // Off by default: most unrated Wii and GameCube discs are budget titles
+  // nobody reviewed. The preview still lists them, so a good one IGDB never
+  // rated can be ticked in.
+  const [includeUnrated, setIncludeUnrated] = useState(false);
   const [fetchId, setFetchId] = useState<string | null>(null);
   const [plan, setPlan] = useState<ShelfFillPlan | null>(null);
+  // Your ticks, by key. They outlive a re-preview (a new cutoff, or unrated
+  // games switched on and off again), so choosing among hundreds isn't lost
+  // to one change; only the ticks the current preview offers are counted
+  // and sent.
   const [keep, setKeep] = useState<Set<string>>(new Set());
+  const [unratedFilter, setUnratedFilter] = useState("");
   const [busy, setBusy] = useState<"fetch" | "preview" | "apply" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +82,6 @@ export default function ShelfIgdbFill({
         if (fresh) {
           // Apply found the shelf changed: show what it would do now.
           setPlan(fresh);
-          setKeep(new Set());
         } else {
           setPlan(null);
           setFetchId(null);
@@ -83,40 +95,54 @@ export default function ShelfIgdbFill({
   }
 
   async function fetchCatalogue() {
-    const r = await run("fetch", () => api.fetchShelfCatalogue(minRating));
+    const r = await run("fetch", () => api.fetchShelfCatalogue(minRating, includeUnrated));
     if (!r) return;
     setFetchId(r.fetchId);
     setPlan(r.plan);
     setKeep(new Set());
   }
 
-  async function changeCutoff(value: number) {
-    setMinRating(value);
+  async function repreview(rating: number, unrated: boolean) {
+    setMinRating(rating);
+    setIncludeUnrated(unrated);
     if (!fetchId) return;
-    const p = await run("preview", () => api.previewShelfFill(fetchId, value));
-    if (p) {
-      setPlan(p);
-      setKeep(new Set());
-    }
+    const p = await run("preview", () => api.previewShelfFill(fetchId, rating, unrated));
+    if (p) setPlan(p);
   }
 
   async function apply() {
     if (!plan || !fetchId) return;
-    const r = await run("apply", () => api.applyShelfFill(fetchId, plan, [...keep]));
+    const r = await run("apply", () => api.applyShelfFill(fetchId, plan, chosen));
     if (!r) return;
     const parts = [`Added ${plural(r.added, "game")} to the shelf`];
-    if (r.removed) parts.push(`removed ${r.removed} below the cutoff`);
+    if (r.removed) parts.push(`removed ${r.removed} that no longer qualify`);
     setMessage(`${parts.join(" and ")}.`);
     setPlan(null);
     setFetchId(null);
     onApplied(r);
   }
 
-  const adding = plan ? plan.add.length + keep.size : 0;
+  const offered = new Set(
+    plan ? [...plan.ownedOnPc.map((m) => m.key), ...plan.unratedLeftOut.map((g) => g.key)] : [],
+  );
+  const chosen = [...keep].filter((k) => offered.has(k));
+  const tickedUnrated = plan ? plan.unratedLeftOut.filter((g) => keep.has(g.key)).length : 0;
+  const adding = plan ? plan.add.length + chosen.length : 0;
+  const filterText = unratedFilter.trim().toLowerCase();
+  const unratedShown = plan
+    ? plan.unratedLeftOut.filter((g) => g.title.toLowerCase().includes(filterText))
+    : [];
+  const toggle = (key: string, on: boolean) => {
+    const next = new Set(keep);
+    if (on) next.add(key);
+    else next.delete(key);
+    setKeep(next);
+  };
   // The cutoff moved but its preview didn't arrive (an error, or still on
   // its way). Applying now would apply the old cutoff, which the select no
   // longer shows, so Apply waits for a preview that matches.
-  const stale = plan != null && plan.minRating !== minRating;
+  const stale =
+    plan != null && (plan.minRating !== minRating || plan.includeUnrated !== includeUnrated);
   const nothingToDo = plan != null && adding === 0 && plan.remove.length === 0;
   const withConsole = (g: { title: string; platform: keyof typeof PLATFORM_LABEL }) =>
     `${g.title} (${PLATFORM_LABEL[g.platform]})`;
@@ -125,9 +151,10 @@ export default function ShelfIgdbFill({
     <div className="shelf-fill">
       <h4>Fill from IGDB</h4>
       <p className="hint">
-        Retail Wii and GameCube discs released in North America, as IGDB lists them. Unrated games
-        are included, and so are games IGDB dates only worldwide, which are mostly North American
-        discs too. IGDB's data isn't perfect, so a European or Japanese disc may slip in (use{" "}
+        Retail Wii and GameCube discs released in North America, as IGDB lists them, including games
+        IGDB dates only worldwide, which are mostly North American discs too. Unrated games are left
+        out unless you include them, and listed so you can pick any good ones. IGDB's data isn't
+        perfect, so a European or Japanese disc may slip in (use{" "}
         <em>Friend doesn&rsquo;t have it</em> on its card) and some may be missing: check Needs
         review, and paste anything that's missing. You see what would change before anything does.
       </p>
@@ -137,7 +164,7 @@ export default function ShelfIgdbFill({
           <select
             value={minRating}
             disabled={busy !== null}
-            onChange={(e) => void changeCutoff(Number(e.target.value))}
+            onChange={(e) => void repreview(Number(e.target.value), includeUnrated)}
           >
             {CUTOFFS.map((r) => (
               <option key={r} value={r}>
@@ -145,6 +172,15 @@ export default function ShelfIgdbFill({
               </option>
             ))}
           </select>
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={includeUnrated}
+            disabled={busy !== null}
+            onChange={(e) => void repreview(minRating, e.target.checked)}
+          />
+          Include unrated games
         </label>
         <button
           className="btn secondary"
@@ -205,6 +241,17 @@ export default function ShelfIgdbFill({
                 <td>{plan.previouslyRemoved.length}</td>
                 <td />
               </tr>
+              {!plan.includeUnrated && (
+                <tr>
+                  <th scope="row">Unrated, left out</th>
+                  <td>{plan.unratedLeftOut.length - tickedUnrated}</td>
+                  <td>
+                    {tickedUnrated > 0
+                      ? `${tickedUnrated} ticked to add`
+                      : plan.unratedLeftOut.length > 0 && "tick any you know are good to add them"}
+                  </td>
+                </tr>
+              )}
               <tr>
                 <th scope="row">Below the cutoff</th>
                 <td>{plan.belowCutoff}</td>
@@ -247,18 +294,48 @@ export default function ShelfIgdbFill({
                     <input
                       type="checkbox"
                       checked={keep.has(m.key)}
-                      onChange={(e) => {
-                        const next = new Set(keep);
-                        if (e.target.checked) next.add(m.key);
-                        else next.delete(m.key);
-                        setKeep(next);
-                      }}
+                      onChange={(e) => toggle(m.key, e.target.checked)}
                     />
                     Keep the {PLATFORM_LABEL[m.platform]} version of {m.title}
                   </label>
                 </li>
               ))}
             </ul>
+          )}
+          {plan.unratedLeftOut.length > 0 && (
+            <details className="shelf-review">
+              <summary>Unrated, left out: {plural(plan.unratedLeftOut.length, "game")}</summary>
+              <p className="hint">
+                IGDB has no rating for these, so most are budget titles, but a good game can be
+                missing its rating. Tick any you want; they're kept as your own picks, so a refresh
+                won&rsquo;t take them off.
+              </p>
+              <input
+                type="search"
+                className="shelf-fill-filter"
+                aria-label="Filter unrated games by title"
+                placeholder="Filter by title"
+                value={unratedFilter}
+                onChange={(e) => setUnratedFilter(e.target.value)}
+              />
+              {filterText && unratedShown.length === 0 && (
+                <p className="hint">No unrated game matches that.</p>
+              )}
+              <ul className="shelf-fill-owned">
+                {unratedShown.map((g) => (
+                  <li key={g.key}>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={keep.has(g.key)}
+                        onChange={(e) => toggle(g.key, e.target.checked)}
+                      />
+                      Add {withConsole(g)}
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
           {plan.needsReview.length > 0 && (
             <details className="shelf-review">
@@ -298,13 +375,14 @@ export default function ShelfIgdbFill({
 
           {stale && (
             <p className="notice error" role="alert">
-              This preview is for {starsLabel(plan.minRating)}, not {starsLabel(minRating)}.{" "}
+              This preview is for {settingsLabel(plan.minRating, plan.includeUnrated)}, not{" "}
+              {settingsLabel(minRating, includeUnrated)}.{" "}
               <button
                 className="btn secondary"
                 disabled={busy !== null}
-                onClick={() => void changeCutoff(minRating)}
+                onClick={() => void repreview(minRating, includeUnrated)}
               >
-                Preview at {starsLabel(minRating)}
+                Preview at {settingsLabel(minRating, includeUnrated)}
               </button>
             </p>
           )}

@@ -127,4 +127,33 @@ describe("Fill from IGDB", () => {
     expect((await fetchCatalogue(65)).status).toBe(400);
     expect(igdb.fetch).not.toHaveBeenCalled();
   });
+
+  it("leaves unrated games out when asked, and adds the ones you tick", async () => {
+    const { body } = await request(app)
+      .post("/api/shelf/igdb/fetch")
+      .send({ minRating: 60, includeUnrated: false })
+      .expect(200);
+    expect(body.plan).toMatchObject({ includeUnrated: false, unrated: 0 });
+    expect(body.plan.unratedLeftOut.map((g: { title: string }) => g.title)).toEqual([
+      "Cocoto Kart Racer",
+    ]);
+
+    const applied = await request(app)
+      .post("/api/shelf/igdb/apply")
+      .send({
+        fetchId: body.fetchId,
+        minRating: 60,
+        includeUnrated: false,
+        fingerprint: body.plan.fingerprint,
+        keepConsole: [body.plan.unratedLeftOut[0].key],
+      })
+      .expect(200);
+    expect(applied.body).toMatchObject({ added: 8, keptUnrated: 1 });
+  });
+
+  it("refuses a switch that isn't true or false", async () => {
+    const res = await request(app).post("/api/shelf/igdb/fetch").send({ includeUnrated: "no" });
+    expect(res.status).toBe(400);
+    expect(igdb.fetch).not.toHaveBeenCalled();
+  });
 });

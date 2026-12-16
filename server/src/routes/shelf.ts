@@ -114,6 +114,14 @@ function readMinRating(body: unknown): number {
   return value;
 }
 
+/** Whether to add unrated games: absent means yes, as before the switch existed. */
+function readIncludeUnrated(body: unknown): boolean {
+  const value = (body as { includeUnrated?: unknown } | undefined)?.includeUnrated;
+  if (value === undefined) return true;
+  if (typeof value !== "boolean") throw new ShelfError("includeUnrated must be true or false");
+  return value;
+}
+
 /**
  * Fetch IGDB's whole Wii and GameCube catalogue and preview filling the shelf
  * from it. A failed or partial fetch writes nothing and holds nothing, so it
@@ -121,8 +129,10 @@ function readMinRating(body: unknown): number {
  */
 shelfRouter.post("/shelf/igdb/fetch", async (req, res) => {
   let minRating: number;
+  let includeUnrated: boolean;
   try {
     minRating = readMinRating(req.body);
+    includeUnrated = readIncludeUnrated(req.body);
   } catch (err) {
     return res.status(400).json({ error: (err as Error).message });
   }
@@ -146,7 +156,7 @@ shelfRouter.post("/shelf/igdb/fetch", async (req, res) => {
   handle(res, () => ({
     fetchId: id,
     fetchedAt,
-    plan: planShelfFill(catalogue, minRating),
+    plan: planShelfFill(catalogue, minRating, includeUnrated),
   }));
 });
 
@@ -154,7 +164,7 @@ shelfRouter.post("/shelf/igdb/fetch", async (req, res) => {
 shelfRouter.post("/shelf/igdb/preview", (req, res) => {
   handle(res, () => {
     const catalogue = heldCatalogue((req.body as { fetchId?: unknown })?.fetchId);
-    return planShelfFill(catalogue, readMinRating(req.body));
+    return planShelfFill(catalogue, readMinRating(req.body), readIncludeUnrated(req.body));
   });
 });
 
@@ -178,6 +188,7 @@ shelfRouter.post("/shelf/igdb/apply", (req, res) => {
       readMinRating(req.body),
       body.fingerprint,
       (keep as string[] | undefined) ?? [],
+      readIncludeUnrated(req.body),
     );
     return { ...result, ...shelfCounts(), removedGames: listRemoved() };
   });

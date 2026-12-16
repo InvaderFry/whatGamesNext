@@ -97,6 +97,13 @@ export interface GameRow {
    * IGDB refresh never removes it (lib/shelfIgdb.ts).
    */
   was_borrowed: 0 | 1;
+  /**
+   * A shelf game you picked by hand from Fill from IGDB's unrated list.
+   * Separate from shelf_source, which says where the row came from and
+   * decides whether its IGDB id is trusted: a picked game keeps 'igdb' and
+   * its exact id, and this flag keeps a refresh from taking it off.
+   */
+  shelf_kept: 0 | 1;
 }
 
 let db: Database.Database | null = null;
@@ -172,7 +179,8 @@ const GAMES_DDL = `
         CHECK (ownership IN ('owned','borrowable','borrowed')),
       borrowed_at TEXT,
       shelf_source TEXT CHECK (shelf_source IS NULL OR shelf_source IN ('igdb','pasted')),
-      was_borrowed INTEGER NOT NULL DEFAULT 0
+      was_borrowed INTEGER NOT NULL DEFAULT 0,
+      shelf_kept INTEGER NOT NULL DEFAULT 0
     );
 `;
 
@@ -288,6 +296,9 @@ function migrate(db: Database.Database) {
     // A disc at home now has been borrowed. One already returned can't be
     // told apart from one never borrowed, which is why the column exists.
     db.exec("UPDATE games SET was_borrowed = 1 WHERE ownership = 'borrowed'");
+  }
+  if (!cols.includes("shelf_kept")) {
+    db.exec("ALTER TABLE games ADD COLUMN shelf_kept INTEGER NOT NULL DEFAULT 0");
   }
 
   // Older shapes that need the table rebuilt: a store CHECK without 'gog' (only
