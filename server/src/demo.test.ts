@@ -48,6 +48,34 @@ describe("demo seed", () => {
     }
   });
 
+  it("has shelf discs on the shortlist and one borrowed, for the borrowing views", async () => {
+    seedDemoData();
+    const queue = (await request(app).get("/api/queue")).body.games as {
+      title: string;
+      ownership: string;
+    }[];
+    expect(queue.filter((g) => g.ownership === "borrowable").map((g) => g.title)).toEqual([
+      "Metroid Prime",
+      "Super Mario Galaxy",
+    ]);
+    const continuing = (await request(app).get("/api/continue")).body.games as {
+      title: string;
+      activity: string;
+    }[];
+    expect(continuing.filter((g) => g.activity === "borrowed").map((g) => g.title)).toEqual([
+      "Wii Sports",
+    ]);
+  });
+
+  it("Console night offers the Wii and GameCube discs, saying where each one is", async () => {
+    seedDemoData();
+    const res = await request(app).get("/api/recommend?mode=play-next&platform=console&shelf=1");
+    const reasons = (res.body.results as { reason: string }[]).map((r) => r.reason);
+    expect(reasons).toHaveLength(4);
+    expect(reasons.some((r) => r.endsWith("borrowed: ready to play"))).toBe(true);
+    expect(reasons.some((r) => r.endsWith("on the borrowed shelf: needs collecting"))).toBe(true);
+  });
+
   // The review's 30-minute walk through the demo, one time mode at a time.
   describe("time-budget modes", () => {
     const titles = async (query: string) =>

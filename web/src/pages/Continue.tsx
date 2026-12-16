@@ -6,6 +6,9 @@ import SkeletonGrid from "../components/SkeletonGrid";
 const groups: [Activity, string][] = [
   ["recent", "Recently played"],
   ["ongoing", "In progress"],
+  // After the games under way and before the stalled ones: a disc at your
+  // place is something to play or hand back soon.
+  ["borrowed", "Borrowed"],
   ["stalled", "Stalled · 90+ days"],
 ];
 
@@ -43,7 +46,7 @@ export default function Continue() {
       )}
       {games?.length === 0 && (
         <div className="empty">
-          Mark a game as Playing in your Library or sync Steam to see recent games here.
+          Mark a game as Playing in your Library, sync Steam, or borrow a disc to see games here.
         </div>
       )}
       {!!games?.length && (

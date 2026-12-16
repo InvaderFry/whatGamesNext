@@ -219,6 +219,34 @@ interface Scored {
 }
 
 /**
+ * The borrowed boost (session 8c). A disc at your place is on loan, so between
+ * two games that are otherwise equal, the one you'll have to give back goes
+ * first. It's a tie-breaker in the sort, not points on the score: any bonus
+ * added to the score could beat a one-point rating difference once the rating
+ * weight is turned down far enough, and the plan says it must never beat
+ * mood, time fit or rating. Equal scores are common in practice: games not yet
+ * enriched all score the same neutral values.
+ */
+const onLoan = (g: GameRow) => (g.ownership === "borrowed" ? 1 : 0);
+const byScore = (a: Scored, b: Scored) => b.score - a.score || onLoan(b.game) - onLoan(a.game);
+
+const DAY_MS = 86_400_000;
+/** Under two weeks the disc is still fresh off the shelf; after that, say how long it's been. */
+const FRESHLY_BORROWED_DAYS = 14;
+
+/** Where a shelf disc is, for the end of a reason line; null for a game you own. */
+export function shelfPhrase(g: GameRow, now: Date): string | null {
+  if (g.ownership === "borrowable") return "on the borrowed shelf: needs collecting";
+  if (g.ownership !== "borrowed") return null;
+  const since = g.borrowed_at ? Date.parse(g.borrowed_at) : NaN;
+  const days = Number.isNaN(since) ? 0 : Math.floor((now.getTime() - since) / DAY_MS);
+  if (days < FRESHLY_BORROWED_DAYS) return "borrowed: ready to play";
+  if (days < 60) return `borrowed ${Math.floor(days / 7)} weeks ago`;
+  const months = Math.floor(days / 30);
+  return `borrowed ${months} month${months === 1 ? "" : "s"} ago`;
+}
+
+/**
  * Everything any mode may offer. Snoozed and never-recommended games are left
  * out here, once, so no mode can forget to — including Surprise me, which
  * re-enters `recommend` with the same options.
@@ -242,10 +270,15 @@ export function recommend(
   mode: RecommendMode,
   opts: RecommendOptions = {},
 ): Scored[] {
-  const results = rank(games, mode, opts);
   // Surprise me ranks through `recommend` itself, so its pick already carries
-  // the mood; doing it again would say "relaxing" twice.
-  if (!opts.mood || mode === "surprise") return results;
+  // the shelf and the mood; doing it again would say each twice.
+  if (mode === "surprise") return rank(games, mode, opts);
+  const now = opts.now ?? new Date();
+  const results = rank(games, mode, opts).map((r) => {
+    const where = shelfPhrase(r.game, now);
+    return where ? { ...r, reason: `${r.reason}, ${where}` } : r;
+  });
+  if (!opts.mood) return results;
   const mood = opts.mood;
   const phrased = results.map((r) => ({ ...r, reason: `${r.reason}, ${MOOD_PHRASES[mood]}` }));
   if (mood !== "different") return phrased;
@@ -281,7 +314,7 @@ function rank(games: GameRow[], mode: RecommendMode, opts: RecommendOptions): Sc
           reason: describeComposite(g, budget, timeMode),
           breakdown: scoreBreakdown(g, weights, budget, taste, timeMode),
         }))
-        .sort((a, b) => b.score - a.score);
+        .sort(byScore);
 
     // "I have two hours" is a different question from "what should I start".
     // These are games already under way, ranked by what's *left* rather than by
@@ -300,7 +333,7 @@ function rank(games: GameRow[], mode: RecommendMode, opts: RecommendOptions): Sc
             reason: describeRemaining(g, shortTimeMode),
           };
         })
-        .sort((a, b) => b.score - a.score);
+        .sort(byScore);
 
     // "Short and highly rated" is the promise, so a game already known to be
     // poorly reviewed doesn't belong here however short it is. An *unrated*
@@ -365,7 +398,7 @@ function rank(games: GameRow[], mode: RecommendMode, opts: RecommendOptions): Sc
             };
           })
           // Rated first, then by score within each group.
-          .sort((a, b) => Number(b.rated) - Number(a.rated) || b.score - a.score)
+          .sort((a, b) => Number(b.rated) - Number(a.rated) || byScore(a, b))
           .map(({ rated: _rated, ...r }) => r)
       );
     }
@@ -384,7 +417,7 @@ function rank(games: GameRow[], mode: RecommendMode, opts: RecommendOptions): Sc
             reason: `rated ${Math.round(rating)} but you've played ${formatMinutes(g.playtime_minutes)}`,
           };
         })
-        .sort((a, b) => b.score - a.score);
+        .sort(byScore);
 
     case "hidden-gems":
       return pool
@@ -401,7 +434,7 @@ function rank(games: GameRow[], mode: RecommendMode, opts: RecommendOptions): Sc
           score: g.steam_review_pct! / 100,
           reason: `${g.steam_review_pct}% positive from only ${g.steam_review_count} reviews`,
         }))
-        .sort((a, b) => b.score - a.score);
+        .sort(byScore);
 
     case "classics-missed":
       return pool
@@ -418,7 +451,7 @@ function rank(games: GameRow[], mode: RecommendMode, opts: RecommendOptions): Sc
           score: effectiveRating(g)! / 100,
           reason: `${new Date(g.release_date!).getFullYear()} classic rated ${Math.round(effectiveRating(g)!)}`,
         }))
-        .sort((a, b) => b.score - a.score);
+        .sort(byScore);
 
     case "surprise": {
       // Weighted-random pick among the top composite candidates, leaving out

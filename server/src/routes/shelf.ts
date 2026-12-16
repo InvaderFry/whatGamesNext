@@ -1,6 +1,7 @@
 import { Router, type Response } from "express";
 import {
   borrowGame,
+  borrowGames,
   importShelfTitles,
   isConsole,
   listRemoved,
@@ -72,6 +73,17 @@ shelfRouter.post("/shelf/import", (req, res) => {
 
 shelfRouter.post("/games/:id/borrow", (req, res) => {
   handle(res, () => toApi(borrowGame(Number(req.params.id))));
+});
+
+shelfRouter.post("/shelf/borrow", (req, res) => {
+  handle(res, () => {
+    const ids = (req.body as { ids?: unknown } | undefined)?.ids;
+    if (!Array.isArray(ids) || !ids.length || ids.some((id) => !Number.isInteger(id))) {
+      throw new ShelfError("ids must be a list of game ids");
+    }
+    const newlyBorrowed = borrowGames(ids as number[]);
+    return { ...shelfCounts(), newlyBorrowed };
+  });
 });
 
 shelfRouter.post("/games/:id/return", (req, res) => {

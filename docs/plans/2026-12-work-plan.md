@@ -32,7 +32,7 @@ what should I play right now?_
 | 8a   | 4 — Social discovery     | Borrowed shelf: foundations   | done (PR #24) |
 | 8a.1 | 4 — Social discovery     | Shelf integration fixes       | done (PR #25) |
 | 8b   | 4 — Social discovery     | Borrowed shelf: IGDB import   | done (PR #26) |
-| 8c   | 4 — Social discovery     | Borrowed shelf: borrowing UX  | todo          |
+| 8c   | 4 — Social discovery     | Borrowed shelf: borrowing UX  | done (PR —)   |
 | 9    | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
 | 10+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
 
@@ -991,3 +991,63 @@ Suite: 724 tests (529 server, 195 web).
 
 - Next is session 8c, the borrowing experience. Before it, or alongside it, a run of Fill from
   IGDB with real keys should confirm the rules above.
+
+### Session 8c — Borrowed shelf: borrowing experience
+
+Started from `main` at `aafd686`, after #26 merged. Each behaviour got a failing test first.
+
+Decided in the session:
+
+- **The borrowed boost is a tie-breaker in the sort, not points on the score.** The brief says it
+  must never beat mood, time fit or rating. Any bonus added to the score could beat a one-point
+  rating difference once the rating weight is turned down far enough, so a borrowed disc goes
+  first only when its score is exactly equal (`byScore` in `lib/score.ts`). Exact ties are common
+  in practice: unenriched games all score the same neutral values. Every mode sorts this way.
+  Tests check that a borrowed disc loses to a better rating in Play next, Quick wins and Backlog
+  shame, and to a better fit in Play next and Tonight.
+- **A borrowed game appears once on Continue playing**, in Borrowed, not also in Recent or In
+  progress. Its card says "Playing · borrowed 12 days ago" and keeps the time left and progress
+  control; a not-started disc says "Not started · borrowed 5 days ago"; a finished or abandoned
+  one says "… · ready to return". Order: playing, not started, ready to return, newest borrow
+  first within each. The group sits after In progress and before Stalled.
+- **Reason lines** are lower-case, at the end of the mode's reason and before the mood:
+  "borrowed: ready to play" under two weeks, then "borrowed 3 weeks ago" or "borrowed 2 months
+  ago", and "on the borrowed shelf: needs collecting" for a disc still at the friend's. Surprise
+  me says it once.
+- **Console night** is Play for 2h on Wii + GameCube with the shelf switch on. The brief gave only
+  the platform and the switch, but a built-in without a budget never shows as pressed (the page
+  always sends one outside Start something new). The browser check caught that; a test now
+  checks every built-in for it.
+
+What landed:
+
+- **To borrow** on the Shortlist page: the shortlisted discs still on the shelf, in shortlist
+  order, as the plain text _Copy list_ copies ("Metroid Prime (GameCube)", one per line), plus
+  _Mark all as borrowed_. `POST /api/shelf/borrow {ids}` borrows them all or none (any id not on
+  the shelf is a 400), skips discs already here without touching their dates, and returns the
+  shelf counts with `newlyBorrowed`. Marked discs stay on the shortlist, since that's the play
+  order.
+- `/api/continue` adds every borrowed, visible game with `activity: "borrowed"`; the activity
+  groups now list owned games only.
+- **Demo:** Metroid Prime and Super Mario Galaxy are on the shortlist, so To borrow has something
+  to show. Wii Sports is still the borrowed one.
+
+Checked in Chromium on the demo library at 1280px and 390px: To borrow listed both discs, _Copy
+list_ put exactly "Metroid Prime (GameCube)\nSuper Mario Galaxy (Wii)" on the clipboard, _Mark all
+as borrowed_ emptied the section and Borrowed on Continue went to 3. Console night showed all four
+discs with their shelf phrases and showed as pressed. No console errors and no horizontal
+overflow. The check also caught the two To borrow buttons touching.
+
+Left alone, on purpose:
+
+- **Controller and accessory requirements** stay for later, as the brief says.
+- **The card badge "borrowed 5d ago" and the reason "borrowed: ready to play" overlap** on a
+  recommendation card. The badge is on every card everywhere; the reason line is the
+  recommendation's own explanation, which the brief asked for.
+- **No undo for _Mark all as borrowed_.** Each disc has _Return it_ on its card, and borrowing
+  changes no status.
+
+Suite: 741 tests (540 server, 201 web).
+
+- Next is row 10+: re-plan phases 5–7 before starting. Fill from IGDB still wants a run with real
+  keys to check its rules (see the 8b notes).

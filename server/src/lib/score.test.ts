@@ -351,3 +351,89 @@ describe("recommendation feedback", () => {
     }
   });
 });
+
+describe("the borrowed shelf in recommendations", () => {
+  const NOW = new Date("2026-12-16T12:00:00Z");
+  const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
+  const disc = (id: number, extra: Partial<GameRow>) =>
+    game({
+      id,
+      title: `Disc ${id}`,
+      store: "shelf",
+      platform: "wii",
+      ownership: "borrowed",
+      borrowed_at: daysAgo(3),
+      ...extra,
+    });
+
+  it("lets a borrowed disc win an exact tie with a game you own", () => {
+    const owned = game({ id: 1, title: "Owned", metacritic: 85, hltb_main: 10 });
+    const borrowed = disc(2, { metacritic: 85, hltb_main: 10 });
+    const ranked = recommend([owned, borrowed], "play-next", { budgetHours: 10, now: NOW });
+    expect(ranked.map((r) => r.game.id)).toEqual([2, 1]);
+  });
+
+  it("never lets a borrowed disc beat a better time fit", () => {
+    const owned = game({ id: 1, title: "Owned", metacritic: 85, hltb_main: 10 });
+    const borrowed = disc(2, { metacritic: 85, hltb_main: 14 });
+    const ranked = recommend([owned, borrowed], "play-next", { budgetHours: 10, now: NOW });
+    expect(ranked.map((r) => r.game.id)).toEqual([1, 2]);
+  });
+
+  it("never lets a borrowed disc beat a better rating", () => {
+    const owned = game({ id: 1, title: "Owned", metacritic: 86, hltb_main: 10 });
+    const borrowed = disc(2, { metacritic: 85, hltb_main: 10 });
+    for (const mode of ["play-next", "quick-wins", "backlog-shame"] as const) {
+      const ranked = recommend([owned, borrowed], mode, { budgetHours: 10, now: NOW });
+      expect(ranked.map((r) => r.game.id)).toEqual([1, 2]);
+    }
+  });
+
+  it("never lets a borrowed disc beat a better fit in Tonight", () => {
+    const owned = game({
+      id: 1,
+      status: "playing",
+      metacritic: 80,
+      hltb_main: 3,
+      playtime_minutes: 60,
+    });
+    const borrowed = disc(2, {
+      status: "playing",
+      metacritic: 80,
+      hltb_main: 5,
+      playtime_minutes: 60,
+    });
+    const ranked = recommend([owned, borrowed], "tonight", { budgetHours: 2, now: NOW });
+    expect(ranked.map((r) => r.game.id)).toEqual([1, 2]);
+  });
+
+  it("says where the disc is", () => {
+    const games = [
+      disc(1, { metacritic: 90, hltb_main: 10, borrowed_at: daysAgo(3) }),
+      disc(2, { metacritic: 89, hltb_main: 10, borrowed_at: daysAgo(21) }),
+      disc(3, { metacritic: 88, hltb_main: 10, borrowed_at: daysAgo(75) }),
+      disc(4, { metacritic: 87, hltb_main: 10, ownership: "borrowable", borrowed_at: null }),
+      game({ id: 5, metacritic: 86, hltb_main: 10 }),
+    ];
+    const reasons = recommend(games, "play-next", { budgetHours: 10, now: NOW }).map(
+      (r) => r.reason,
+    );
+    expect(reasons[0]).toMatch(/, borrowed: ready to play$/);
+    expect(reasons[1]).toMatch(/, borrowed 3 weeks ago$/);
+    expect(reasons[2]).toMatch(/, borrowed 2 months ago$/);
+    expect(reasons[3]).toMatch(/, on the borrowed shelf: needs collecting$/);
+    expect(reasons[4]).not.toMatch(/borrow/);
+  });
+
+  it("puts the shelf before the mood, and says it once in Surprise me", () => {
+    const relaxing = disc(1, {
+      metacritic: 90,
+      hltb_main: 4,
+      tags: JSON.stringify(["Cozy"]),
+    });
+    const [r] = recommend([relaxing], "play-next", { now: NOW, mood: "relaxing" });
+    expect(r.reason).toMatch(/, borrowed: ready to play, relaxing$/);
+    const [s] = recommend([relaxing], "surprise", { now: NOW });
+    expect(s.reason.match(/borrowed/g)).toHaveLength(1);
+  });
+});

@@ -75,7 +75,7 @@ libraryRouter.get("/continue", (_req, res) => {
   const order = { recent: 0, ongoing: 1, stalled: 2 };
   // Mine, not all: a game handed back unfinished keeps its Playing status for
   // next time, but it isn't in the house to continue.
-  const games = listGames({ status: "playing", availability: "mine" })
+  const games = listGames({ status: "playing", availability: "owned" })
     .map((g) => {
       const last = g.last_played_at ? Date.parse(g.last_played_at) : 0;
       const seen = g.recent_seen_at ? Date.parse(g.recent_seen_at) : 0;
@@ -96,7 +96,24 @@ libraryRouter.get("/continue", (_req, res) => {
     })
     .sort((a, b) => a.rank - b.rank || b.latest - a.latest)
     .map((row) => row.game);
-  res.json({ games });
+  // Every disc at your place, whatever its status (session 8c): one you're
+  // playing, one not started yet, and one finished and ready to go back are
+  // all things to act on. A borrowed game you're playing is listed here
+  // rather than under Recent or In progress, so it appears once.
+  const statusOrder: Record<GameRow["status"], number> = {
+    playing: 0,
+    unplayed: 1,
+    finished: 2,
+    abandoned: 2,
+  };
+  const borrowed = listGames({ availability: "borrowed" })
+    .sort(
+      (a, b) =>
+        statusOrder[a.status] - statusOrder[b.status] ||
+        (b.borrowed_at ?? "").localeCompare(a.borrowed_at ?? ""),
+    )
+    .map((g) => ({ ...toApi(g), activity: "borrowed" as const }));
+  res.json({ games: [...games, ...borrowed] });
 });
 
 libraryRouter.get("/games", (req, res) => {

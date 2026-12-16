@@ -159,6 +159,69 @@ describe("borrowing and returning", () => {
     });
   });
 
+  it("groups every borrowed disc on Continue playing, whatever its status", async () => {
+    await paste("Super Mario Galaxy\nWii Sports\nOkami\nZack & Wiki");
+    const id = (t: string) => row(t).id;
+    for (const t of ["Super Mario Galaxy", "Wii Sports", "Okami"]) {
+      await request(app)
+        .post(`/api/games/${id(t)}/borrow`)
+        .expect(200);
+    }
+    await request(app)
+      .patch(`/api/games/${id("Super Mario Galaxy")}`)
+      .send({ status: "playing" });
+    await request(app)
+      .patch(`/api/games/${id("Okami")}`)
+      .send({ status: "finished" });
+    ownGame("Hades", "playing");
+
+    const games = (await request(app).get("/api/continue")).body.games as {
+      title: string;
+      activity: string;
+    }[];
+    // Playing first, then not started, then ready to go back. The borrowed
+    // game you're playing is here once, not in In progress as well.
+    expect(games.filter((g) => g.activity === "borrowed").map((g) => g.title)).toEqual([
+      "Super Mario Galaxy",
+      "Wii Sports",
+      "Okami",
+    ]);
+    expect(games.filter((g) => g.activity !== "borrowed").map((g) => g.title)).toEqual(["Hades"]);
+    // Still on the friend's shelf: nothing to continue.
+    expect(games.map((g) => g.title)).not.toContain("Zack & Wiki");
+  });
+
+  it("marks a list of shelf discs as borrowed at once, skipping any already here", async () => {
+    await paste("Super Mario Galaxy\nWii Sports");
+    ownGame("Hades");
+    const galaxy = row("Super Mario Galaxy").id;
+    const sports = row("Wii Sports").id;
+    await request(app).post(`/api/games/${sports}/borrow`).expect(200);
+    const before = row("Wii Sports").borrowed_at;
+
+    const res = await request(app)
+      .post("/api/shelf/borrow")
+      .send({ ids: [galaxy, sports] })
+      .expect(200);
+    expect(res.body).toMatchObject({ newlyBorrowed: 1, borrowable: 0, borrowed: 2 });
+    expect(row("Super Mario Galaxy")).toMatchObject({ ownership: "borrowed", was_borrowed: 1 });
+    expect(row("Wii Sports").borrowed_at).toBe(before);
+  });
+
+  it("borrows nothing when the list names a game that isn't on the shelf", async () => {
+    await paste("Super Mario Galaxy");
+    ownGame("Hades");
+    const hades = getDb().prepare("SELECT id FROM games WHERE title = 'Hades'").get() as {
+      id: number;
+    };
+    const res = await request(app)
+      .post("/api/shelf/borrow")
+      .send({ ids: [row("Super Mario Galaxy").id, hades.id] });
+    expect(res.status).toBe(400);
+    expect(row("Super Mario Galaxy").ownership).toBe("borrowable");
+    expect((await request(app).post("/api/shelf/borrow").send({ ids: "1" })).status).toBe(400);
+  });
+
   it("keeps a finished game's history when it goes back", async () => {
     await paste("Metroid Prime", "gamecube");
     const id = row("Metroid Prime", "gamecube").id;

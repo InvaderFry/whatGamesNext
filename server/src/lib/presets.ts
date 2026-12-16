@@ -68,6 +68,17 @@ export const BUILTIN_PRESETS: Preset[] = [
   // Finish what's under way: Tonight ranks by what's left, and 10h is a few
   // evenings — enough to close out most games already well along.
   builtin("Clear my backlog", { mode: "tonight", timeMode: "finish-within", budget: 10 }),
+  // The Wii is on for the evening: every Wii and GameCube disc, at your place
+  // or on the friend's shelf. Borrowed discs win ties (score.ts), and each
+  // reason says whether the disc still needs collecting. It needs a budget
+  // like the others: the page always sends one, so a preset without one
+  // would never show as the one that's on.
+  builtin("Console night", {
+    platform: "console",
+    includeShelf: true,
+    timeMode: "play-for",
+    budget: 2,
+  }),
 ];
 
 /** Long enough for "Weeknight, short and sweet"; short enough to fit a chip on a phone. */

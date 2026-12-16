@@ -1,4 +1,5 @@
-export type Activity = "recent" | "ongoing" | "stalled";
+/** A Continue playing group. `borrowed` is every disc at your place, whatever its status. */
+export type Activity = "recent" | "ongoing" | "stalled" | "borrowed";
 export type ContinuingGame = Game & { activity: Activity };
 
 export interface Game {
@@ -599,6 +600,13 @@ export const api = {
       }),
     }),
   borrowGame: (id: number) => request<Game>(`/api/games/${id}/borrow`, { method: "POST" }),
+  /** Several shelf discs came home at once (the To borrow list). */
+  borrowGames: (ids: number[]) =>
+    request<ShelfSummary & { newlyBorrowed: number }>("/api/shelf/borrow", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    }),
   returnGame: (id: number) => request<Game>(`/api/games/${id}/return`, { method: "POST" }),
   removeFromShelf: (id: number) =>
     request<ShelfSummary>(`/api/shelf/games/${id}`, { method: "DELETE" }),
