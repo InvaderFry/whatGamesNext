@@ -19,6 +19,7 @@ export interface Game {
   /** When a borrowed disc came home. */
   borrowed_at: string | null;
   steam_appid: number | null;
+  epic_app_name: string | null;
   playtime_minutes: number;
   metacritic: number | null;
   igdb_critic_rating: number | null;
@@ -675,6 +676,12 @@ export const api = {
       mood?: Mood | null;
       results: Recommendation[];
     }>(`/api/recommend?${params}`),
+  /**
+   * Every multiplayer game you could play with a friend, ranked, with no page
+   * cap. Takes no parameters on purpose: nothing from a friend's file is sent.
+   */
+  together: (signal?: AbortSignal) =>
+    request<{ total: number; results: Recommendation[] }>("/api/recommend/together", { signal }),
   presets: () => request<PresetList>("/api/presets"),
   /** Refused (409) when the name is taken, unless `replace` is set. */
   savePreset: (name: string, config: PresetConfig, replace = false) =>

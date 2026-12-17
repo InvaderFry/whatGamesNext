@@ -20,32 +20,32 @@ what should I play right now?_
 
 ## Sessions
 
-| #    | Phase                | Session                       | Status        |
-| ---- | -------------------- | ----------------------------- | ------------- |
-| 1    | 1 — Reliability      | Data safety (backup vs share) | done (PR #17) |
-| 2    | 1 — Reliability      | Scoring correctness           | done (PR #18) |
-| 3    | 1 — Reliability      | Time-budget modes             | done (PR #18) |
-| 4    | 1 — Reliability      | Enrichment polish             | done (PR #19) |
-| 5    | 2 — Recommendations  | Recommendation feedback       | done (PR #20) |
-| 6    | 2 — Recommendations  | Moods + saved presets         | done (PR #21) |
-| 7    | 3 — Continue playing | Continue-playing dashboard    | done (PR #22) |
-| 8a   | 4 — Social discovery | Borrowed shelf: foundations   | done (PR #24) |
-| 8a.1 | 4 — Social discovery | Shelf integration fixes       | done (PR #25) |
-| 8b   | 4 — Social discovery | Borrowed shelf: IGDB import   | done (PR #26) |
-| 8c   | 4 — Social discovery | Borrowed shelf: borrowing UX  | done (PR #27) |
-| 8b.1 | 4 — Social discovery | Shelf fill: worldwide dates   | done (PR #28) |
-| 8b.2 | 4 — Social discovery | Shelf fill: unrated switch    | done (PR #29) |
-| 9    | 4 — Social discovery | Co-op + library comparison    | done (PR #23) |
-| 10   | 5 — Health check     | Review and clean-up of `main` | done (PR #31) |
-| 11   | 6 — History          | Activity snapshots            | done (PR #32) |
-| 12   | 7 — Metadata trust   | Sources and last refresh      | done (PR #33) |
-| 13   | 7 — Metadata trust   | Corrections that stick        | done (PR #34) |
-| 14   | 8 — Friends, more    | Online vs local co-op         | done (PR #35) |
-| 15   | 8 — Friends, more    | Play together                 | todo          |
-| 16   | 6 — History          | History and year in review    | todo          |
-| 17   | 6 — History          | Since you were last here      | todo          |
-| 18   | 9 — Couch            | Installable and offline (PWA) | todo          |
-| 19   | 9 — Couch            | Couch-sized controls          | todo          |
+| #    | Phase                | Session                       | Status            |
+| ---- | -------------------- | ----------------------------- | ----------------- |
+| 1    | 1 — Reliability      | Data safety (backup vs share) | done (PR #17)     |
+| 2    | 1 — Reliability      | Scoring correctness           | done (PR #18)     |
+| 3    | 1 — Reliability      | Time-budget modes             | done (PR #18)     |
+| 4    | 1 — Reliability      | Enrichment polish             | done (PR #19)     |
+| 5    | 2 — Recommendations  | Recommendation feedback       | done (PR #20)     |
+| 6    | 2 — Recommendations  | Moods + saved presets         | done (PR #21)     |
+| 7    | 3 — Continue playing | Continue-playing dashboard    | done (PR #22)     |
+| 8a   | 4 — Social discovery | Borrowed shelf: foundations   | done (PR #24)     |
+| 8a.1 | 4 — Social discovery | Shelf integration fixes       | done (PR #25)     |
+| 8b   | 4 — Social discovery | Borrowed shelf: IGDB import   | done (PR #26)     |
+| 8c   | 4 — Social discovery | Borrowed shelf: borrowing UX  | done (PR #27)     |
+| 8b.1 | 4 — Social discovery | Shelf fill: worldwide dates   | done (PR #28)     |
+| 8b.2 | 4 — Social discovery | Shelf fill: unrated switch    | done (PR #29)     |
+| 9    | 4 — Social discovery | Co-op + library comparison    | done (PR #23)     |
+| 10   | 5 — Health check     | Review and clean-up of `main` | done (PR #31)     |
+| 11   | 6 — History          | Activity snapshots            | done (PR #32)     |
+| 12   | 7 — Metadata trust   | Sources and last refresh      | done (PR #33)     |
+| 13   | 7 — Metadata trust   | Corrections that stick        | done (PR #34)     |
+| 14   | 8 — Friends, more    | Online vs local co-op         | done (PR #35)     |
+| 15   | 8 — Friends, more    | Play together                 | done (PR pending) |
+| 16   | 6 — History          | History and year in review    | todo              |
+| 17   | 6 — History          | Since you were last here      | todo              |
+| 18   | 9 — Couch            | Installable and offline (PWA) | todo              |
+| 19   | 9 — Couch            | Couch-sized controls          | todo              |
 
 _On 2026-12-16 the borrowed shelf (8a–8c) was put ahead of co-op and library comparison, which
 moved to 9. Notes from earlier sessions that pointed at "session 8" for library comparison now say
@@ -599,6 +599,36 @@ Left for later:
   different columns. Small enough to leave.
 
 Next: session 11, activity snapshots.
+
+### Session 15 — Play together
+
+Loading a friend's file on Friends now shows **What to play together**: two ranked lists above the
+match lists.
+
+- **Online, you both own it:** your owned games that session 9's comparison matched (confirmed or
+  tentative, never skipped) and whose labels say online (`isOnline`: online co-op, online PvP,
+  MMOs). A confirmed match unions both files' labels; a tentative one uses only yours and shows a
+  _Tentative match_ badge. Shelf discs never qualify, even when the friend owns that title.
+- **On one screen, your copy:** every candidate with an `isLocal` label, owned or shelf, whatever
+  the friend has. Borrowable discs say _Borrow first_, borrowed ones _Borrowed_. LAN stays out.
+- Plain _Co-op_ / _Multiplayer_ is in neither list, as session 14 decided. The online list's empty
+  state points to Confirmed matches for those. In the demo that leaves out Portal 2 (plain Co-op,
+  title-only match), which is right by the rule but worth knowing if the owner asks.
+- **Server:** `GET /api/recommend/together` (`routes/recommend.ts`) takes no parameters and returns
+  every multiplayer game (`gamePlayModes` non-empty), shelf included, ranked by Play next with no
+  page cap and no mood phrase. `routes/together.test.ts` covers it; `ownership.test.ts` gained a
+  row.
+- **Browser:** `web/src/together.ts` (`playTogether`) maps the server's candidates onto the
+  comparison's pairs by `[store, steam_appid, epic_app_name, title]`, the fields your Friends export
+  and `Game` share. `Game` in `api.ts` gained `epic_app_name` (the API always sent it).
+- **Privacy is tested at `fetch`:** `Friends.test.tsx` uploads a file with a friend-only title and
+  ID and checks no request URL or body contains them, and every request is a GET.
+- **Demo:** Cuphead and Super Mario Galaxy gained _Local Co-Op_ (both really have it: Cuphead's
+  two-player mode, Galaxy's Co-Star), so the local list shows an owned game, a _Borrow first_ disc
+  and Wii Sports as _Borrowed_.
+
+For session 16: nothing here touches history. The together route reuses Play next's ranking, so
+any change to `score.ts` shows here too.
 
 ### Session 14 — Online vs local co-op (PR #35)
 

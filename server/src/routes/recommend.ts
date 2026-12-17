@@ -16,7 +16,7 @@ import {
   type Weights,
 } from "../lib/score.js";
 import type { GameRow } from "../db.js";
-import { correctionsForApi } from "../lib/overrides.js";
+import { correctionsForApi, gamePlayModes } from "../lib/overrides.js";
 
 export const recommendRouter = Router();
 
@@ -170,6 +170,46 @@ recommendRouter.get("/recommend", (req, res) => {
     weightsFallback: WEIGHTED_MODES.includes(mode) && allWeightsOff(weights),
     setAside,
     results: results.map((r) => ({
+      score: Math.round(r.score * 1000) / 1000,
+      reason: r.reason,
+      breakdown: r.breakdown ?? null,
+      game: toApi(r.game),
+    })),
+  });
+});
+
+/**
+ * GET /api/recommend/together — every multiplayer game you could play with a
+ * friend, ranked like Play next, for the Friends page's Play together lists.
+ *
+ * Two things differ from /recommend on purpose (session 15):
+ *
+ * - **No page cap.** The browser intersects this with a friend's file, and a
+ *   game you both own can rank far below the first page of your own picks;
+ *   cutting it here would drop exactly the games Play together is for. The
+ *   list is multiplayer games only, which keeps it a fraction of the library.
+ * - **No parameters.** Nothing derived from the friend's file reaches the
+ *   server: the matching happens in the tab, and this request is the same
+ *   whoever the friend is. Borrowable shelf discs are always in, because the
+ *   local list offers them labelled "borrow first"; the online list leaves
+ *   every shelf game out in the browser.
+ *
+ * Play together has no mood of its own, so the reasons don't say "plays with
+ * friends" on every line; being on the list already says that.
+ */
+recommendRouter.get("/recommend/together", (_req, res) => {
+  const games = listGames({ availability: "all" }).filter((g) => gamePlayModes(g).length > 0);
+  // Taste and familiarity come from the whole library, as on /recommend.
+  const everything = listGames({ includeHidden: true });
+  const scored = recommend(games, "play-next", {
+    taste: computeTasteProfile(everything),
+    familiarity: computeFamiliarity(everything),
+    now: new Date(),
+  });
+  res.set("Cache-Control", "no-store");
+  res.json({
+    total: scored.length,
+    results: scored.map((r) => ({
       score: Math.round(r.score * 1000) / 1000,
       reason: r.reason,
       breakdown: r.breakdown ?? null,
