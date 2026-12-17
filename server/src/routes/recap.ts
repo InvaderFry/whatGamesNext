@@ -18,9 +18,13 @@ recapRouter.post("/recap/open", (_req, res) => {
   res.json({ recap: openRecap() });
 });
 
-recapRouter.post("/recap/dismiss", (_req, res) => {
-  dismissRecap();
-  res.json(recapSettings());
+/** Names the recap it closes (its `shownAt`); a stale one is answered, not refused. */
+recapRouter.post("/recap/dismiss", (req, res) => {
+  const shownAt = (req.body as { shownAt?: unknown }).shownAt;
+  if (typeof shownAt !== "string") {
+    return res.status(400).json({ error: "shownAt must be the recap's shownAt" });
+  }
+  res.json({ ...recapSettings(), dismissed: dismissRecap(shownAt) });
 });
 
 recapRouter.get("/recap/settings", (_req, res) => {

@@ -1,5 +1,5 @@
 import { PLATFORM_LABEL, type Recap } from "../api";
-import { duration, shortDate } from "../historyFormat";
+import { duration, periodLabel, shortDate } from "../historyFormat";
 
 type Target = "history" | "continue" | "recommend";
 
@@ -28,6 +28,10 @@ export default function RecapCard({
   onOpen: (page: Target) => void;
 }) {
   const more = recap.gamesPlayed - recap.played.length;
+  // The sync before the first one after the visit may predate it, and then
+  // so may some of its hours (server lib/recap.ts).
+  const early =
+    recap.earliest && Date.parse(recap.earliest) < Date.parse(recap.since) ? recap.earliest : null;
   return (
     <section className="settings-card recap" aria-labelledby="recap-heading">
       <h2 id="recap-heading">Since you were last here</h2>
@@ -41,16 +45,24 @@ export default function RecapCard({
           </h3>
           <ul className="history-list">
             {recap.played.map((p) => (
-              <li key={`${p.game_id ?? p.platform}:${p.title}`}>
+              <li key={p.key}>
                 <span className="history-title">
                   {p.title}
                   {onConsole(p.platform)}
                 </span>
-                <span className="history-meta">{duration(p.minutes)}</span>
+                <span className="history-meta">
+                  {duration(p.minutes)} · {periodLabel(p.from, p.to)}
+                </span>
               </li>
             ))}
           </ul>
           {more > 0 && <p className="hint">and {more} more.</p>}
+          {early && (
+            <p className="hint">
+              Steam reports total playtime, so hours count when a sync sees them: some of these may
+              be from as early as {shortDate(early)}.
+            </p>
+          )}
         </div>
       ) : (
         <p className="recap-line">No playtime seen since then.</p>

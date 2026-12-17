@@ -54,8 +54,9 @@ export default function App() {
   }, []);
 
   function dismissRecap() {
+    if (!recap) return;
     setRecap(null);
-    void api.dismissRecap().catch(() => {});
+    void api.dismissRecap(recap.shownAt).catch(() => {});
   }
 
   useEffect(() => {

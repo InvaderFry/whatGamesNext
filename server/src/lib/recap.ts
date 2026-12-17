@@ -1,5 +1,6 @@
 import { getDb, type Platform } from "../db.js";
 import { continueActivity } from "./continue.js";
+import { GAME_KEY_SQL } from "./history.js";
 import { listGames, MINE_SQL } from "./library.js";
 import { computeFamiliarity } from "./mood.js";
 import { recommend } from "./score.js";
@@ -10,18 +11,20 @@ import { computeTasteProfile } from "./taste.js";
  * weekly digest idea, shown on launch, because nothing runs in the background
  * to send one.
  *
- * **A visit** is when a recap was last shown or dismissed, stored on the
- * server rather than in the tab, so a second tab or another device opened
+ * **A visit** is when a recap was last shown, stored on the server rather
+ * than in the tab, so a second tab or another device opened
  * within the gap doesn't show it again. Opening the app without a recap being
  * due doesn't move it: someone who opens the app every evening still gets one
  * a week, covering the week. That's the digest the idea started from; moving
  * it on every launch would mean a daily user never sees one.
  *
  * Deciding and recording happen in one transaction, so two tabs opened at
- * once can't both get it.
+ * once can't both get it. A dismissal is recorded but doesn't move the
+ * visit (see dismissRecap).
  */
 
 const VISIT_KEY = "recap_visit";
+const DISMISSED_KEY = "recap_dismissed";
 const GAP_KEY = "recap_gap_days";
 
 /**
@@ -45,11 +48,33 @@ const DAY = 86_400_000;
 export interface Recap {
   /** The visit this recaps from. */
   since: string;
-  /** Minutes played since, over every game. */
+  /**
+   * When this recap was shown: the next one's `since`, and what a
+   * dismissal names so a stale tab can't dismiss a newer recap.
+   */
+  shownAt: string;
+  /** Minutes the syncs since the visit saw, over every game. */
   minutes: number;
   /** How many games those minutes were on; `played` lists the top few. */
   gamesPlayed: number;
-  played: { game_id: number | null; title: string; platform: Platform; minutes: number }[];
+  played: {
+    /** Tells games apart, an unlinked entry's included (GAME_KEY_SQL). */
+    key: string;
+    game_id: number | null;
+    title: string;
+    platform: Platform;
+    minutes: number;
+    /** The sync before the first one that saw these hours; null if not known. */
+    from: string | null;
+    /** The last sync that saw them. */
+    to: string;
+  }[];
+  /**
+   * The earliest the counted hours can have been played. A sync after the
+   * visit reports everything since the sync before it, which may come before
+   * the visit; the card says so rather than claiming it all for this stretch.
+   */
+  earliest: string | null;
   finished: { id: number; title: string; platform: Platform; finished_at: string }[];
   /** The stalled game you played most recently: the easiest one to pick back up. */
   stalled: { id: number; title: string; last_played_at: string; days: number } | null;
@@ -107,16 +132,22 @@ function finishedSince(finishedAt: string, since: string): boolean {
 export function buildRecap(since: string, now: Date): Recap | null {
   const db = getDb();
 
-  // Grouped by game row, falling back to title and console for an entry
-  // whose game is gone (lib/history.ts groups the same way, ids aside).
-  const played = db
-    .prepare(
-      `SELECT MIN(game_id) AS game_id, title, platform, SUM(minutes) AS minutes FROM activity
+  // Hours count when a sync saw them, as History counts them, and are
+  // grouped the same way: by game row, then the store or IGDB id an unlinked
+  // entry was recorded with, so two restored DOOMs stay two lines.
+  // `activity` has its own `key` column, so the group gets another name.
+  const played = (
+    db
+      .prepare(
+        `SELECT ${GAME_KEY_SQL} AS game_key, MIN(game_id) AS game_id, title, platform,
+         SUM(minutes) AS minutes, MIN(since_at) AS "from", MAX(observed_at) AS "to"
+       FROM activity
        WHERE kind = 'playtime' AND minutes > 0 AND observed_at > ?
-       GROUP BY COALESCE('game:' || game_id, platform || ':' || title)
+       GROUP BY game_key
        ORDER BY minutes DESC, title`,
-    )
-    .all(since) as Recap["played"];
+      )
+      .all(since) as (Omit<Recap["played"][number], "key"> & { game_key: string })[]
+  ).map(({ game_key, ...p }) => ({ key: game_key, ...p }));
 
   // MINE_SQL, as Stats and History count finishes, so the three never disagree.
   const finished = (
@@ -156,8 +187,11 @@ export function buildRecap(since: string, now: Date): Recap | null {
   const pick = top ? { id: top.game.id, title: top.game.title, reason: top.reason } : null;
 
   if (!played.length && !finished.length && !stalled && !pick) return null;
+  const froms = played.map((p) => p.from).filter((f): f is string => !!f);
   return {
     since,
+    shownAt: now.toISOString(),
+    earliest: froms.length ? froms.reduce((a, b) => (b < a ? b : a)) : null,
     minutes: played.reduce((sum, p) => sum + p.minutes, 0),
     gamesPlayed: played.length,
     played: played.slice(0, RECAP_ROWS),
@@ -197,11 +231,26 @@ export function openRecap(now = new Date()): Recap | null {
 }
 
 /**
- * Dismissed: stored as a visit too, so a recap left open in a tab for a day
- * and closed then still counts the gap from when you closed it.
+ * Dismissed. Recorded against the recap it closes, and only if that's still
+ * the latest one: a card left open in an old tab mustn't speak for a newer
+ * recap shown on another device.
+ *
+ * It doesn't move the visit. The visit is where the next recap starts, and
+ * this recap's contents end when it was shown; moving the start to the
+ * dismissal would drop whatever was played while the card sat open. Showing
+ * already records the visit, which is what keeps a reload from bringing the
+ * recap back.
+ *
+ * Returns false for a recap that's no longer the latest.
  */
-export function dismissRecap(now = new Date()): void {
-  setMeta(VISIT_KEY, now.toISOString());
+export function dismissRecap(shownAt: string, now = new Date()): boolean {
+  return getDb()
+    .transaction(() => {
+      if (meta(VISIT_KEY) !== shownAt) return false;
+      setMeta(DISMISSED_KEY, JSON.stringify({ shownAt, at: now.toISOString() }));
+      return true;
+    })
+    .immediate();
 }
 
 /** Demo mode backdates the visit so a fresh demo opens on a recap. */

@@ -115,15 +115,37 @@ describe("POST /api/recap/open", () => {
 });
 
 describe("POST /api/recap/dismiss", () => {
-  it("records the dismissal, so a reload doesn't bring the recap back", async () => {
+  it("records the dismissal without moving the visit past what the card covered", async () => {
     seed({ title: "Hades" });
     setVisit(ago(8));
-    // Shown in a tab that was left open for a day, then dismissed.
-    expect(await open()).not.toBeNull();
-    const before = visit()!;
-    const res = await request(app).post("/api/recap/dismiss").expect(200);
-    expect(Date.parse(res.body.lastVisit)).toBeGreaterThanOrEqual(Date.parse(before));
+    const recap = await open();
+    // Left open for a while, then closed: the next recap still starts when
+    // this one was shown, so nothing played meanwhile is skipped.
+    const res = await request(app)
+      .post("/api/recap/dismiss")
+      .send({ shownAt: recap.shownAt })
+      .expect(200);
+    expect(res.body.dismissed).toBe(true);
+    expect(visit()).toBe(recap.shownAt);
     expect(await open()).toBeNull();
+  });
+
+  it("ignores an old tab's dismissal once a newer recap has been shown", async () => {
+    seed({ title: "Hades" });
+    setVisit(ago(20));
+    const old = openRecap(new Date(Date.now() - 10 * DAY))!;
+    // Another device, a gap later, gets the next recap.
+    const newer = openRecap(new Date())!;
+    const res = await request(app)
+      .post("/api/recap/dismiss")
+      .send({ shownAt: old.shownAt })
+      .expect(200);
+    expect(res.body.dismissed).toBe(false);
+    expect(visit()).toBe(newer.shownAt);
+  });
+
+  it("refuses a dismissal that doesn't name its recap", async () => {
+    await request(app).post("/api/recap/dismiss").send({}).expect(400);
   });
 });
 
@@ -157,6 +179,32 @@ describe("what the recap says", () => {
     ]);
     expect(recap.minutes).toBe(240);
     expect(recap.gamesPlayed).toBe(2);
+  });
+
+  it("says when the first sync after the visit may hold hours from before it", () => {
+    const hades = seed({ title: "Hades", status: "playing" });
+    const [before, after] = [ago(20), ago(2)];
+    recordPlaytime(gameRef(hades), 100, before);
+    // No sync between those two; the visit was in the middle.
+    recordPlaytime(gameRef(hades), 400, after);
+    const since = ago(10);
+    const recap = buildRecap(since, new Date())!;
+    expect(recap.played[0]).toMatchObject({ minutes: 300, from: before, to: after });
+    expect(Date.parse(recap.earliest!)).toBeLessThan(Date.parse(since));
+  });
+
+  it("keeps two unlinked same-titled games apart by the ids they were recorded with", () => {
+    const insert = getDb().prepare(
+      `INSERT INTO activity (key, game_id, title, normalized_title, platform, steam_appid,
+         kind, source, observed_at, minutes)
+       VALUES (?, NULL, 'DOOM', 'doom', 'pc', ?, 'playtime', 'sync', ?, ?)`,
+    );
+    insert.run("a", 2280, ago(3), 60);
+    insert.run("b", 379720, ago(2), 90);
+    const recap = buildRecap(ago(8), new Date())!;
+    expect(recap.gamesPlayed).toBe(2);
+    expect(recap.played.map((p) => p.minutes)).toEqual([90, 60]);
+    expect(new Set(recap.played.map((p) => p.key)).size).toBe(2);
   });
 
   it("lists finishes since the visit, counting a date typed on the visit's own day", () => {

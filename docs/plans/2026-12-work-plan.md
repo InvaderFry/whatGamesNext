@@ -606,10 +606,10 @@ A recap above the page when the app opens after a gap.
 
 - **Server** (`server/src/lib/recap.ts`, `routes/recap.ts`): `POST /api/recap/open` decides and
   records in one immediate transaction, so two tabs opened together can't both get it.
-  `POST /api/recap/dismiss` records the dismissal. `GET`/`PUT /api/recap/settings` read and set the
+  `POST /api/recap/dismiss` records the dismissal against the recap it names. `GET`/`PUT /api/recap/settings` read and set the
   gap: 3, 7 (default) or 14 days, or 0 for off. Both live in `sync_meta` (`recap_visit`,
   `recap_gap_days`), not in backups: they describe this machine's visits, not your library.
-- **A visit is when the recap was last shown or dismissed**, as the brief says, not every launch.
+- **A visit is when the recap was last shown**, not every launch.
   Opening the app daily therefore still gives one recap a week, covering the week; that's the
   weekly digest it started as. Moving the visit on every launch would mean a daily user never sees
   one. A launch within the gap leaves the visit alone.
@@ -638,7 +638,20 @@ For the owner: a reload before reading the recap loses it, since showing it coun
 That's what keeps a second tab quiet. If it bites, a "Show the last recap" link in Settings is
 the cheap fix.
 
-Suite: 981 tests (711 server, 270 web).
+- **Review of #38:**
+  - A sync after the visit reports everything since the sync before it, which can be before the
+    visit. Each line now carries its sync period, as History's do ("5h · between 3 and 10 Dec"),
+    and the card says when some hours may be older than the visit.
+  - A dismissal from an old tab moved the shared cutoff past a newer recap shown elsewhere. It now
+    names its recap (`shownAt`) and is ignored unless that's still the latest. Going further than
+    the review asked, a dismissal never moves the cutoff: the next recap starts when this one was
+    shown, so nothing played while the card sat open is skipped. This departs from the brief's
+    "shown or dismissed"; showing already keeps a reload from bringing it back.
+  - Unlinked same-titled entries (two restored DOOMs) were merged. Lines are grouped by History's
+    `GAME_KEY_SQL`, now exported. Note that `activity` has its own `key` column, so a `GROUP BY key`
+    alias silently groups by that instead: use `game_key`.
+
+Suite: 986 tests (715 server, 271 web).
 
 Next: session 18, the PWA.
 

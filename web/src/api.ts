@@ -422,9 +422,24 @@ export interface HistoryWeek {
 export interface Recap {
   /** The visit it recaps from. */
   since: string;
+  /** When it was shown; a dismissal names it. */
+  shownAt: string;
+  /** Minutes the syncs since the visit saw. */
   minutes: number;
   gamesPlayed: number;
-  played: { game_id: number | null; title: string; platform: Platform; minutes: number }[];
+  played: {
+    key: string;
+    game_id: number | null;
+    title: string;
+    platform: Platform;
+    minutes: number;
+    /** The sync before the hours were seen; null for entries older than session 16. */
+    from: string | null;
+    /** The last sync that saw them. */
+    to: string;
+  }[];
+  /** The earliest the counted hours can have been played; may be before `since`. */
+  earliest: string | null;
   finished: { id: number; title: string; platform: Platform; finished_at: string }[];
   stalled: { id: number; title: string; last_played_at: string; days: number } | null;
   pick: { id: number; title: string; reason: string } | null;
@@ -865,7 +880,13 @@ export const api = {
     request<YearInReview>(`/api/stats/year${year == null ? "" : `?year=${year}`}`, { signal }),
   /** The app opened: a recap if one is due, recorded as shown on the server. */
   openRecap: () => request<{ recap: Recap | null }>("/api/recap/open", { method: "POST" }),
-  dismissRecap: () => request<RecapSettings>("/api/recap/dismiss", { method: "POST" }),
+  /** Names the recap by its shownAt, so an old tab can't dismiss a newer one. */
+  dismissRecap: (shownAt: string) =>
+    request<RecapSettings & { dismissed: boolean }>("/api/recap/dismiss", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shownAt }),
+    }),
   recapSettings: () => request<RecapSettings>("/api/recap/settings"),
   saveRecapSettings: (gapDays: RecapGap) =>
     request<RecapSettings>("/api/recap/settings", {

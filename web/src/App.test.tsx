@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.mocked(api.openRecap).mockReset().mockResolvedValue({ recap: null });
   vi.mocked(api.dismissRecap)
     .mockReset()
-    .mockResolvedValue({ gapDays: 7, lastVisit: "2026-12-17T00:00:00.000Z" });
+    .mockResolvedValue({ gapDays: 7, lastVisit: "2026-12-17T00:00:00.000Z", dismissed: true });
   vi.mocked(api.games).mockResolvedValue({ count: 0, games: [] });
   vi.mocked(api.facets).mockResolvedValue({ genres: [], tags: [] });
   vi.mocked(api.recommend).mockResolvedValue({
@@ -130,9 +130,21 @@ describe("App", () => {
   describe("Since you were last here", () => {
     const recap = {
       since: "2026-12-07T19:00:00.000Z",
+      shownAt: "2026-12-15T19:00:00.000Z",
+      earliest: null,
       minutes: 300,
       gamesPlayed: 1,
-      played: [{ game_id: 1, title: "Hades", platform: "pc" as const, minutes: 300 }],
+      played: [
+        {
+          key: "game:1",
+          game_id: 1,
+          title: "Hades",
+          platform: "pc" as const,
+          minutes: 300,
+          from: null,
+          to: "2026-12-12T19:00:00.000Z",
+        },
+      ],
       finished: [],
       stalled: null,
       pick: { id: 2, title: "Celeste", reason: "highly rated" },
@@ -153,7 +165,7 @@ describe("App", () => {
       ).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Got it" }));
       expect(screen.queryByRole("region", { name: "Since you were last here" })).toBeNull();
-      expect(api.dismissRecap).toHaveBeenCalledTimes(1);
+      expect(api.dismissRecap).toHaveBeenCalledExactlyOnceWith(recap.shownAt);
     });
 
     it("opens the page a link points to and puts the recap away", async () => {
