@@ -1002,6 +1002,61 @@ describe("where each value came from", () => {
     ]);
   });
 
+  it("leaves a source's old tags with their old date when it now sends none", async () => {
+    useIgdb();
+    vi.setSystemTime(T1);
+    seed([{ title: "Hades" }]);
+    lookupIgdb.mockResolvedValue({ ...IGDB_BY_TITLE, tags: ["Co-op"] });
+    await runQueue();
+
+    refreshAll();
+    vi.setSystemTime(T2);
+    lookupIgdb.mockResolvedValue({
+      ...IGDB_BY_TITLE,
+      tags: [],
+      match: { by: "title", name: "Hades II", similarity: 0.83 },
+    });
+    await runQueue();
+
+    expect(JSON.parse(row("Hades").tags)).toEqual(["Co-op"]);
+    expect(sourcesOf("Hades").tags.sources).toEqual([
+      expect.objectContaining({
+        source: "igdb",
+        answered_at: T1.toISOString(),
+        match_similarity: 1,
+      }),
+    ]);
+    // Its rating did come from the new answer.
+    expect(sourcesOf("Hades").igdb_critic.sources[0].answered_at).toBe(T2.toISOString());
+  });
+
+  it("keeps Steam's co-op tags when Steam is rate limited on a refresh", async () => {
+    useIgdb();
+    vi.setSystemTime(T1);
+    seed([{ title: "Hades", steam_appid: 1145360 }]);
+    lookupIgdb.mockResolvedValue(IGDB_BY_TITLE);
+    fetchStoreDetails.mockResolvedValue({
+      metacritic: null,
+      genres: [],
+      tags: ["Online Co-op"],
+      releaseDate: null,
+    });
+    await runQueue();
+
+    refreshAll();
+    vi.setSystemTime(T2);
+    fetchStoreDetails.mockRejectedValue(new Error("Steam store details 429"));
+    await runQueue();
+
+    const g = row("Hades");
+    expect(JSON.parse(g.tags)).toContain("Online Co-op");
+    // Steam doesn't hold the game pending.
+    expect(g.enrich_status).toBe("done");
+    expect(sourcesOf("Hades").play_modes.sources).toEqual([
+      expect.objectContaining({ source: "steam", answered_at: T1.toISOString() }),
+    ]);
+  });
+
   it("merges into the tags stored now, not the copy the queue started with", async () => {
     useIgdb();
     seed([{ title: "Hades", tags: '["Roguelike"]' }]);

@@ -206,11 +206,15 @@ export function recordList(
     const unknown = surviving(opts.stored.filter((v) => !credited.has(v.toLowerCase())));
     if (unknown.length) upsert(gameId, field, { source: "unknown", at: null }, unknown);
   }
-  const answered = new Set(fresh.map(([stamp]) => stamp.source));
+  // A source counts as answering this list only if something it sent is in
+  // it. One that sent nothing for it (IGDB with a rating but no tags), or
+  // whose entries were all cut, hasn't vouched for its old ones again.
+  const answered = new Set<Source>();
   for (const [stamp, values] of fresh) {
+    if (!surviving(values).length) continue;
+    answered.add(stamp.source);
     const old = before.find((r) => r.stamp.source === stamp.source)?.entries ?? [];
-    const mine = surviving([...values, ...old]);
-    if (mine.length) upsert(gameId, field, stamp, mine);
+    upsert(gameId, field, stamp, surviving([...values, ...old]));
   }
   // Rows that didn't answer this time keep their date and match, less anything cut.
   for (const r of before) {

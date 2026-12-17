@@ -28,7 +28,11 @@ vi.mock("../sources/steam.js", async (importOriginal) => {
 // into the next test — the queue itself is covered in lib/enrich.test.ts.
 vi.mock("../lib/enrich.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/enrich.js")>();
-  return { ...actual, startEnrichment: vi.fn(() => ({ started: true })) };
+  return {
+    ...actual,
+    startEnrichment: vi.fn(() => ({ started: true })),
+    refreshInFlight: vi.fn(() => false),
+  };
 });
 
 const app = createApp();
@@ -1399,6 +1403,22 @@ describe("sync routes", () => {
     const res = await request(app).post("/api/sync/enrich");
     expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/being refreshed/);
+  });
+
+  it("refuses to requeue the library while a single game is being refreshed", async () => {
+    const { refreshInFlight } = await import("../lib/enrich.js");
+    seed([{ title: "A" }]);
+    getDb().prepare("UPDATE games SET enrich_status = 'failed', enrich_error = 'x'").run();
+    for (const path of ["/api/sync/enrich/refresh", "/api/sync/enrich/retry-failed"]) {
+      vi.mocked(refreshInFlight).mockReturnValueOnce(true);
+      const res = await request(app).post(path);
+      expect(res.status).toBe(409);
+    }
+    // Nothing was requeued, and the failure is still there to read.
+    expect(getDb().prepare("SELECT enrich_status, enrich_error FROM games").get()).toEqual({
+      enrich_status: "failed",
+      enrich_error: "x",
+    });
   });
 
   it("POST /api/sync/enrich/cancel reports when there was nothing to cancel", async () => {

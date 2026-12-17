@@ -532,11 +532,14 @@ async function enrichOne(game: GameRow): Promise<EnrichOutcome> {
   }
 
   let store: SteamStoreDetails | null = null;
+  /** Steam errored, as opposed to having no store page for the app. */
+  let storeFailed = false;
   let review = { reviewPct: null as number | null, reviewCount: null as number | null };
   if (appid != null) {
     await limiters.steamStore.take();
     store = await fetchStoreDetails(appid).catch((err: unknown) => {
       failed.push({ source: "steam", message: message(err) });
+      storeFailed = true;
       return null;
     });
     await limiters.steam.take();
@@ -573,8 +576,11 @@ async function enrichOne(game: GameRow): Promise<EnrichOutcome> {
   // Steam's are the broad ones RAWG used to give, RAWG fills in when it was
   // asked. What's already stored is kept as well when this run turned up
   // nothing, or didn't hear from its main source — so a refresh during an IGDB
-  // outage can't trade a game's detailed tags for Steam's few broad ones.
-  const keeps = (fresh: string[]) => !finished || !fresh.length;
+  // outage can't trade a game's detailed tags for Steam's few broad ones. A
+  // Steam error keeps them too, though it doesn't hold the game pending: Steam
+  // is where most "Online Co-op" and "Shared/Split Screen" tags come from, and
+  // a rate limit mustn't take a game out of the co-op filters.
+  const keeps = (fresh: string[]) => !finished || storeFailed || !fresh.length;
   const merged = (fresh: string[], stored: string[]) => union(fresh, keeps(fresh) ? stored : []);
   const freshGenres = union(igdbData?.genres ?? [], store?.genres ?? [], rawgData?.genres ?? []);
   const freshTags = union(igdbData?.tags ?? [], store?.tags ?? [], rawgData?.tags ?? []);
@@ -750,6 +756,11 @@ export async function refreshGame(id: number): Promise<EnrichOutcome | null> {
   } finally {
     refreshing.delete(id);
   }
+}
+
+/** Whether a single-game refresh is waiting on its sources; runs can't start until it's done. */
+export function refreshInFlight(): boolean {
+  return refreshing.size > 0;
 }
 
 export class EnrichBusyError extends Error {

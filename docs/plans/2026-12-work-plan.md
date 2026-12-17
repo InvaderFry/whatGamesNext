@@ -620,9 +620,10 @@ found the game, with **Refresh this game** underneath.
   A source that failed or found nothing leaves the old row and date alone. A list row stores the
   entries it's credited with (`entries`), so when the 30-tag cap pushes out a source's last entry,
   its credit goes too (review of #33). Stored entries nobody is credited with predate tracking and
-  go to an `unknown` row. A source that answers again during a partial merge is credited with
-  its surviving older entries as well as its fresh ones, at the new date, since it has only one
-  row; only Steam can do that, during an IGDB outage. A value with no row at all reads "source
+  go to an `unknown` row. A source answers a list only if something it sent is in it: IGDB sending
+  a rating but no tags leaves its old tags at their old date and match. One that does answer
+  during a partial merge is credited with its surviving older entries as well as its fresh ones,
+  at the new date, since it has only one row; only Steam can do that, during an IGDB outage. A value with no row at all reads "source
   unknown", worked out when read and never guessed.
 - **Merges read the row as it is now**, inside the write's transaction, not the copy the queue
   started with, so a write that landed meanwhile isn't undone.
@@ -644,7 +645,11 @@ found the game, with **Refresh this game** underneath.
   read, and the panel renders only from that, updating the card too, so an old score is never shown
   beside a new source.
 - **Steam's keyless helpers throw on HTTP errors** (`sources/steam.ts`), so a 429 is reported as a
-  failure rather than as "Steam had nothing". Enrichment still treats Steam as best effort.
+  failure rather than as "Steam had nothing". It still doesn't hold a game pending, but it now
+  keeps the stored genres and tags, as an IGDB error does, so a rate limit can't drop a Steam-only
+  "Online Co-op" tag out of the co-op filters. That loss predates this session.
+- **Refresh all** and **Retry failed** are refused before they requeue anything while a single game
+  is refreshing, so a 409 leaves the library as it was.
 - Checked in Chromium at 1280px and 390px with no horizontal scroll. A live refresh here hit
   HowLongToBeat's 403 and left its old date in place, as the rules say it should.
 
