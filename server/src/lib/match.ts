@@ -87,6 +87,23 @@ export function titleSimilarity(a: string, b: string): number {
   return 1 - levenshtein(na, nb) / maxLen;
 }
 
+/**
+ * How a source found its entry for a game, so the detail view can say how far
+ * to trust it. A store or IGDB id is exact; a title match is a guess, and
+ * `similarity` (0–1, from titleSimilarity) says how close a guess.
+ */
+export interface SourceMatch {
+  by: "igdb_id" | "steam_appid" | "igdb_link" | "title";
+  /** The source's own name for the entry it matched. */
+  name?: string | null;
+  similarity?: number | null;
+}
+
+/** A title match on `name`, with its similarity to the title asked about. */
+export function titleMatch(title: string, name: string): SourceMatch {
+  return { by: "title", name, similarity: Math.round(titleSimilarity(title, name) * 100) / 100 };
+}
+
 export interface Candidate {
   name: string;
   releaseYear?: number | null;

@@ -131,6 +131,16 @@ matched on a store's own id first, though, so two different games that share a n
 pasted list has no ids to go on, so those still match by title alone; any merge made on a title is
 listed after the sync, in case one of them was really two different games.
 
+**Where a value came from.** Every game card has an **ⓘ Sources** button. It lists each rating,
+length, genre and tag list, play mode list, release date and cover with the source that supplied
+it and how long ago that source last answered: "HowLongToBeat, 3 weeks ago, matched by title". A
+source that fails or finds nothing on a refresh keeps its old date, so a value that's been kept for
+months says so. Merged lists name every source in them ("IGDB + Steam"). A game matched by title to
+a differently spelled name shows that name and how alike the two are, in amber, so a wrong match is
+easy to spot. Data fetched before sources were tracked says "source unknown" until a refresh
+replaces it. **Refresh this game** asks every source about that one game again, straight away, and
+says which answered.
+
 ## Setup
 
 Requires Node 20 through 26 — the range the native SQLite driver ships builds for.

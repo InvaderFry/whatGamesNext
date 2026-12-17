@@ -1,4 +1,4 @@
-import { bestMatch } from "../lib/match.js";
+import { bestMatch, titleMatch, type SourceMatch } from "../lib/match.js";
 
 /**
  * HowLongToBeat has no official API, so this talks to the same endpoints its
@@ -33,6 +33,8 @@ export interface HltbData {
   main: number | null; // hours
   extra: number | null;
   completionist: number | null;
+  /** Always a title match: HowLongToBeat has no store ids to look up by. */
+  match?: SourceMatch;
 }
 
 const HLTB = "https://howlongtobeat.com";
@@ -201,5 +203,6 @@ export async function lookupHltb(title: string): Promise<HltbData | null> {
     main: hours(r.comp_main),
     extra: hours(r.comp_plus),
     completionist: hours(r.comp_100),
+    match: titleMatch(title, r.game_name),
   };
 }

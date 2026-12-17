@@ -283,6 +283,23 @@ function migrate(db: Database.Database) {
     );
     CREATE INDEX IF NOT EXISTS idx_activity_observed ON activity(observed_at);
     CREATE INDEX IF NOT EXISTS idx_activity_game ON activity(game_id);
+    -- Where each enriched fact on a game came from and when that source last
+    -- answered (lib/provenance.ts, session 12). One row per game, field and
+    -- source; a merged list like tags has a row for each source in it, with
+    -- \`entries\` (JSON) holding the stored entries that source is credited with.
+    -- Re-derivable by a refresh, so not backed up. \`source\` is 'unknown' only
+    -- for a list that kept values stored before tracking began.
+    CREATE TABLE IF NOT EXISTS metadata_sources (
+      game_id INTEGER NOT NULL,
+      field TEXT NOT NULL,
+      source TEXT NOT NULL,
+      answered_at TEXT,
+      matched_by TEXT,
+      matched_name TEXT,
+      match_similarity REAL,
+      entries TEXT,
+      PRIMARY KEY (game_id, field, source)
+    );
     -- The last lifetime playtime a sync saw for each game, which the next one
     -- measures from. Not history, so not backed up: after a fresh start the
     -- first sync simply sets new baselines.
@@ -339,6 +356,13 @@ function migrate(db: Database.Database) {
   }
   if (!cols.includes("shelf_kept")) {
     db.exec("ALTER TABLE games ADD COLUMN shelf_kept INTEGER NOT NULL DEFAULT 0");
+  }
+  // A database opened by the first draft of session 12 has the table without it.
+  const sourceCols = (
+    db.prepare("PRAGMA table_info(metadata_sources)").all() as { name: string }[]
+  ).map((c) => c.name);
+  if (!sourceCols.includes("entries")) {
+    db.exec("ALTER TABLE metadata_sources ADD COLUMN entries TEXT");
   }
 
   // Older shapes that need the table rebuilt: a store CHECK without 'gog' (only

@@ -54,11 +54,16 @@ export interface SteamReviewSummary {
   reviewCount: number | null;
 }
 
-/** Keyless review summary for a Steam app (positive %, total count). */
+/**
+ * Keyless review summary for a Steam app (positive %, total count). Throws on
+ * an HTTP error, so a rate limit isn't mistaken for a game with no reviews;
+ * enrichment treats either as best effort, but a single-game refresh reports
+ * the error.
+ */
 export async function fetchReviewSummary(appid: number): Promise<SteamReviewSummary> {
   const url = `https://store.steampowered.com/appreviews/${appid}?json=1&language=all&purchase_type=all&num_per_page=0`;
   const res = await fetch(url);
-  if (!res.ok) return { reviewPct: null, reviewCount: null };
+  if (!res.ok) throw new Error(`Steam reviews ${res.status}`);
   const body = (await res.json()) as {
     query_summary?: { total_positive?: number; total_reviews?: number };
   };
@@ -131,12 +136,13 @@ interface AppDetailsResponse {
 /**
  * Keyless store-page details for a Steam app. Valve doesn't document this
  * endpoint and holds it to roughly 200 requests every five minutes, so it's
- * treated like the review summary: best effort, and null when it won't answer.
+ * treated like the review summary: best effort. Null when Steam has no page
+ * for the app; throws on an HTTP error, such as that limit's 429.
  */
 export async function fetchStoreDetails(appid: number): Promise<SteamStoreDetails | null> {
   const url = `https://store.steampowered.com/api/appdetails?appids=${appid}&cc=us&l=english`;
   const res = await fetch(url);
-  if (!res.ok) return null;
+  if (!res.ok) throw new Error(`Steam store details ${res.status}`);
   const body = (await res.json()) as AppDetailsResponse | null;
   const entry = body?.[String(appid)];
   if (!entry?.success || !entry.data) return null;

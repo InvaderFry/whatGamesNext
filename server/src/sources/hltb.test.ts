@@ -51,7 +51,12 @@ describe("lookupHltb", () => {
   it("gets a token, sends it with the search, and converts seconds to hours", async () => {
     route(() => Response.json(HADES_HIT));
 
-    expect(await lookupHltb("Hades")).toEqual({ main: 23.6, extra: 48.7, completionist: null });
+    expect(await lookupHltb("Hades")).toEqual({
+      main: 23.6,
+      extra: 48.7,
+      completionist: null,
+      match: { by: "title", name: "Hades", similarity: 1 },
+    });
 
     const [initUrl, initReq] = fetchMock.mock.calls[0];
     expect(String(initUrl)).toContain("/api/search/site/init?t=");

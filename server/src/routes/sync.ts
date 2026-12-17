@@ -20,6 +20,7 @@ import {
   cancelEnrichment,
   startLengthsRetry,
   MISSING_LENGTH_WHERE,
+  refreshInFlight,
 } from "../lib/enrich.js";
 import { env } from "../env.js";
 import { getSetting } from "../lib/settings.js";
@@ -98,12 +99,24 @@ syncRouter.post("/sync/import", (req, res) => {
   res.json({ source: body.store, fetched: games.length, ...result });
 });
 
+/**
+ * A run can't start while a single game's refresh is waiting on its sources
+ * (lib/enrich.ts, refreshGame). It takes a few seconds, so say so rather than
+ * report that there was nothing to do. Anything requeued stays queued.
+ */
+const BUSY = "A game is being refreshed from the Sources panel. Try again in a few seconds.";
+
 syncRouter.post("/sync/enrich", (_req, res) => {
   const result = startEnrichment();
+  if (result.busy) return res.status(409).json({ error: BUSY });
   res.json({ ...result, progress: getEnrichProgress() });
 });
 
+// These two requeue before starting, so they're refused before touching
+// anything: a 409 that had already marked the library pending would leave it
+// changed with no run to show for it.
 syncRouter.post("/sync/enrich/retry-failed", (_req, res) => {
+  if (refreshInFlight()) return res.status(409).json({ error: BUSY });
   const requeued = retryFailed();
   const result = requeued > 0 ? startEnrichment() : { started: false };
   res.json({ requeued, ...result });
@@ -111,13 +124,16 @@ syncRouter.post("/sync/enrich/retry-failed", (_req, res) => {
 
 /** Requeue the whole library so stale ratings and lengths are re-fetched. */
 syncRouter.post("/sync/enrich/refresh", (_req, res) => {
+  if (refreshInFlight()) return res.status(409).json({ error: BUSY });
   const requeued = refreshAll();
   res.json({ requeued, ...startEnrichment() });
 });
 
 /** Ask HowLongToBeat again about games still missing a length, and nothing else. */
 syncRouter.post("/sync/enrich/lengths", (_req, res) => {
-  res.json({ ...startLengthsRetry(), progress: getEnrichProgress() });
+  const result = startLengthsRetry();
+  if (result.busy) return res.status(409).json({ error: BUSY });
+  res.json({ ...result, progress: getEnrichProgress() });
 });
 
 /** Stop the current run after the games in flight; the rest stay queued. */

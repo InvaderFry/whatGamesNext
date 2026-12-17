@@ -5,6 +5,7 @@ import { AUTHORED_FILTER } from "./backup.js";
 import { findExistingGame } from "./library.js";
 import { normalizeTitle } from "./match.js";
 import { ShelfError, type OwnedMatch } from "./shelf.js";
+import { forgetSources, recordValue } from "./provenance.js";
 
 /**
  * Filling the borrowed shelf from IGDB (docs/plans/2026-12-work-plan.md,
@@ -653,7 +654,7 @@ export function applyShelfFill(
   let removed = 0;
   db.transaction(() => {
     for (const c of toAdd) {
-      insert.run({
+      const info = insert.run({
         title: c.title,
         norm: normalizeTitle(c.title),
         platform: c.platform,
@@ -668,8 +669,18 @@ export function applyShelfFill(
         releaseDate: c.releaseDate,
         now,
       });
+      // The catalogue entry is the game's own, so these are exact matches.
+      const stamp = { source: "igdb", at: now, match: { by: "igdb_id", name: c.title } } as const;
+      const id = Number(info.lastInsertRowid);
+      if (c.criticRating != null) recordValue(id, "igdb_critic", stamp);
+      if (c.userRating != null) recordValue(id, "igdb_user", stamp);
+      if (c.releaseDate != null) recordValue(id, "release_date", stamp);
     }
-    for (const g of plan.remove) removed += remove.run(g.id).changes;
+    for (const g of plan.remove) {
+      const changes = remove.run(g.id).changes;
+      if (changes) forgetSources(g.id);
+      removed += changes;
+    }
   })();
   return {
     added: toAdd.length,

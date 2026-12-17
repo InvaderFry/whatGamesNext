@@ -15,6 +15,8 @@ import { feedbackForApi, snoozeUntil, SNOOZE_PERIODS, type SnoozePeriod } from "
 import { boundedNumber } from "../lib/params.js";
 import { remainingHours } from "../lib/time.js";
 import { effectiveRating } from "../lib/score.js";
+import { sourcesFor } from "../lib/provenance.js";
+import { EnrichBusyError, refreshGame } from "../lib/enrich.js";
 
 export const libraryRouter = Router();
 
@@ -352,4 +354,36 @@ libraryRouter.patch("/games/:id", (req, res) => {
     return after;
   })();
   res.json(toApi(updated));
+});
+
+/**
+ * Where each enriched fact on a game came from and how old it is (session 12),
+ * for the card's Sources panel, with the values themselves.
+ */
+libraryRouter.get("/games/:id/sources", (req, res) => {
+  const game = getDb().prepare("SELECT * FROM games WHERE id = ?").get(Number(req.params.id)) as
+    GameRow | undefined;
+  if (!game) return res.status(404).json({ error: "game not found" });
+  // The values come with their sources, from the same read: the card's copy of
+  // the game may be older than an enrichment run that has since replaced them.
+  res.json({ game: toApi(game), fields: sourcesFor(game) });
+});
+
+/**
+ * Ask every source about one game again, now, and answer with the game, its
+ * sources and what each source did. Waits for the answers: a single game takes
+ * a few seconds, which is shorter than polling a queue for it.
+ */
+libraryRouter.post("/games/:id/refresh", async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const outcome = await refreshGame(id);
+    if (!outcome) return res.status(404).json({ error: "game not found" });
+    const game = getDb().prepare("SELECT * FROM games WHERE id = ?").get(id) as GameRow;
+    res.json({ game: toApi(game), outcome, fields: sourcesFor(game) });
+  } catch (err) {
+    if (err instanceof EnrichBusyError) return res.status(409).json({ error: err.message });
+    // Express 4 doesn't catch a rejected async handler, so answer here.
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
 });

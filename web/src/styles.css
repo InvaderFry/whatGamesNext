@@ -258,6 +258,48 @@ button.btn:disabled {
   resize: vertical;
 }
 
+/* The card's Sources panel (components/GameSources.tsx). */
+.sources {
+  margin-top: 10px;
+  font-size: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.sources dl {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.sources dt {
+  color: var(--text-dim);
+}
+.sources dd {
+  margin: 0;
+  display: grid;
+  gap: 1px;
+}
+.source-value {
+  overflow-wrap: anywhere;
+}
+.source-credit {
+  color: var(--text-dim);
+}
+.sources .muted {
+  color: var(--text-dim);
+  font-style: italic;
+}
+/* A title match to a different name: worth a second look, so it shows. */
+.sources .tentative {
+  color: var(--mid);
+}
+.sources-actions {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .queue {
   list-style: none;
   margin: 0;

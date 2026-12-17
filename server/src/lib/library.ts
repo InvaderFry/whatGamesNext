@@ -5,6 +5,7 @@ import { normalizeTitle } from "./match.js";
 import { steamCoverUrl, type SteamOwnedGame } from "../sources/steam.js";
 import type { EpicGame } from "../sources/epic.js";
 import type { ImportedGame } from "./import.js";
+import { recordValue } from "./provenance.js";
 
 /**
  * Upsert helpers. A game owned on more than one store collapses into a single
@@ -154,6 +155,11 @@ export function upsertSteamGames(
     WHERE id = @id
   `);
 
+  // The sync fills a missing cover with Steam's header art (session 12 records
+  // where each cover came from; an existing one is never replaced).
+  const hasCover = db.prepare("SELECT cover_url IS NOT NULL AS has FROM games WHERE id = ?");
+  const coverStamp = { source: "steam", at: now, match: { by: "steam_appid" } } as const;
+
   const activity = db.prepare(`
     UPDATE games SET
       last_played_at = CASE WHEN last_played_at IS NULL OR last_played_at < @played THEN @played ELSE last_played_at END,
@@ -176,6 +182,7 @@ export function upsertSteamGames(
       let id: number;
       if (existing) {
         id = existing.id;
+        const hadCover = (hasCover.get(id) as { has: number }).has === 1;
         update.run({
           ...params,
           id,
@@ -185,9 +192,11 @@ export function upsertSteamGames(
           merged.push({ title: g.name, into: existing.title, store: existing.store });
         }
         updated++;
+        if (!hadCover) recordValue(id, "cover", coverStamp);
       } else {
         id = Number(insert.run({ ...params, title: g.name, norm }).lastInsertRowid);
         added++;
+        recordValue(id, "cover", coverStamp);
       }
       recordPlaytime(gameRef(id), g.playtime_forever, now);
       const seconds = g.rtime_last_played ?? 0;

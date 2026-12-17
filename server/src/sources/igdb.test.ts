@@ -109,6 +109,7 @@ describe("lookupIgdb", () => {
     respond((body) => (body.includes("where external_games.uid") ? [HADES] : []));
     const d = await lookupIgdb("Hades", 1145360);
     expect(d?.igdbId).toBe(113112);
+    expect(d?.match).toEqual({ by: "steam_appid", name: "Hades" });
     // One exact query, no title search needed.
     const queries = fetchMock.mock.calls.filter(([u]) => String(u).includes("api.igdb.com"));
     expect(queries).toHaveLength(1);
@@ -125,8 +126,9 @@ describe("lookupIgdb", () => {
     };
     respond((body) => (body.includes("where external_games.uid") ? [other] : [HADES]));
     const d = await lookupIgdb("Hades", 1145360);
-    // Fell through to the title search and found the real one.
+    // Fell through to the title search and found the real one, and says so.
     expect(d?.igdbId).toBe(113112);
+    expect(d?.match).toEqual({ by: "title", name: "Hades", similarity: 1 });
   });
 
   it("searches by title, escaping quotes", async () => {
@@ -134,6 +136,15 @@ describe("lookupIgdb", () => {
     await lookupIgdb('The "Hades" Game', null);
     const [, init] = fetchMock.mock.calls.find(([u]) => String(u).includes("api.igdb.com"))!;
     expect(init.body).toContain('search "The \\"Hades\\" Game";');
+  });
+
+  it("reports how close a title match was", async () => {
+    respond(() => [{ ...HADES, name: "Hades: Battle Out of Hell" }]);
+    const d = await lookupIgdb("Hades Battle Out of Hel", null);
+    expect(d?.match?.by).toBe("title");
+    expect(d?.match?.name).toBe("Hades: Battle Out of Hell");
+    expect(d?.match?.similarity).toBeGreaterThan(0.9);
+    expect(d?.match?.similarity).toBeLessThan(1);
   });
 
   it("returns null when nothing is a confident match", async () => {
@@ -174,6 +185,7 @@ describe("lookupIgdb for a console game", () => {
       igdbId: 9726,
     });
     expect(d?.igdbId).toBe(9726);
+    expect(d?.match).toEqual({ by: "igdb_id", name: "Resident Evil 4: Wii Edition" });
     const queries = fetchMock.mock.calls.filter(([u]) => String(u).includes("api.igdb.com"));
     expect(queries).toHaveLength(1);
   });

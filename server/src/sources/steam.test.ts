@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchStoreDetails, parseSteamDate } from "./steam.js";
+import { fetchReviewSummary, fetchStoreDetails, parseSteamDate } from "./steam.js";
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -57,9 +57,21 @@ describe("fetchStoreDetails", () => {
     expect(await fetchStoreDetails(999)).toBeNull();
   });
 
-  it("returns null when rate limited", async () => {
+  it("throws when rate limited, rather than reporting no data", async () => {
     fetchMock.mockResolvedValue(json(null, 429));
-    expect(await fetchStoreDetails(620)).toBeNull();
+    await expect(fetchStoreDetails(620)).rejects.toThrow("Steam store details 429");
+  });
+});
+
+describe("fetchReviewSummary", () => {
+  it("reports no reviews for an app that has none", async () => {
+    fetchMock.mockResolvedValue(json({ query_summary: { total_reviews: 0 } }));
+    expect(await fetchReviewSummary(620)).toEqual({ reviewPct: null, reviewCount: null });
+  });
+
+  it("throws on a server error, rather than reporting no reviews", async () => {
+    fetchMock.mockResolvedValue(json(null, 503));
+    await expect(fetchReviewSummary(620)).rejects.toThrow("Steam reviews 503");
   });
 });
 
