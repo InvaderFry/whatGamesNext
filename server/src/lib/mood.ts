@@ -1,4 +1,4 @@
-import { isMultiplayer } from "./playModes.js";
+import { gamePlayModes } from "./overrides.js";
 import type { GameRow } from "../db.js";
 import { fitsWithin, isDipFriendly, remainingHours } from "./time.js";
 
@@ -178,9 +178,11 @@ function difficultyOf(g: GameRow): number | null {
 }
 
 /**
- * Whether a game fits a mood. Every mood but Short and satisfying reads genres
- * and tags, and a game with none can't be judged, so it's left out — the same
- * as the genre filter would leave it out — rather than guessed at.
+ * Whether a game fits a mood. Every mood but Short and satisfying and Play
+ * with friends reads genres and tags, and a game with none can't be judged, so
+ * it's left out — the same as the genre filter would leave it out — rather
+ * than guessed at. Play with friends reads play modes, which you can correct
+ * on a game with no tags at all.
  */
 export function fitsMood(g: GameRow, mood: Mood, ctx: MoodContext): boolean {
   if (mood === "short") {
@@ -191,6 +193,9 @@ export function fitsMood(g: GameRow, mood: Mood, ctx: MoodContext): boolean {
       (ctx.rating == null || ctx.rating >= SATISFYING_MIN_RATING)
     );
   }
+  // Before the guard below: a play-mode correction is enough to judge by,
+  // even on a game with no genres or tags at all.
+  if (mood === "friends") return gamePlayModes(g).length > 0;
   const keys = keysOf(g);
   if (!keys.length) return false;
   const has = (words: Set<string>) => keys.some((k) => words.has(k));
@@ -214,8 +219,6 @@ export function fitsMood(g: GameRow, mood: Mood, ctx: MoodContext): boolean {
       );
     case "explore":
       return has(EXPLORE);
-    case "friends":
-      return keys.some(isMultiplayer);
     case "different": {
       // A majority, not half: "Adventure" and "Indie" sit on half of any
       // library, and a game sharing half its labels with your usual fare is a

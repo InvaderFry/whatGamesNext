@@ -104,6 +104,21 @@ export interface GameRow {
    * its exact id, and this flag keeps a refresh from taking it off.
    */
   shelf_kept: 0 | 1;
+  /**
+   * Your corrections (lib/overrides.ts, session 13). Null means "no
+   * correction": the provider value beside it is used. The provider columns
+   * keep being refreshed underneath, so clearing one shows the latest
+   * provider value. The list ones are JSON arrays, and `[]` is a correction
+   * too ("no tags", "not multiplayer").
+   */
+  hltb_main_override: number | null;
+  hltb_extra_override: number | null;
+  hltb_completionist_override: number | null;
+  release_date_override: string | null;
+  genres_override: string | null;
+  tags_override: string | null;
+  /** Play modes are read from tags and genres, so correcting them is its own list. */
+  play_modes_override: string | null;
 }
 
 let db: Database.Database | null = null;
@@ -180,7 +195,14 @@ const GAMES_DDL = `
       borrowed_at TEXT,
       shelf_source TEXT CHECK (shelf_source IS NULL OR shelf_source IN ('igdb','pasted')),
       was_borrowed INTEGER NOT NULL DEFAULT 0,
-      shelf_kept INTEGER NOT NULL DEFAULT 0
+      shelf_kept INTEGER NOT NULL DEFAULT 0,
+      hltb_main_override REAL,
+      hltb_extra_override REAL,
+      hltb_completionist_override REAL,
+      release_date_override TEXT,
+      genres_override TEXT,
+      tags_override TEXT,
+      play_modes_override TEXT
     );
 `;
 
@@ -356,6 +378,18 @@ function migrate(db: Database.Database) {
   }
   if (!cols.includes("shelf_kept")) {
     db.exec("ALTER TABLE games ADD COLUMN shelf_kept INTEGER NOT NULL DEFAULT 0");
+  }
+  // Corrections (session 13). No CHECKs to add, so plain ALTERs will do.
+  for (const col of ["hltb_main_override", "hltb_extra_override", "hltb_completionist_override"]) {
+    if (!cols.includes(col)) db.exec(`ALTER TABLE games ADD COLUMN ${col} REAL`);
+  }
+  for (const col of [
+    "release_date_override",
+    "genres_override",
+    "tags_override",
+    "play_modes_override",
+  ]) {
+    if (!cols.includes(col)) db.exec(`ALTER TABLE games ADD COLUMN ${col} TEXT`);
   }
   // A database opened by the first draft of session 12 has the table without it.
   const sourceCols = (

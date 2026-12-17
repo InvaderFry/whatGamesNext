@@ -1,4 +1,3 @@
-import { playModes } from "../lib/playModes.js";
 import { Router } from "express";
 import { exportLibrary, toLibraryCsv, toLibraryMarkdown } from "../lib/libraryExport.js";
 
@@ -33,13 +32,14 @@ libraryExportRouter.get("/library-export", (req, res) => {
   if (comparison) {
     // Allowlist what leaves the library so new personal fields stay private by default.
     const games = data.games.map(
-      ({ title, store, steam_appid, epic_app_name, release_year, tags, genres }) => ({
+      ({ title, store, steam_appid, epic_app_name, release_year, play_modes }) => ({
         title,
         store,
         steam_appid,
         epic_app_name,
         release_year,
-        tags: playModes([...tags, ...genres]),
+        // Your play-mode corrections included (lib/overrides.ts).
+        tags: play_modes,
       }),
     );
     res.set("Cache-Control", "no-store");

@@ -340,6 +340,19 @@ describe("raising the cutoff", () => {
     expect(shelfRow("Great")).toBeDefined();
   });
 
+  it("keeps a game you corrected a fact on", () => {
+    const corrected = [ratedWiiGame(7, "Corrected", 65)];
+    fill(corrected, 60);
+    // A correction is authored data, like a note (session 13).
+    getDb()
+      .prepare(`UPDATE games SET play_modes_override = '["Local Co-op"]' WHERE id = ?`)
+      .run(shelfRow("Corrected")!.id);
+    const { plan } = fill(corrected, 70);
+    expect(plan.remove).toEqual([]);
+    expect(plan.keptDespiteCutoff.map((g) => g.title)).toEqual(["Corrected"]);
+    expect(shelfRow("Corrected")).toBeDefined();
+  });
+
   it("never removes a pasted game", () => {
     importShelfTitles("Pasted Game", "wii");
     const { plan } = fill([ratedWiiGame(7, "Pasted Game", 40)], 60);

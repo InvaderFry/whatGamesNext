@@ -17,6 +17,13 @@ import { remainingHours } from "../lib/time.js";
 import { effectiveRating } from "../lib/score.js";
 import { sourcesFor } from "../lib/provenance.js";
 import { EnrichBusyError, refreshGame } from "../lib/enrich.js";
+import {
+  correctionsForApi,
+  effective,
+  OverrideError,
+  providerValues,
+  setOverrides,
+} from "../lib/overrides.js";
 
 export const libraryRouter = Router();
 
@@ -56,7 +63,9 @@ const SORT_KEYS: SortKey[] = [
   "steam_reviews",
 ];
 
-export function toApi(g: GameRow) {
+/** A game for the browser, with your corrections in place of what the sources said. */
+export function toApi(raw: GameRow) {
+  const g = effective(raw);
   return {
     ...g,
     remaining_hours: remainingHours(g),
@@ -66,6 +75,7 @@ export function toApi(g: GameRow) {
     ...feedbackForApi(g),
     effective_rating: effectiveRating(g),
     effective_difficulty: g.difficulty_override ?? g.difficulty,
+    ...correctionsForApi(g),
   };
 }
 
@@ -366,7 +376,39 @@ libraryRouter.get("/games/:id/sources", (req, res) => {
   if (!game) return res.status(404).json({ error: "game not found" });
   // The values come with their sources, from the same read: the card's copy of
   // the game may be older than an enrichment run that has since replaced them.
-  res.json({ game: toApi(game), fields: sourcesFor(game) });
+  res.json(sourcesResponse(game));
+});
+
+/**
+ * The detail view's data: the game with your corrections in place, what each
+ * source said underneath them, and who said it. One read, so the three agree.
+ */
+function sourcesResponse(game: GameRow) {
+  return { game: toApi(game), provider: providerValues(game), fields: sourcesFor(game) };
+}
+
+/**
+ * Correct a fact or clear a correction (session 13): `{ "tags": [...] }` sets
+ * one, `{ "tags": null }` clears it. Answers like GET .../sources, so the
+ * panel shows the provider value a cleared correction falls back to.
+ */
+libraryRouter.patch("/games/:id/overrides", (req, res) => {
+  const id = Number(req.params.id);
+  const db = getDb();
+  if (!db.prepare("SELECT 1 FROM games WHERE id = ?").get(id)) {
+    return res.status(404).json({ error: "game not found" });
+  }
+  const body: unknown = req.body;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return res.status(400).json({ error: "send an object of corrections" });
+  }
+  try {
+    setOverrides(id, body as Record<string, unknown>);
+  } catch (err) {
+    if (err instanceof OverrideError) return res.status(400).json({ error: err.message });
+    throw err;
+  }
+  res.json(sourcesResponse(db.prepare("SELECT * FROM games WHERE id = ?").get(id) as GameRow));
 });
 
 /**
@@ -380,7 +422,7 @@ libraryRouter.post("/games/:id/refresh", async (req, res) => {
     const outcome = await refreshGame(id);
     if (!outcome) return res.status(404).json({ error: "game not found" });
     const game = getDb().prepare("SELECT * FROM games WHERE id = ?").get(id) as GameRow;
-    res.json({ game: toApi(game), outcome, fields: sourcesFor(game) });
+    res.json({ ...sourcesResponse(game), outcome });
   } catch (err) {
     if (err instanceof EnrichBusyError) return res.status(409).json({ error: err.message });
     // Express 4 doesn't catch a rejected async handler, so answer here.

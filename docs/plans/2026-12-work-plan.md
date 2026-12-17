@@ -20,32 +20,32 @@ what should I play right now?_
 
 ## Sessions
 
-| #    | Phase                | Session                       | Status        |
-| ---- | -------------------- | ----------------------------- | ------------- |
-| 1    | 1 — Reliability      | Data safety (backup vs share) | done (PR #17) |
-| 2    | 1 — Reliability      | Scoring correctness           | done (PR #18) |
-| 3    | 1 — Reliability      | Time-budget modes             | done (PR #18) |
-| 4    | 1 — Reliability      | Enrichment polish             | done (PR #19) |
-| 5    | 2 — Recommendations  | Recommendation feedback       | done (PR #20) |
-| 6    | 2 — Recommendations  | Moods + saved presets         | done (PR #21) |
-| 7    | 3 — Continue playing | Continue-playing dashboard    | done (PR #22) |
-| 8a   | 4 — Social discovery | Borrowed shelf: foundations   | done (PR #24) |
-| 8a.1 | 4 — Social discovery | Shelf integration fixes       | done (PR #25) |
-| 8b   | 4 — Social discovery | Borrowed shelf: IGDB import   | done (PR #26) |
-| 8c   | 4 — Social discovery | Borrowed shelf: borrowing UX  | done (PR #27) |
-| 8b.1 | 4 — Social discovery | Shelf fill: worldwide dates   | done (PR #28) |
-| 8b.2 | 4 — Social discovery | Shelf fill: unrated switch    | done (PR #29) |
-| 9    | 4 — Social discovery | Co-op + library comparison    | done (PR #23) |
-| 10   | 5 — Health check     | Review and clean-up of `main` | done (PR #31) |
-| 11   | 6 — History          | Activity snapshots            | done (PR #32) |
-| 12   | 7 — Metadata trust   | Sources and last refresh      | done (PR #33) |
-| 13   | 7 — Metadata trust   | Corrections that stick        | todo          |
-| 14   | 8 — Friends, more    | Online vs local co-op         | todo          |
-| 15   | 8 — Friends, more    | Play together                 | todo          |
-| 16   | 6 — History          | History and year in review    | todo          |
-| 17   | 6 — History          | Since you were last here      | todo          |
-| 18   | 9 — Couch            | Installable and offline (PWA) | todo          |
-| 19   | 9 — Couch            | Couch-sized controls          | todo          |
+| #    | Phase                | Session                       | Status           |
+| ---- | -------------------- | ----------------------------- | ---------------- |
+| 1    | 1 — Reliability      | Data safety (backup vs share) | done (PR #17)    |
+| 2    | 1 — Reliability      | Scoring correctness           | done (PR #18)    |
+| 3    | 1 — Reliability      | Time-budget modes             | done (PR #18)    |
+| 4    | 1 — Reliability      | Enrichment polish             | done (PR #19)    |
+| 5    | 2 — Recommendations  | Recommendation feedback       | done (PR #20)    |
+| 6    | 2 — Recommendations  | Moods + saved presets         | done (PR #21)    |
+| 7    | 3 — Continue playing | Continue-playing dashboard    | done (PR #22)    |
+| 8a   | 4 — Social discovery | Borrowed shelf: foundations   | done (PR #24)    |
+| 8a.1 | 4 — Social discovery | Shelf integration fixes       | done (PR #25)    |
+| 8b   | 4 — Social discovery | Borrowed shelf: IGDB import   | done (PR #26)    |
+| 8c   | 4 — Social discovery | Borrowed shelf: borrowing UX  | done (PR #27)    |
+| 8b.1 | 4 — Social discovery | Shelf fill: worldwide dates   | done (PR #28)    |
+| 8b.2 | 4 — Social discovery | Shelf fill: unrated switch    | done (PR #29)    |
+| 9    | 4 — Social discovery | Co-op + library comparison    | done (PR #23)    |
+| 10   | 5 — Health check     | Review and clean-up of `main` | done (PR #31)    |
+| 11   | 6 — History          | Activity snapshots            | done (PR #32)    |
+| 12   | 7 — Metadata trust   | Sources and last refresh      | done (PR #33)    |
+| 13   | 7 — Metadata trust   | Corrections that stick        | done (no PR yet) |
+| 14   | 8 — Friends, more    | Online vs local co-op         | todo             |
+| 15   | 8 — Friends, more    | Play together                 | todo             |
+| 16   | 6 — History          | History and year in review    | todo             |
+| 17   | 6 — History          | Since you were last here      | todo             |
+| 18   | 9 — Couch            | Installable and offline (PWA) | todo             |
+| 19   | 9 — Couch            | Couch-sized controls          | todo             |
 
 _On 2026-12-16 the borrowed shelf (8a–8c) was put ahead of co-op and library comparison, which
 moved to 9. Notes from earlier sessions that pointed at "session 8" for library comparison now say
@@ -560,7 +560,7 @@ Ideas kept in `ROADMAP.md`, to re-plan after session 19: Steam achievements as t
 tracker imports (Backloggd, HLTB, GOG Galaxy), wishlist / buy-or-play, shelf controller and
 accessory requirements, live Steam friend lookup, Steam Deck compatibility and multiple profiles.
 Also, from the session 11–18 decisions: installing the PWA on a phone over HTTPS, and provider
-re-matching if session 13 doesn't reach it.
+re-matching ("this is the wrong game"), which session 13 left for later: overrides shipped alone.
 
 ---
 
@@ -599,6 +599,68 @@ Left for later:
   different columns. Small enough to leave.
 
 Next: session 11, activity snapshots.
+
+### Session 13 — Corrections that stick
+
+Each correctable row in a card's **ⓘ Sources** panel has **✎ Correct**: main story, main + extras
+and completionist lengths, genres, tags, play modes and release date. A correction shows above what
+the sources say ("Sources say: Action, Co-op — Steam, yesterday"), with **Clear** beside it.
+Overrides shipped; re-matching ("this is the wrong game") didn't, and is under "Later".
+
+- **Storage** (`db.ts`): seven `<field>_override` columns on `games`, beside the provider columns,
+  like `difficulty_override`. Null means no correction; for the lists (JSON text), `[]` is a
+  correction ("no tags", "single-player only"). Columns rather than a table because every
+  filter and sort reads these in SQL, and a `COALESCE` is cheaper to get right than a join in each.
+- **One place to read through** (`lib/overrides.ts`): `effective(row)` puts corrections in place
+  of provider values and `EFFECTIVE_SQL` does the same in queries. `listGames` and `listQueue`
+  return effective rows, so scoring, moods, the taste model, facets, Continue and the cards all
+  get corrections without knowing about them. The Library's length, genre and tag filters, the
+  length and release sorts, and the Stats backlog and genre figures use `EFFECTIVE_SQL`. Writers
+  (enrichment, syncs, the shelf fill, backups) keep working on the raw row, which is why
+  enrichment can't overwrite a correction: it never writes those columns.
+- **Play modes** are still read from tags and genres, unless `play_modes_override` is set, which
+  replaces them outright (`gamePlayModes`). A corrected tag list feeds the derived modes, and the
+  panel says so ("from your corrected tags"). The Friends mood, the library export (new
+  `play_modes` field, JSON and CSV) and the Friends file all read `gamePlayModes`. The web
+  comparison prefers an export's `play_modes` when it has one.
+- **Choices for a play-mode correction:** Online Co-op, Local Co-op, Online PvP, Local multiplayer
+  and MMO, plus any mode the game already has. The server only takes labels `isMultiplayer`
+  knows, so a correction is always one the filters read. Online and local are split for session 14.
+- **Difficulty** is stored, so it's worked out again (`rederiveDifficulty`) whenever a genres or
+  tags correction is set, cleared or restored, and enrichment works it out from the corrected
+  lists rather than the fetched ones.
+- **Rules:** lengths from 0.1 to 1,000 hours, rounded to 0.1 before they're checked (review of
+  #34: 0.01 used to round to 0, save, and then make the backup unrestorable); a real `YYYY-MM-DD` date from
+  1950 on (future dates allowed: announced games); lists trimmed, one entry per label however it's
+  capitalised, at most 30 (the tag cap), 60 characters each. A request with one bad field writes
+  nothing. `PATCH /api/games/:id/overrides` takes `{ field: value | null }` and answers like
+  `GET .../sources`, which now also returns `provider` (the values under any correction).
+- **Backups:** version 9 adds the seven columns to games, in JSON and CSV, as the database stores
+  them (lists as JSON text), so a restore compares field by field and restoring twice changes
+  nothing. A hand-written JSON list is accepted and tidied. They're in `AUTHORED_FILTER`, so a game
+  with only a correction is backed up, and an IGDB shelf refresh won't remove it.
+- **Play with friends** reads play modes before the "no genres or tags, can't judge" guard the
+  other moods have, so a game whose only multiplayer information is a correction counts (review
+  of #34).
+- **Copy for AI** has a Modes column (review of #34). A play-mode correction to none reads
+  "single-player" rather than blank, and the multiplayer tags it overruled are dropped from that
+  game's Tags. The export's JSON carries `play_modes_corrected` to tell the two apart; CSV doesn't.
+- **Found in the browser, not in tests:** opening the length editor crashed the page (the form
+  read a number as a play-mode list). There's a test for it now.
+
+For session 14:
+
+- Online vs local co-op can lean on corrections: `Online Co-op` and `Local Co-op` are already the
+  correction choices, so a game the stores tag only "Co-op" can be fixed by hand.
+- Anything new that reads lengths, dates, genres, tags or play modes must go through `effective`,
+  `EFFECTIVE_SQL` or `gamePlayModes`, not the raw columns.
+
+Left as it is:
+
+- A correction hides provider changes to that field until it's cleared, by design: a tag
+  correction is the whole list, not a diff against the sources.
+- Library export CSV gained a `play_modes` column.
+  Next: session 14, online vs local co-op.
 
 ### Session 12 — Metadata sources and last refresh (PR #33)
 

@@ -105,6 +105,8 @@ describe("exportLibrary", () => {
       release_year: 2020,
       genres: ["Roguelike"],
       tags: ["Action", "Co-op"],
+      play_modes: ["Co-op"],
+      play_modes_corrected: false,
       shortlist_position: 1,
       notes: "dad of boet",
     });
@@ -181,7 +183,7 @@ describe("toLibraryMarkdown", () => {
     expect(md).toContain("**Length**: HowLongToBeat");
     const row = md.split("\n").find((l) => l.startsWith("| Pipe"));
     expect(row).toBe(
-      "| Pipe \\| Dream | unplayed | 0 |  |  |  |  |  |  |  |  | line one line two |",
+      "| Pipe \\| Dream | unplayed | 0 |  |  |  |  |  |  |  |  |  | line one line two |",
     );
   });
 
@@ -190,6 +192,23 @@ describe("toLibraryMarkdown", () => {
     const picked = pickTags(tags);
     expect(picked).toHaveLength(MARKDOWN_MAX_TAGS);
     expect(picked.slice(0, 2)).toEqual(["Online Co-op", "Split Screen"]);
+  });
+
+  it("states corrected play modes, and drops the multiplayer tags they overrule", () => {
+    seed([
+      { title: "Solo", tags: ["Online Co-op", "Roguelike"] },
+      { title: "Duo", tags: ["Roguelike"] },
+      { title: "Unknown", tags: ["Roguelike"] },
+    ]);
+    getDb().exec(`UPDATE games SET play_modes_override = '[]' WHERE title = 'Solo'`);
+    getDb().exec(`UPDATE games SET play_modes_override = '["Local Co-op"]' WHERE title = 'Duo'`);
+    const md = toLibraryMarkdown(exportLibrary());
+    const row = (title: string) => md.split("\n").find((l) => l.startsWith(`| ${title} |`));
+    expect(row("Solo")).toContain("| single-player | Roguelike |");
+    expect(row("Solo")).not.toContain("Online Co-op");
+    expect(row("Duo")).toContain("| Local Co-op | Roguelike |");
+    // Never corrected and no multiplayer tags: unknown, so blank.
+    expect(row("Unknown")).toContain("|  | Roguelike |");
   });
 
   it("keeps a row on one line whatever line endings a note uses", () => {

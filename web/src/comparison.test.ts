@@ -102,3 +102,21 @@ it("reads IGDB's and Steam's long names for MMOs as multiplayer", () => {
   );
   expect(g.tags).toEqual(["Massively Multiplayer Online (MMO)", "Massively Multiplayer"]);
 });
+it("reads an export's play modes, corrections included, over its tags", () => {
+  const [corrected, older] = parseLibrary(
+    file([
+      // You corrected a store's wrong co-op tag: the play modes say single-player.
+      { ...game("Hades", 1), tags: ["Co-op"], genres: [], play_modes: [] },
+      // An export from before session 13 has only tags to go on.
+      { ...game("Portal 2", 2), tags: ["Co-op"], genres: [] },
+    ]),
+  );
+  expect(corrected.tags).toEqual([]);
+  expect(older.tags).toEqual(["Co-op"]);
+
+  const csv = [
+    "title,store,steam_appid,epic_app_name,hours_played,tags,genres,release_year,play_modes",
+    "Hades,steam,1,,0,Action; Co-op,,2020,Local Co-op",
+  ].join("\n");
+  expect(parseLibrary(csv)[0].tags).toEqual(["Local Co-op"]);
+});

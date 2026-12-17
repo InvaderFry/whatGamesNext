@@ -130,6 +130,13 @@ const FIELD_LABEL: Record<RestoreField, string> = {
   borrowed_at: "borrowed on",
   was_borrowed: "borrowed before",
   shelf_kept: "kept on the shelf",
+  hltb_main_override: "your main-story length",
+  hltb_extra_override: "your main + extras length",
+  hltb_completionist_override: "your completionist length",
+  release_date_override: "your release date",
+  genres_override: "your genres",
+  tags_override: "your tags",
+  play_modes_override: "your play modes",
 };
 
 /** Long enough to recognise a note, short enough that one game stays one line. */
@@ -149,6 +156,16 @@ function formatRestoreValue(field: RestoreField, value: string | number | null):
   if (field === "ownership") return value === "borrowed" ? "yes" : "no";
   if (field === "status_changed_at" || field === "finished_at" || field === "borrowed_at") {
     return String(value).slice(0, 10);
+  }
+  if (field.endsWith("_override") && field.startsWith("hltb_")) return `${value}h`;
+  // Corrected lists travel as the JSON the database stores.
+  if (field === "genres_override" || field === "tags_override" || field === "play_modes_override") {
+    try {
+      const items = JSON.parse(String(value)) as string[];
+      return items.length ? items.join(", ") : "none";
+    } catch {
+      return String(value);
+    }
   }
   if (field === "notes") {
     const text = String(value).replace(/\s+/g, " ");

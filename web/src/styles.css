@@ -292,6 +292,64 @@ button.btn:disabled {
 .sources .tentative {
   color: var(--mid);
 }
+/* Corrections (session 13): yours on top, what the sources say kept below it. */
+.source-override {
+  font-weight: 600;
+}
+.override-tag {
+  font-weight: normal;
+  color: var(--accent);
+}
+.source-hidden {
+  color: var(--text-dim);
+}
+/* Value above its source, as the fetched-only rows lay them out. */
+.source-provider {
+  display: grid;
+  gap: 1px;
+}
+.sources .link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 12px;
+}
+.sources .link-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.correction-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.correction-form {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+}
+.correction-form input[type="text"],
+.correction-form input[type="number"],
+.correction-form input[type="date"] {
+  width: 100%;
+  max-width: 280px;
+}
+.correction-form fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.correction-form fieldset label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
 .sources-actions {
   margin-top: 8px;
   display: flex;

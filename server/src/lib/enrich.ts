@@ -615,14 +615,23 @@ async function enrichOne(game: GameRow): Promise<EnrichOutcome> {
     // with: another write may have landed while the sources were asked, and
     // merging into a stale copy would quietly undo it.
     const before = db
-      .prepare("SELECT cover_url, genres, tags FROM games WHERE id = ?")
-      .get(game.id) as Pick<GameRow, "cover_url" | "genres" | "tags"> | undefined;
+      .prepare(
+        "SELECT cover_url, genres, tags, genres_override, tags_override FROM games WHERE id = ?",
+      )
+      .get(game.id) as
+      | Pick<GameRow, "cover_url" | "genres" | "tags" | "genres_override" | "tags_override">
+      | undefined;
     if (!before) return; // Removed from the shelf while it was being asked about.
     const storedGenres = JSON.parse(before.genres) as string[];
     const storedTags = JSON.parse(before.tags) as string[];
     const genres = merged(freshGenres, storedGenres);
     const tags = merged(freshTags, storedTags).slice(0, MAX_TAGS);
-    const difficulty = deriveDifficulty(genres, tags);
+    // From what the game says once your corrections are in place: the
+    // fetched lists underneath them don't describe it (lib/overrides.ts).
+    const difficulty = deriveDifficulty(
+      before.genres_override != null ? (JSON.parse(before.genres_override) as string[]) : genres,
+      before.tags_override != null ? (JSON.parse(before.tags_override) as string[]) : tags,
+    );
     db.prepare(
       `UPDATE games SET
       igdb_id = COALESCE(@igdbId, igdb_id),
