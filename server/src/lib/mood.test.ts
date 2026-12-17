@@ -57,7 +57,7 @@ const fits = (g: GameRow, mood: Mood, rating: number | null = null) =>
   fitsMood(g, mood, { rating, familiarity: EMPTY_FAMILIARITY });
 
 describe("moods", () => {
-  it("lists the eight moods from the plan", () => {
+  it("lists the eight moods from the plan, and Play with friends' two narrower ways", () => {
     expect(MOODS).toEqual([
       "relaxing",
       "story",
@@ -66,13 +66,24 @@ describe("moods", () => {
       "explore",
       "short",
       "friends",
+      "friends-online",
+      "friends-local",
       "different",
     ]);
   });
 
   it("can't judge a game with no genres or tags, so leaves it out of tag-based moods", () => {
     const bare = game({ difficulty: 1, hltb_main: 3 });
-    for (const mood of ["relaxing", "story", "challenging", "mindless", "explore", "friends"]) {
+    for (const mood of [
+      "relaxing",
+      "story",
+      "challenging",
+      "mindless",
+      "explore",
+      "friends",
+      "friends-online",
+      "friends-local",
+    ]) {
       expect(fits(bare, mood as Mood)).toBe(false);
     }
   });
@@ -163,6 +174,41 @@ describe("moods", () => {
     expect(fits(game({ tags: ["Online Co-Op"] }), "friends")).toBe(true);
     expect(fits(game({ tags: ["Split Screen"] }), "friends")).toBe(true);
     expect(fits(game({ tags: ["Singleplayer"] }), "friends")).toBe(false);
+  });
+
+  it("Online and On one screen take only games whose labels say so", () => {
+    const online = (tags: string[]) => fits(game({ tags }), "friends-online");
+    const local = (tags: string[]) => fits(game({ tags }), "friends-local");
+    // Split screen alone is local and never online.
+    expect(online(["Split Screen"])).toBe(false);
+    expect(local(["Split Screen"])).toBe(true);
+    // Plain co-op and multiplayer can't say which, so they stay under Any way.
+    for (const tags of [["Co-op"], ["Co-operative"], ["Multiplayer"], ["LAN Co-op"]]) {
+      expect(online(tags), tags[0]).toBe(false);
+      expect(local(tags), tags[0]).toBe(false);
+      expect(fits(game({ tags }), "friends"), tags[0]).toBe(true);
+    }
+    expect(online(["Online Co-Op"])).toBe(true);
+    expect(online(["Online PvP"])).toBe(true);
+    expect(online(["Massively Multiplayer"])).toBe(true);
+    expect(local(["Shared/Split Screen Co-op"])).toBe(true);
+    expect(local(["Local Co-Op"])).toBe(true);
+    expect(local(["Online Co-op"])).toBe(false);
+  });
+
+  it("never reads online or local from the platform", () => {
+    const wii = game({ tags: ["Co-op"], platform: "wii" } as Partial<GameRow>);
+    expect(fits(wii, "friends-local")).toBe(false);
+    expect(fits(wii, "friends-online")).toBe(false);
+  });
+
+  it("Online and On one screen follow a play-mode correction", () => {
+    const corrected = game({
+      tags: ["Co-op"],
+      play_modes_override: JSON.stringify(["Local Co-op"]),
+    } as Partial<GameRow>);
+    expect(fits(corrected, "friends-local")).toBe(true);
+    expect(fits(corrected, "friends-online")).toBe(false);
   });
 });
 

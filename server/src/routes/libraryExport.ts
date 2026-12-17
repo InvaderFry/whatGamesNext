@@ -1,5 +1,13 @@
 import { Router } from "express";
 import { exportLibrary, toLibraryCsv, toLibraryMarkdown } from "../lib/libraryExport.js";
+import { coopWays } from "../lib/playModes.js";
+
+/**
+ * The Friends file's version; web/src/comparison.ts reads it. 2 adds `coop`,
+ * the online and local co-op split, beside the labels it came from. Files
+ * without a version still load: the reader works the split out from `tags`.
+ */
+export const FRIENDS_FILE_VERSION = 2;
 
 export const libraryExportRouter = Router();
 
@@ -40,10 +48,11 @@ libraryExportRouter.get("/library-export", (req, res) => {
         release_year,
         // Your play-mode corrections included (lib/overrides.ts).
         tags: play_modes,
+        coop: coopWays(play_modes),
       }),
     );
     res.set("Cache-Control", "no-store");
-    return res.json({ kind: data.kind, games });
+    return res.json({ kind: data.kind, version: FRIENDS_FILE_VERSION, games });
   }
   if (format === "csv") return res.type("text/csv").send(toLibraryCsv(data));
   if (format === "md") return res.type("text/markdown").send(toLibraryMarkdown(data));

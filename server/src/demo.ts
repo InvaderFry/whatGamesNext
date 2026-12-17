@@ -240,7 +240,7 @@ const DEMO_GAMES: DemoGame[] = [
     main: null,
     released: "2020-05-13",
     genres: ["Action", "Shooter"],
-    tags: ["Co-op", "Mining", "Funny"],
+    tags: ["Online Co-op", "Mining", "Funny"],
   },
   {
     title: "Return of the Obra Dinn",

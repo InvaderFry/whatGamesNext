@@ -1,4 +1,5 @@
 import { getSetting } from "../lib/settings.js";
+import { isMultiplayer } from "../lib/playModes.js";
 
 export interface SteamOwnedGame {
   appid: number;
@@ -93,22 +94,15 @@ export interface SteamStoreDetails {
 const NOT_GENRES = new Set(["free to play", "early access"]);
 
 /**
- * The one slice of Steam's store categories that describes how a game plays.
- * The rest — achievements, trading cards, cloud saves, controller support —
- * would swamp the tag list with storefront features.
+ * The one slice of Steam's store categories that describes how a game plays:
+ * Single-player, and every category lib/playModes.ts reads as multiplayer.
+ * Taken from there rather than listed again here, so a label the play-mode
+ * filters understand (Shared/Split Screen, LAN PvP) can't be dropped before
+ * it reaches them. The rest — achievements, trading cards, cloud saves,
+ * controller support — would swamp the tag list with storefront features.
  */
-const PLAY_MODE_CATEGORIES = new Set([
-  "single-player",
-  "multi-player",
-  "co-op",
-  "online co-op",
-  "lan co-op",
-  "shared/split screen co-op",
-  "pvp",
-  "online pvp",
-  "shared/split screen pvp",
-  "mmo",
-]);
+const isPlayModeCategory = (c: string) =>
+  c.trim().toLowerCase() === "single-player" || isMultiplayer(c);
 
 /** "Apr 18, 2011" → "2011-04-18". Null for "Coming soon", "Q3 2026" and the like. */
 export function parseSteamDate(text: string | undefined): string | null {
@@ -152,9 +146,7 @@ export async function fetchStoreDetails(appid: number): Promise<SteamStoreDetail
   return {
     metacritic: d.metacritic?.score ?? null,
     genres: names(d.genres).filter((g) => !NOT_GENRES.has(g.toLowerCase())),
-    tags: [
-      ...new Set(names(d.categories).filter((c) => PLAY_MODE_CATEGORIES.has(c.toLowerCase()))),
-    ],
+    tags: [...new Set(names(d.categories).filter(isPlayModeCategory))],
     releaseDate: d.release_date?.coming_soon ? null : parseSteamDate(d.release_date?.date),
   };
 }

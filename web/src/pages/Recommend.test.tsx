@@ -421,6 +421,31 @@ describe("Recommend feedback", () => {
 });
 
 describe("moods", () => {
+  it("narrows Play with friends to online or one screen, under its own chip", async () => {
+    const user = userEvent.setup();
+    render(<Recommend />);
+    await screen.findByText("Hades");
+    const moods = screen.getByRole("group", { name: "Mood" });
+    expect(screen.queryByRole("group", { name: "Play with friends how" })).toBeNull();
+    await user.click(within(moods).getByRole("button", { name: "Play with friends" }));
+    const ways = screen.getByRole("group", { name: "Play with friends how" });
+    expect(within(ways).getByRole("button", { name: "Any way" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await user.click(within(ways).getByRole("button", { name: "Online" }));
+    expect(recommend.mock.calls.at(-1)![0].get("mood")).toBe("friends-online");
+    const friends = within(moods).getByRole("button", { name: "Play with friends" });
+    expect(friends).toHaveAttribute("aria-pressed", "true");
+    // Clicking the mood again keeps the way you picked.
+    await user.click(friends);
+    expect(recommend.mock.calls.at(-1)![0].get("mood")).toBe("friends-online");
+    await user.click(within(ways).getByRole("button", { name: "On one screen" }));
+    expect(recommend.mock.calls.at(-1)![0].get("mood")).toBe("friends-local");
+    await user.click(within(moods).getByRole("button", { name: "Relaxing" }));
+    expect(screen.queryByRole("group", { name: "Play with friends how" })).toBeNull();
+  });
+
   it("sends the mood you pick, one at a time, and Any clears it", async () => {
     const user = userEvent.setup();
     render(<Recommend />);

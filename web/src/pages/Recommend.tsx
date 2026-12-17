@@ -4,6 +4,8 @@ import {
   ApiError,
   difficultyLabel,
   DEFAULT_WEIGHTS,
+  FRIENDS_WAYS,
+  isFriendsMood,
   MOOD_LABELS,
   PLATFORM_FILTERS,
   WEIGHT_LABELS,
@@ -403,17 +405,36 @@ export default function Recommend() {
         >
           Any mood
         </button>
-        {MOOD_LABELS.map(([key, label]) => (
-          <button
-            key={key}
-            className={mood === key ? "active" : ""}
-            aria-pressed={mood === key}
-            onClick={() => setMood(key)}
-          >
-            {label}
-          </button>
-        ))}
+        {MOOD_LABELS.filter(([key]) => !key.startsWith("friends-")).map(([key, label]) => {
+          // Play with friends stays lit while one of its narrower ways is on.
+          const on = key === "friends" ? isFriendsMood(mood) : mood === key;
+          return (
+            <button
+              key={key}
+              className={on ? "active" : ""}
+              aria-pressed={on}
+              // Clicking it again keeps the way you picked.
+              onClick={() => setMood(key === "friends" && on ? mood : key)}
+            >
+              {label}
+            </button>
+          );
+        })}
       </div>
+      {isFriendsMood(mood) && (
+        <div className="mood-chips friends-ways" role="group" aria-label="Play with friends how">
+          {FRIENDS_WAYS.map(([key, label]) => (
+            <button
+              key={key}
+              className={mood === key ? "active" : ""}
+              aria-pressed={mood === key}
+              onClick={() => setMood(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Shown once there's a shelf. Without one every game is a PC game you
           own, and both controls would do nothing. */}
@@ -612,6 +633,12 @@ export default function Recommend() {
               <br />
               {mood === "short" ? (
                 "Look for games with a time estimate and six hours or less left."
+              ) : mood === "friends-online" || mood === "friends-local" ? (
+                <>
+                  Only games whose tags say {mood === "friends-online" ? "online" : "one screen"}{" "}
+                  fit; plain Co-op or Multiplayer doesn&rsquo;t. Try <b>Any way</b>, or correct a
+                  game&rsquo;s play modes from its <b>ⓘ Sources</b>.
+                </>
               ) : (
                 <>
                   Try another mode or mood. Games with no genres or tags yet can&rsquo;t be matched
