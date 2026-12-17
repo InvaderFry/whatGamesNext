@@ -43,7 +43,7 @@ what should I play right now?_
 | 14   | 8 — Friends, more    | Online vs local co-op         | done (PR #35) |
 | 15   | 8 — Friends, more    | Play together                 | done (PR #36) |
 | 16   | 6 — History          | History and year in review    | done (PR #37) |
-| 17   | 6 — History          | Since you were last here      | done          |
+| 17   | 6 — History          | Since you were last here      | done (PR #38) |
 | 18   | 9 — Couch            | Installable and offline (PWA) | todo          |
 | 19   | 9 — Couch            | Couch-sized controls          | todo          |
 
@@ -600,7 +600,7 @@ Left for later:
 
 Next: session 11, activity snapshots.
 
-### Session 17 — Since you were last here
+### Session 17 — Since you were last here (PR #38)
 
 A recap above the page when the app opens after a gap.
 
