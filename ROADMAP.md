@@ -188,7 +188,7 @@ For context on what's been touched, and so nothing gets built twice.
 | S13   | Corrections that stick: lengths, date, genres, tags and play modes, in backups        | PR #34               |
 | S14   | Online vs local co-op: Friends filters, Play with friends ways, skipped-match reasons | PR #35               |
 | S15   | Play together: online games you both own, local games you have, ranked in the tab     | PR #36               |
-| S16   | History week by week, and a year in review on Stats                                   | this branch          |
+| S16   | History week by week, and a year in review on Stats                                   | PR #37               |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 
