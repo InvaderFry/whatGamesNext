@@ -14,6 +14,7 @@ import {
   type SyncResult,
   type SyncStatus,
 } from "../api";
+import RecapSettings from "../components/RecapSettings";
 import ShelfPanel from "../components/ShelfPanel";
 import { shortDate } from "../historyFormat";
 
@@ -539,6 +540,8 @@ export default function Settings() {
           </p>
         )}
       </div>
+
+      <RecapSettings />
 
       <div className="settings-card">
         <h3>API keys</h3>

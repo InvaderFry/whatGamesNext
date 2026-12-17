@@ -418,6 +418,26 @@ export interface HistoryWeek {
   abandoned: HistoryMark[];
 }
 
+/** Since you were last here (server lib/recap.ts). */
+export interface Recap {
+  /** The visit it recaps from. */
+  since: string;
+  minutes: number;
+  gamesPlayed: number;
+  played: { game_id: number | null; title: string; platform: Platform; minutes: number }[];
+  finished: { id: number; title: string; platform: Platform; finished_at: string }[];
+  stalled: { id: number; title: string; last_played_at: string; days: number } | null;
+  pick: { id: number; title: string; reason: string } | null;
+}
+
+/** Days away before a recap shows; 0 is off. */
+export type RecapGap = 0 | 3 | 7 | 14;
+
+export interface RecapSettings {
+  gapDays: RecapGap;
+  lastVisit: string | null;
+}
+
 export interface HistoryPage {
   since: string | null;
   weeks: HistoryWeek[];
@@ -843,6 +863,16 @@ export const api = {
   /** No year: the server's own, which is how it files entries (UTC). */
   yearInReview: (year: number | null, signal?: AbortSignal) =>
     request<YearInReview>(`/api/stats/year${year == null ? "" : `?year=${year}`}`, { signal }),
+  /** The app opened: a recap if one is due, recorded as shown on the server. */
+  openRecap: () => request<{ recap: Recap | null }>("/api/recap/open", { method: "POST" }),
+  dismissRecap: () => request<RecapSettings>("/api/recap/dismiss", { method: "POST" }),
+  recapSettings: () => request<RecapSettings>("/api/recap/settings"),
+  saveRecapSettings: (gapDays: RecapGap) =>
+    request<RecapSettings>("/api/recap/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ gapDays }),
+    }),
   settings: () => request<SettingsMap>("/api/settings"),
   saveSettings: (patch: Partial<Record<keyof SettingsMap, string | null>>) =>
     request<SettingsMap>("/api/settings", {

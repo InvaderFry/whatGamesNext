@@ -1431,3 +1431,45 @@ button.btn:disabled {
   /* Narrower than the page's tiles, so a phone shows two across, not a column of four. */
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
 }
+
+/* Since you were last here (session 17): above the page, so it's the first
+   thing on screen after a gap, and outlined in the accent so it doesn't read
+   as part of whichever page is under it. */
+.recap {
+  border-color: var(--accent);
+  margin-bottom: 20px;
+}
+.recap h2 {
+  margin: 0 0 2px;
+  font-size: 18px;
+}
+.recap .recap-line {
+  margin: 12px 0 0;
+}
+.recap .recap-line h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.recap .recap-line p {
+  margin: 0;
+}
+.recap .link-button {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+}
+.recap .recap-actions {
+  margin-top: 14px;
+}
+.recap .hint {
+  color: var(--text-dim);
+  font-size: 13px;
+  margin: 4px 0 0;
+}

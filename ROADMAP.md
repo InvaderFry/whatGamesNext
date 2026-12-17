@@ -119,11 +119,8 @@ couch-sized rethink of the controls, which is a design job rather than a CSS one
 
 ### 7. Weekly digest
 
-**Has a design problem worth resolving before writing code.** A scheduled "your pick of the week"
-assumes something is running to fire it, but this is a local tool people start when they want it —
-there's no daemon, and a desktop notification needs the browser open. Options are a real background
-service, an email send from a machine that _is_ always on, or reframing it as "here's what you missed"
-shown on next launch. The third is the only one that doesn't change what this app _is_.
+Shipped as _Since you were last here_ (session 17): the "shown on next launch" option, since nothing
+runs in the background. Email or a background service stay out, for the reasons the item gave.
 
 ### 8. Multiple profiles
 
@@ -189,6 +186,7 @@ For context on what's been touched, and so nothing gets built twice.
 | S14   | Online vs local co-op: Friends filters, Play with friends ways, skipped-match reasons | PR #35               |
 | S15   | Play together: online games you both own, local games you have, ranked in the tab     | PR #36               |
 | S16   | History week by week, and a year in review on Stats                                   | PR #37               |
+| S17   | Since you were last here: a recap on launch after a gap, recorded on the server       | session 17           |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 

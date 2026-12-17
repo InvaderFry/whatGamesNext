@@ -13,6 +13,7 @@ import { RESTORE_LIMIT_MB } from "./lib/backup.js";
 import { libraryExportRouter } from "./routes/libraryExport.js";
 import { presetsRouter } from "./routes/presets.js";
 import { shelfRouter } from "./routes/shelf.js";
+import { recapRouter } from "./routes/recap.js";
 
 export function createApp(): express.Express {
   const app = express();
@@ -37,6 +38,7 @@ export function createApp(): express.Express {
   app.use("/api", libraryExportRouter);
   app.use("/api", presetsRouter);
   app.use("/api", shelfRouter);
+  app.use("/api", recapRouter);
 
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
 

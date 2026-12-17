@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { api, type Recap } from "./api";
+import RecapCard from "./components/RecapCard";
 import Continue from "./pages/Continue";
 import Friends from "./pages/Friends";
 import History from "./pages/History";
@@ -36,6 +38,26 @@ export default function App() {
 
   // Without the tab in the URL, a bookmarked Library view would still open on
   // the Recommend page and drop its filters.
+  // Since you were last here (session 17). Asked once per page load: the
+  // server records it as shown when it answers, so the ref keeps React's
+  // development double-run of effects from asking twice and getting nothing
+  // the second time. A failure just means no recap.
+  const [recap, setRecap] = useState<Recap | null>(null);
+  const askedForRecap = useRef(false);
+  useEffect(() => {
+    if (askedForRecap.current) return;
+    askedForRecap.current = true;
+    api
+      .openRecap()
+      .then((r) => setRecap(r.recap))
+      .catch(() => {});
+  }, []);
+
+  function dismissRecap() {
+    setRecap(null);
+    void api.dismissRecap().catch(() => {});
+  }
+
   useEffect(() => {
     writeUrl({ view: page === DEFAULT_PAGE ? null : page });
   }, [page]);
@@ -62,6 +84,16 @@ export default function App() {
         </nav>
       </header>
       <main>
+        {recap && (
+          <RecapCard
+            recap={recap}
+            onDismiss={dismissRecap}
+            onOpen={(target) => {
+              dismissRecap();
+              setPage(target);
+            }}
+          />
+        )}
         {page === "recommend" && <Recommend />}
         {page === "continue" && <Continue />}
         {page === "shortlist" && <Shortlist />}

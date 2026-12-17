@@ -63,6 +63,8 @@ const SHORT_MODES = ["tonight", "quick-wins"];
 // short end — "I've got half an hour" — is reachable without making the long
 // end a 200-position crawl. Above 2h it's the same 2h steps as before.
 const BUDGET_STOPS = [0.5, 1, ...Array.from({ length: 50 }, (_, i) => (i + 1) * 2)];
+// The recap's tonight's pick ranks with this budget too (server lib/recap.ts),
+// so it's the first card here; change both together.
 const DEFAULT_BUDGET_INDEX = BUDGET_STOPS.indexOf(20);
 
 // Play for is one sitting. Past 8h nobody is asking "what fits right now", and
