@@ -20,28 +20,41 @@ what should I play right now?_
 
 ## Sessions
 
-| #    | Phase                    | Session                       | Status        |
-| ---- | ------------------------ | ----------------------------- | ------------- |
-| 1    | 1 — Reliability          | Data safety (backup vs share) | done (PR #17) |
-| 2    | 1 — Reliability          | Scoring correctness           | done (PR #18) |
-| 3    | 1 — Reliability          | Time-budget modes             | done (PR #18) |
-| 4    | 1 — Reliability          | Enrichment polish             | done (PR #19) |
-| 5    | 2 — Recommendations      | Recommendation feedback       | done (PR #20) |
-| 6    | 2 — Recommendations      | Moods + saved presets         | done (PR #21) |
-| 7    | 3 — Continue playing     | Continue-playing dashboard    | done (PR #22) |
-| 8a   | 4 — Social discovery     | Borrowed shelf: foundations   | done (PR #24) |
-| 8a.1 | 4 — Social discovery     | Shelf integration fixes       | done (PR #25) |
-| 8b   | 4 — Social discovery     | Borrowed shelf: IGDB import   | done (PR #26) |
-| 8c   | 4 — Social discovery     | Borrowed shelf: borrowing UX  | done (PR #27) |
-| 8b.1 | 4 — Social discovery     | Shelf fill: worldwide dates   | done (PR #28) |
-| 8b.2 | 4 — Social discovery     | Shelf fill: unrated switch    | done (PR #29) |
-| 9    | 4 — Social discovery     | Co-op + library comparison    | done (PR #23) |
-| 10+  | 5–7 — Expansion / review | Re-plan when we get here      | later         |
+| #    | Phase                | Session                       | Status        |
+| ---- | -------------------- | ----------------------------- | ------------- |
+| 1    | 1 — Reliability      | Data safety (backup vs share) | done (PR #17) |
+| 2    | 1 — Reliability      | Scoring correctness           | done (PR #18) |
+| 3    | 1 — Reliability      | Time-budget modes             | done (PR #18) |
+| 4    | 1 — Reliability      | Enrichment polish             | done (PR #19) |
+| 5    | 2 — Recommendations  | Recommendation feedback       | done (PR #20) |
+| 6    | 2 — Recommendations  | Moods + saved presets         | done (PR #21) |
+| 7    | 3 — Continue playing | Continue-playing dashboard    | done (PR #22) |
+| 8a   | 4 — Social discovery | Borrowed shelf: foundations   | done (PR #24) |
+| 8a.1 | 4 — Social discovery | Shelf integration fixes       | done (PR #25) |
+| 8b   | 4 — Social discovery | Borrowed shelf: IGDB import   | done (PR #26) |
+| 8c   | 4 — Social discovery | Borrowed shelf: borrowing UX  | done (PR #27) |
+| 8b.1 | 4 — Social discovery | Shelf fill: worldwide dates   | done (PR #28) |
+| 8b.2 | 4 — Social discovery | Shelf fill: unrated switch    | done (PR #29) |
+| 9    | 4 — Social discovery | Co-op + library comparison    | done (PR #23) |
+| 10   | 5 — Health check     | Review and clean-up of `main` | todo          |
+| 11   | 6 — History          | Activity snapshots            | todo          |
+| 12   | 7 — Metadata trust   | Sources and last refresh      | todo          |
+| 13   | 7 — Metadata trust   | Corrections that stick        | todo          |
+| 14   | 8 — Friends, more    | Online vs local co-op         | todo          |
+| 15   | 8 — Friends, more    | Play together                 | todo          |
+| 16   | 6 — History          | History and year in review    | todo          |
+| 17   | 6 — History          | Since you were last here      | todo          |
+| 18   | 9 — Couch            | Installable and offline (PWA) | todo          |
+| 19   | 9 — Couch            | Couch-sized controls          | todo          |
 
 _On 2026-12-16 the borrowed shelf (8a–8c) was put ahead of co-op and library comparison, which
 moved to 9. Notes from earlier sessions that pointed at "session 8" for library comparison now say
 session 9. Session 9 had already been built in parallel and merged first (PR #23), so the next
 session is 8b._
+
+_Also on 2026-12-16, with every row up to 9 done, the old "10+" placeholder was re-planned into
+sessions 10–19 (see "Re-plan, 2026-12-16" under "Decisions made"). Phase numbers were reassigned
+then, so they no longer match the old 5–7 labels. The next session is 10._
 
 ## Decisions made
 
@@ -62,6 +75,27 @@ session is 8b._
   the owner plays on a Wii, which runs both; each game still records its own console. There's one
   shelf, called the borrowed shelf, and the friend's name is never stored in the repository.
   Physical retail discs only, US/North American titles.
+- **Re-plan, 2026-12-16** (sessions 10–19). The owner picked, in no particular order: more for
+  friends and co-op, metadata they can trust, and history with a recap. A PWA with couch-sized
+  controls comes after those. The order below is mine and has reasons:
+  - **A health check first.** Eight sessions on the borrowed shelf (8a–8c, plus 8a.1, 8b.1 and
+    8b.2) added a lot of surface, and the suite has more than doubled since the external review
+    (357 → 767 tests). Paying that down before building more is cheaper now than later.
+  - **Snapshots early, their pages late.** Cumulative playtime can't rebuild the past, so history
+    only exists from the day recording starts. Start recording in session 11 so that by session 16
+    there's real data to show.
+  - **Metadata trust before more friends features.** Co-op filters and Play together depend on
+    tags and play modes being right; session 9's notes already pointed this way.
+  - **The PWA last.** It's the most self-contained work and doesn't change what the app knows.
+- **After review of the re-plan (PR #30), 2026-12-17:** _Play together_ splits by mode: online needs
+  both to own the game, local needs only the owner's copy (borrowed or borrowable discs count,
+  labelled). The PWA supports the host machine only; installing it on a phone over HTTPS is later.
+  Activity events go in JSON backups. Session briefs 11–19 now carry the rules the review asked
+  for.
+- **Not in this round** (left in `ROADMAP.md` as ideas): Steam achievements, tracker imports,
+  wishlist / buy-or-play, shelf accessory requirements, live Steam friend lookup, Steam Deck
+  compatibility and multiple profiles. Deck and profiles stay out because the owner has no Deck and
+  the app has one user.
 
 ---
 
@@ -328,17 +362,205 @@ Co-op/multiplayer filtering from the tags already stored. Then load a friend's _
 find shared games without importing their data. Needs stable game identifiers in the export (session
 1 is a good moment to add them) and careful handling of ambiguous title matches.
 
-### 10+. Later phases (re-plan before starting)
+### 10. Health check — review and clean-up of `main`
 
-- **4 — Social discovery, more:** recommend a game you and a friend both own; split co-op into
-  online and local (Steam's _Online Co-op_ and _Shared/Split Screen Co-op_ tags already tell
-  them apart, where a game has them); explain each skipped comparison match.
-- **5 — Library expansion:** tracker imports, Steam Deck compatibility, metadata correction and
-  confidence (show sources, last refresh, allow corrections).
-- **6 — Long-term engagement:** activity snapshots (needed because cumulative playtime can't
-  rebuild the past), history and annual review, on-launch weekly recap, achievements as supporting
-  evidence.
-- **7 — Optional:** wishlist / "buy or play" comparison, PWA, multiple profiles.
+A review pass over `main` as it stands, the way the external review that started this plan looked
+at `8075f0d`. Fix what it finds; don't add features.
+
+- Read through the shelf code (`lib/shelf.ts`, `lib/shelfIgdb.ts`, the shelf parts of
+  `lib/library.ts`, `lib/backup.ts` and the Library and Settings pages) for duplication, dead
+  branches and rules written in more than one place. The `ownership` rules in particular (what's
+  recommended, counted and exported) should each live in one helper. Those callers deliberately
+  include different sets of games, so **pin the current behaviour first**: add tests for what
+  Recommend, Stats and the exports include for each ownership state, then consolidate.
+- Look for slow tests and fixtures that have drifted from the schema.
+- Check `README.md` and `ROADMAP.md` still describe the app as it is.
+- Keep it bounded: one PR, no schema changes. Write a short list of anything left for later in the
+  session notes rather than fixing it all.
+
+Done when CI is green, nothing visible to the user has changed (unless it was a bug) and the
+session notes list what was cleaned and what was left.
+
+### 11. Activity snapshots
+
+Record what changes between syncs so history can be shown later. Nothing user-facing beyond a line
+in Settings saying recording is on and since when. Sessions 16 and 17 can only report totals as
+trustworthy as the rules below, so settle them here, while the schema is easy to change.
+
+- **What an event is.** A new `activity` table. Steam reports lifetime playtime, so the first time a
+  game is seen after recording starts is a **baseline**, not an event: it records the counter and
+  no hours. After that, a sync that sees a higher counter records the difference, dated when the
+  sync **observed** it (a sync after a week away puts the whole week on that day, and session 16
+  labels it that way). Status changes (by hand or by the sync's automatic promotion to Playing) and
+  progress changes are events too, with what they changed from and to.
+- **Odd counters.** A counter lower than the last one (refunds, family sharing, a bad response)
+  records nothing and becomes the new baseline. A finish date set by hand in the past keeps the
+  date it was observed and carries the finish date the owner gave; session 16 counts finishes by
+  `finished_at`, the same field Stats already uses.
+- **Atomic.** Each event is written in the same transaction as the game update that caused it
+  (the sync already runs in one, `lib/library.ts`).
+- **Surviving the game row.** A shelf removal deletes the `games` row (`removeFromShelf` in
+  `lib/shelf.ts`). Events copy the title and platform and don't cascade, so a returned and removed
+  borrowed game keeps its history. Borrowable shelf games aren't recorded; borrowed ones are.
+- **Backups.** Events aren't re-derivable, so they go in the JSON backup (a new backup version).
+  Each has a stable key, so restoring the same backup twice doesn't double the history. CSV
+  backups leave them out and say so.
+- Written by the sync and by the status and progress routes; there's no background job.
+
+Done when tests show: a first sync leaves baselines only; a repeat sync with no changes leaves
+nothing; a higher counter leaves one event with the right difference; a lower counter leaves none
+and resets the baseline; a status change by hand leaves one; removing a borrowed game keeps its
+events; and restoring the same backup twice leaves the history unchanged.
+
+### 12. Metadata trust — sources and last refresh
+
+Show where each fact on a game came from and how old it is, so a wrong tag or time can be traced.
+The labels must describe the values actually shown, which takes care because enrichment merges and
+keeps data (`lib/enrich.ts`): genres and tags are the union of IGDB, Steam and RAWG, and a
+partial refresh keeps what was stored.
+
+- Record, per game and field group (ratings, HLTB times, genres and tags, play modes, release date,
+  cover), **every source that contributed** and when each last answered. A small table keyed by
+  game, group and source, not new columns on `games`.
+- **Only a source that answered moves its timestamp.** A refresh that failed or kept the old value
+  leaves the old date in place, so "kept from 3 months ago" shows as that.
+- Merged groups name all their sources ("IGDB + Steam"). Data stored before tracking starts shows
+  as "source unknown" until a refresh replaces it; nothing is back-filled by guessing.
+- Show it on the game's detail view: "HLTB, 3 weeks ago", "IGDB, matched by title". Show match
+  confidence where a game was matched by title rather than store id, and let the owner re-run
+  enrichment for one game.
+
+Done when every enriched field on a game's detail view says where it came from and when; a test
+shows a failed IGDB refresh leaves IGDB's date unchanged; and an old row shows "source unknown".
+
+### 13. Metadata trust — corrections that stick
+
+Let the owner fix a wrong fact and keep it fixed. `difficulty_override` is the existing pattern.
+
+- Overrides for HLTB times, genres and tags, play modes and release date. Provider values keep
+  being refreshed underneath; the override is stored beside them, not over them.
+- Enrichment never overwrites an override; the detail view shows the override and the provider
+  value it hides, with a way to clear it. **Clearing shows the latest provider value**, not the one
+  from when the override was set.
+- **If the session grows, ship overrides first.** "This is the wrong game" (re-matching against IGDB,
+  HLTB or RAWG) has its own identity and stale-data rules, so it's a stretch goal: if it ships,
+  list exactly which provider fields a rematch replaces and which it keeps. Otherwise it goes under
+  "Later".
+- Overrides are authored data, so they go in backups (new backup version) and in the refresh
+  protection for shelf games.
+
+Done when a corrected tag survives a full re-enrichment and a backup round trip, the co-op filters
+pick it up, and clearing it after a refresh shows the refreshed provider value (each tested).
+
+### 14. Friends, more — online vs local co-op
+
+Split co-op into online and local wherever the data can tell them apart.
+
+- Steam's _Online Co-op_ and _Shared/Split Screen Co-op_ categories already carry this for many
+  games. Add the split to `lib/playModes.ts`, the Friends filters and the Play with friends mood;
+  keep plain "Co-op" for games where only that is known. Never guess local or online from the
+  platform.
+- IGDB's query (`sources/igdb.ts`) reads only the generic `game_modes`. Its per-platform
+  `multiplayer_modes` (online and offline co-op) would cover Wii and GameCube, but coverage is
+  unknown: prove it with recorded fixtures before relying on it, and fall back to generic Co-op.
+- The comparison file gains the split (a new comparison export version; older files still load).
+- **Explain skipped comparison matches.** Each skipped candidate says why: an ambiguous title (with
+  the candidates) or a store id conflict. Games that are simply in one library and not the other
+  aren't "skipped" and stay out of that list.
+
+Done when a game tagged only for split-screen doesn't show under online co-op, a game with only
+generic co-op data stays under plain Co-op, and every skipped comparison row has a reason.
+
+### 15. Friends, more — Play together
+
+Suggest what the owner and a friend could play together, from a loaded comparison file.
+
+- **Which games qualify** (decided 2026-12-17): **online** co-op or multiplayer needs both to own the
+  game, so it lists the intersection of the two libraries. **Local** co-op needs one copy, so it
+  lists local co-op games the owner can play at home: their own and borrowed discs, plus
+  borrowable discs labelled _borrow first_. A friend's export never contains shelf games, so
+  shelf discs only ever qualify through the local list.
+- **Where scoring happens.** Recommend scores on the server and cuts the list to a page
+  (`routes/recommend.ts`). Play together needs the whole eligible set: the browser asks for the
+  owner's multiplayer candidates scored by the existing ranking, without the page cap, then
+  intersects with the friend's file and sorts locally. Nothing derived from the friend's file is
+  sent to the server, and nothing about the friend is stored.
+- **Match confidence shows.** A title-only match from session 9's comparison stays visibly
+  _tentative_; ambiguous matches aren't listed.
+- Uses session 14's online and local split.
+
+Done when tests show: a shared online game ranked below the normal recommendation page still
+appears; an ambiguous title match doesn't; a borrowable local co-op disc appears labelled
+_borrow first_; and no request to the server carries anything from the friend's file.
+
+### 16. History and year in review
+
+The first pages that read session 11's snapshots.
+
+- A History view: what was played, started, finished and abandoned, week by week. Hours are
+  labelled by the sync that observed them ("between 3 and 10 Dec"), since that's all the
+  snapshots know (session 11).
+- Finishes count by `finished_at`, as Stats already does, so the two pages never disagree.
+- A year in review on Stats: hours, games finished, most played, genres, longest backlog game
+  finally finished. It says plainly when data only starts partway through the year.
+
+Done when a year with snapshots shows a review whose totals match the snapshots, and a year without
+any says so instead of showing zeros.
+
+### 17. Since you were last here
+
+The weekly digest idea from `ROADMAP.md`, reframed as something shown on launch, because the app
+doesn't run in the background.
+
+- On opening the app after a gap (a week by default), show a short recap: what was played since,
+  what was finished, a game that's been stalled, and tonight's top pick.
+- **A visit** is recorded on the server (the app may be opened in several tabs or on more than one
+  device), as the time the recap was last shown or dismissed. Opening a second tab within the gap
+  doesn't show it again.
+- Dismissing it is stored, so a reload doesn't bring it back. It can be turned off in Settings.
+
+Done when the recap appears after a gap, not within one, not again after dismissing and reloading,
+and never on a first run with no history.
+
+### 18. Couch — installable and offline (PWA)
+
+The PWA half of `ROADMAP.md` item 6. The responsive layout already exists.
+
+- **Supported setup: the host machine** (decided 2026-12-17). A service worker needs a secure
+  context; `localhost` is one, but a phone reaching the host's network address over plain HTTP
+  isn't, so it can't install or work offline. Phone installation is a later item. `README.md`
+  lists the HTTPS options (Tailscale serve, mkcert, a reverse proxy) without supporting one, and
+  the server still binds to `127.0.0.1` by default.
+- A web app manifest, a service worker and an install prompt.
+- **Offline scope.** The service worker caches the app shell and the last successful read-only
+  responses for the Library, Continue and Recommend views (with the query that produced them).
+  Nothing that writes is queued. Offline, a banner says so and shows the cached data's age
+  ("Library from 2 hours ago"); syncs and enrichment say they need the server. Settings has a
+  _Clear offline data_ button.
+
+Done when the app installs in Chromium on the host and, with the server stopped, shows the last
+library and the last recommendations with their age, and _Clear offline data_ empties the cache.
+
+### 19. Couch — couch-sized controls
+
+A design pass for picking a game from a sofa on a phone or tablet: bigger targets, fewer controls
+on screen, the mood and time budget first.
+
+- Start with a short design note in the session notes, with screenshots at 390px and tablet width,
+  before changing CSS.
+- No new features; this is layout and interaction.
+
+Done when one flow works at 390px and at tablet width (Playwright in Chromium): choose a mood and a
+time budget, open a recommendation, then go to Continue and resume a game, with every target at
+least 44px and no horizontal scrolling.
+
+### Later (not planned)
+
+Ideas kept in `ROADMAP.md`, to re-plan after session 19: Steam achievements as taste evidence,
+tracker imports (Backloggd, HLTB, GOG Galaxy), wishlist / buy-or-play, shelf controller and
+accessory requirements, live Steam friend lookup, Steam Deck compatibility and multiple profiles.
+Also, from the session 11–18 decisions: installing the PWA on a phone over HTTPS, and provider
+re-matching if session 13 doesn't reach it.
 
 ---
 
