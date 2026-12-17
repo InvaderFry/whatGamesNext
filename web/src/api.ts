@@ -481,6 +481,39 @@ export class ApiError extends Error {
   }
 }
 
+/** Where an enriched value came from (server/src/lib/provenance.ts). */
+export type MetadataSource = "igdb" | "steam" | "rawg" | "hltb" | "demo" | "unknown";
+export type MetadataField =
+  | "igdb_rating"
+  | "metacritic"
+  | "steam_reviews"
+  | "rawg_rating"
+  | "hltb"
+  | "release_date"
+  | "cover"
+  | "genres"
+  | "tags"
+  | "play_modes";
+
+export interface SourceEntry {
+  source: MetadataSource;
+  /** Null only for "unknown": stored before sources were tracked. */
+  answered_at: string | null;
+  /** How the source found the game: an exact id, or a guess by title. */
+  matched_by: "igdb_id" | "steam_appid" | "igdb_link" | "title" | null;
+  matched_name: string | null;
+  /** 0–1, title matches only. */
+  match_similarity: number | null;
+}
+
+export type GameSources = Record<MetadataField, { has_value: boolean; sources: SourceEntry[] }>;
+
+export interface RefreshOutcome {
+  finished: boolean;
+  answered: MetadataSource[];
+  failed: { source: MetadataSource; message: string }[];
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   const body = await res.json().catch(() => ({}));
@@ -526,6 +559,14 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     }),
+  gameSources: (id: number) =>
+    request<{ game_id: number; fields: GameSources }>(`/api/games/${id}/sources`),
+  /** Asks every source about one game again; resolves once they've answered. */
+  refreshGame: (id: number) =>
+    request<{ game: Game; outcome: RefreshOutcome; fields: GameSources }>(
+      `/api/games/${id}/refresh`,
+      { method: "POST" },
+    ),
   continuing: (signal?: AbortSignal) =>
     request<{ games: ContinuingGame[] }>("/api/continue", { signal }),
   queue: () => request<{ games: Game[] }>("/api/queue"),

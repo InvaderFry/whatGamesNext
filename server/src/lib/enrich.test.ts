@@ -37,7 +37,9 @@ const {
   refreshAll,
   cancelEnrichment,
   startLengthsRetry,
+  refreshGame,
 } = await import("./enrich.js");
+const { sourcesFor } = await import("./provenance.js");
 
 function seed(games: Partial<GameRow>[]) {
   const insert = getDb().prepare(`
@@ -820,5 +822,243 @@ describe("retrying missing lengths on their own", () => {
     await vi.runAllTimersAsync();
     expect(getLastRun()).toMatchObject({ kind: "lengths", cancelled: true });
     expect(lookupHltb.mock.calls.length).toBeLessThan(12);
+  });
+});
+
+describe("where each value came from", () => {
+  const T1 = new Date("2026-09-01T12:00:00Z");
+  const T2 = new Date("2026-12-01T12:00:00Z");
+  const IGDB_BY_TITLE = {
+    ...HADES_IGDB,
+    match: { by: "title" as const, name: "Hades", similarity: 1 },
+  };
+  const sourcesOf = (title: string) => sourcesFor(row(title));
+  const names = (title: string, field: keyof ReturnType<typeof sourcesOf>) =>
+    sourcesOf(title)[field].sources.map((s) => s.source);
+
+  it("names each source, when it answered and how it found the game", async () => {
+    useIgdb();
+    vi.setSystemTime(T1);
+    seed([{ title: "Hades", steam_appid: 1145360 }]);
+    lookupIgdb.mockResolvedValue(IGDB_BY_TITLE);
+    lookupHltb.mockResolvedValue({
+      main: 21,
+      extra: 44,
+      completionist: 96,
+      match: { by: "title", name: "Hades", similarity: 1 },
+    });
+    fetchReviewSummary.mockResolvedValue({ reviewPct: 98, reviewCount: 250000 });
+    fetchStoreDetails.mockResolvedValue({
+      metacritic: 93,
+      genres: ["Action"],
+      tags: ["Single-player"],
+      releaseDate: null,
+    });
+
+    await runQueue();
+
+    const s = sourcesOf("Hades");
+    expect(s.igdb_rating.sources).toEqual([
+      {
+        source: "igdb",
+        answered_at: T1.toISOString(),
+        matched_by: "title",
+        matched_name: "Hades",
+        match_similarity: 1,
+      },
+    ]);
+    expect(s.hltb.sources[0]).toMatchObject({ source: "hltb", matched_by: "title" });
+    expect(s.metacritic.sources[0]).toMatchObject({ source: "steam", matched_by: "steam_appid" });
+    expect(s.steam_reviews.sources[0].source).toBe("steam");
+    expect(s.release_date.sources[0].source).toBe("igdb");
+    expect(s.cover.sources[0].source).toBe("steam");
+    // Merged lists name every source with an entry in them.
+    expect(names("Hades", "genres").sort()).toEqual(["igdb", "steam"]);
+    expect(names("Hades", "tags").sort()).toEqual(["igdb", "steam"]);
+    // Nothing multiplayer about Hades.
+    expect(s.play_modes).toEqual({ has_value: false, sources: [] });
+  });
+
+  it("leaves IGDB's date alone when a later refresh fails to reach it", async () => {
+    useIgdb();
+    vi.setSystemTime(T1);
+    seed([{ title: "Hades" }]);
+    lookupIgdb.mockResolvedValue(IGDB_BY_TITLE);
+    await runQueue();
+
+    refreshAll();
+    vi.setSystemTime(T2);
+    lookupIgdb.mockRejectedValue(new Error("IGDB API error 500"));
+    await runQueue();
+
+    const g = row("Hades");
+    expect(g.igdb_critic_rating).toBe(93);
+    expect(JSON.parse(g.tags)).toEqual(["Single player", "roguelike"]);
+    const s = sourcesFor(g);
+    expect(s.igdb_rating.sources).toEqual([
+      expect.objectContaining({ source: "igdb", answered_at: T1.toISOString() }),
+    ]);
+    expect(s.tags.sources).toEqual([
+      expect.objectContaining({ source: "igdb", answered_at: T1.toISOString() }),
+    ]);
+    expect(s.release_date.sources[0].answered_at).toBe(T1.toISOString());
+  });
+
+  it("moves the date of a source that answered again", async () => {
+    useIgdb();
+    vi.setSystemTime(T1);
+    seed([{ title: "Hades" }]);
+    lookupIgdb.mockResolvedValue(IGDB_BY_TITLE);
+    await runQueue();
+    refreshAll();
+    vi.setSystemTime(T2);
+    await runQueue();
+    expect(sourcesOf("Hades").igdb_rating.sources[0].answered_at).toBe(T2.toISOString());
+  });
+
+  it("keeps HowLongToBeat's old date when it has no match this time", async () => {
+    useIgdb();
+    vi.setSystemTime(T1);
+    seed([{ title: "Hades" }]);
+    lookupHltb.mockResolvedValue({ main: 21, extra: null, completionist: null });
+    await runQueue();
+    refreshAll();
+    vi.setSystemTime(T2);
+    lookupHltb.mockResolvedValue(null);
+    await runQueue();
+    expect(row("Hades").hltb_main).toBe(21);
+    expect(sourcesOf("Hades").hltb.sources[0].answered_at).toBe(T1.toISOString());
+  });
+
+  it("says source unknown for values stored before tracking began", () => {
+    seed([
+      {
+        title: "Old",
+        metacritic: 80,
+        hltb_main: 12,
+        genres: '["RPG"]',
+        tags: '["Co-op"]',
+        enrich_status: "done",
+      },
+    ]);
+    const s = sourcesOf("Old");
+    for (const field of ["metacritic", "hltb", "genres", "tags", "play_modes"] as const) {
+      expect(s[field]).toEqual({
+        has_value: true,
+        sources: [expect.objectContaining({ source: "unknown", answered_at: null })],
+      });
+    }
+    expect(s.release_date).toEqual({ has_value: false, sources: [] });
+  });
+
+  it("keeps the unknown label on old tags merged with a partial refresh, until a full one replaces them", async () => {
+    useIgdb();
+    seed([{ title: "Hades", steam_appid: 1145360, tags: '["Co-op"]', enrich_status: "done" }]);
+    refreshAll();
+    // IGDB down: Steam's tags are merged with the old ones.
+    lookupIgdb.mockRejectedValue(new Error("IGDB API error 500"));
+    fetchStoreDetails.mockResolvedValue({
+      metacritic: null,
+      genres: [],
+      tags: ["Online Co-op"],
+      releaseDate: null,
+    });
+    await runQueue();
+    expect(JSON.parse(row("Hades").tags)).toEqual(["Online Co-op", "Co-op"]);
+    expect(names("Hades", "tags").sort()).toEqual(["steam", "unknown"]);
+    expect(names("Hades", "play_modes").sort()).toEqual(["steam", "unknown"]);
+
+    // IGDB back: the fresh lists replace the stored ones, and their sources.
+    lookupIgdb.mockResolvedValue(IGDB_BY_TITLE);
+    await runQueue();
+    expect(names("Hades", "tags").sort()).toEqual(["igdb", "steam"]);
+    expect(names("Hades", "play_modes")).toEqual(["steam"]);
+  });
+
+  it("credits a cover only to the run that filled it", async () => {
+    useIgdb();
+    vi.setSystemTime(T1);
+    seed([{ title: "Hades" }]);
+    lookupIgdb.mockResolvedValue(IGDB_BY_TITLE);
+    await runQueue();
+    // IGDB linked the game to Steam, whose header art wins over IGDB's box art.
+    expect(sourcesOf("Hades").cover.sources[0]).toMatchObject({
+      source: "steam",
+      matched_by: "igdb_link",
+      answered_at: T1.toISOString(),
+    });
+    refreshAll();
+    vi.setSystemTime(T2);
+    await runQueue();
+    expect(sourcesOf("Hades").cover.sources[0].answered_at).toBe(T1.toISOString());
+  });
+
+  it("records a length found by a lengths-only run", async () => {
+    seed([{ title: "Hades", enrich_status: "done" }]);
+    lookupHltb.mockResolvedValue({
+      main: 21,
+      extra: null,
+      completionist: null,
+      match: { by: "title", name: "Hades", similarity: 1 },
+    });
+    startLengthsRetry();
+    await vi.runAllTimersAsync();
+    expect(sourcesOf("Hades").hltb.sources[0]).toMatchObject({
+      source: "hltb",
+      matched_by: "title",
+    });
+  });
+});
+
+describe("refreshing one game", () => {
+  async function refresh(id: number) {
+    const pending = refreshGame(id);
+    await vi.runAllTimersAsync();
+    return pending;
+  }
+
+  it("asks every source again and says which answered and which failed", async () => {
+    useIgdb();
+    seed([{ title: "Hades", enrich_status: "done" }]);
+    lookupIgdb.mockRejectedValue(new Error("IGDB API error 429"));
+    lookupHltb.mockResolvedValue({ main: 21, extra: null, completionist: null });
+
+    const outcome = await refresh(row("Hades").id);
+
+    expect(outcome).toEqual({
+      finished: false,
+      answered: ["hltb"],
+      failed: [{ source: "igdb", message: "IGDB API error 429" }],
+    });
+    expect(row("Hades").hltb_main).toBe(21);
+  });
+
+  it("asks a source again even after a run's breaker gave up on it", async () => {
+    useIgdb();
+    seed([
+      { title: "A" },
+      { title: "B" },
+      { title: "C" },
+      { title: "Hades", enrich_status: "done" },
+    ]);
+    lookupIgdb.mockRejectedValue(new Error("IGDB API error 500"));
+    await runQueue();
+    expect(getEnrichProgress().igdbUnavailable).toBe(true);
+
+    lookupIgdb.mockResolvedValue(HADES_IGDB);
+    const outcome = await refresh(row("Hades").id);
+    expect(outcome?.answered).toContain("igdb");
+    expect(row("Hades").igdb_critic_rating).toBe(93);
+  });
+
+  it("returns null for a game that doesn't exist", async () => {
+    expect(await refresh(999)).toBeNull();
+  });
+
+  it("is refused while a run is going", async () => {
+    seed([{ title: "Hades" }]);
+    startEnrichment();
+    await expect(refreshGame(row("Hades").id)).rejects.toThrow(/enrichment run is going/);
+    await vi.runAllTimersAsync();
   });
 });

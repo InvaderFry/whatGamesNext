@@ -184,6 +184,7 @@ For context on what's been touched, and so nothing gets built twice.
 | S8b.2 | Shelf fill: Include unrated games switch, with unrated games left out listed to tick  | PR #29               |
 | S10   | Health check: ownership rules per view pinned in tests, docs fixed                    | PR #31               |
 | S11   | Activity history: playtime, status and progress recorded per sync, in JSON backups    | PR #32               |
+| S12   | Metadata sources: each value's source, age and match, and refresh one game            | PR #33               |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 

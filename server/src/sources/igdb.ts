@@ -1,5 +1,5 @@
 import { getSetting } from "../lib/settings.js";
-import { bestMatch } from "../lib/match.js";
+import { bestMatch, titleMatch, type SourceMatch } from "../lib/match.js";
 import type { Platform } from "../db.js";
 
 /**
@@ -29,6 +29,8 @@ export interface IgdbGameData {
    * pasted game pick up Steam's reviews and Metacritic score.
    */
   steamAppid: number | null;
+  /** How lookupIgdb found the entry; absent from toGameData's own output. */
+  match?: SourceMatch;
 }
 
 interface IgdbExternalGame {
@@ -326,13 +328,20 @@ export async function lookupIgdb(
   console?: { platform: Platform; igdbId: number | null },
 ): Promise<IgdbGameData | null> {
   let game: IgdbGame | null = null;
+  let by: SourceMatch["by"] = "igdb_id";
   // A shelf game filled from IGDB already knows its entry, and that entry is
   // the console release: no title guessing at all. A PC game's stored igdb_id
   // came from a title search itself, so it isn't trusted the same way.
   if (console?.igdbId != null) game = await lookupById(console.igdbId);
-  if (!game && steamAppid != null) game = await lookupBySteamAppid(steamAppid);
-  game ??= await lookupByTitle(title, console?.platform ?? "pc");
-  return game ? toGameData(game) : null;
+  if (!game && steamAppid != null) {
+    by = "steam_appid";
+    game = await lookupBySteamAppid(steamAppid);
+  }
+  if (!game) {
+    game = await lookupByTitle(title, console?.platform ?? "pc");
+    if (game) return { ...toGameData(game), match: titleMatch(title, game.name) };
+  }
+  return game ? { ...toGameData(game), match: { by, name: game.name } } : null;
 }
 
 // --- The console catalogue, for filling the borrowed shelf (lib/shelfIgdb.ts).

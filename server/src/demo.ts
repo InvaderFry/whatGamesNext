@@ -1,8 +1,9 @@
-import { getDb } from "./db.js";
+import { getDb, type GameRow } from "./db.js";
 import { normalizeTitle } from "./lib/match.js";
 import { deriveDifficulty } from "./lib/difficulty.js";
 import { promoteStartedGames } from "./lib/library.js";
 import { addToQueue } from "./lib/queue.js";
+import { recordAll } from "./lib/provenance.js";
 
 /**
  * DEMO=1 seed data: a realistic spread of games so the UI and every
@@ -400,7 +401,7 @@ export function seedDemoData(): number {
   const now = new Date().toISOString();
   const tx = db.transaction(() => {
     for (const g of DEMO_GAMES) {
-      insert.run({
+      const info = insert.run({
         title: g.title,
         norm: normalizeTitle(g.title),
         store: g.store,
@@ -421,6 +422,12 @@ export function seedDemoData(): number {
         // A few days ago, so the card has something to say about it.
         borrowedAt: g.shelf?.borrowed ? new Date(Date.now() - 5 * 86_400_000).toISOString() : null,
         shelfSource: g.shelf ? "pasted" : null,
+      });
+      // Credited to the demo, not to IGDB or HLTB: the figures are curated, not fetched.
+      const id = Number(info.lastInsertRowid);
+      recordAll(id, db.prepare("SELECT * FROM games WHERE id = ?").get(id) as GameRow, {
+        source: "demo",
+        at: now,
       });
     }
   });

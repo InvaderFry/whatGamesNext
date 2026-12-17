@@ -283,6 +283,21 @@ function migrate(db: Database.Database) {
     );
     CREATE INDEX IF NOT EXISTS idx_activity_observed ON activity(observed_at);
     CREATE INDEX IF NOT EXISTS idx_activity_game ON activity(game_id);
+    -- Where each enriched fact on a game came from and when that source last
+    -- answered (lib/provenance.ts, session 12). One row per game, field and
+    -- source; a merged list like tags has a row for each source in it.
+    -- Re-derivable by a refresh, so not backed up. \`source\` is 'unknown' only
+    -- for a list that kept values stored before tracking began.
+    CREATE TABLE IF NOT EXISTS metadata_sources (
+      game_id INTEGER NOT NULL,
+      field TEXT NOT NULL,
+      source TEXT NOT NULL,
+      answered_at TEXT,
+      matched_by TEXT,
+      matched_name TEXT,
+      match_similarity REAL,
+      PRIMARY KEY (game_id, field, source)
+    );
     -- The last lifetime playtime a sync saw for each game, which the next one
     -- measures from. Not history, so not backed up: after a fresh start the
     -- first sync simply sets new baselines.

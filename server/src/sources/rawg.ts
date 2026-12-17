@@ -1,5 +1,5 @@
 import { getSetting } from "../lib/settings.js";
-import { bestMatch } from "../lib/match.js";
+import { bestMatch, titleMatch, type SourceMatch } from "../lib/match.js";
 
 /*
  * RAWG — BACKUP SOURCE, LIKELY TO BE DEPRECATED.
@@ -30,6 +30,8 @@ export interface RawgGameData {
   tags: string[];
   releaseDate: string | null;
   coverUrl: string | null;
+  /** Always a title match: RAWG is searched by name. */
+  match?: SourceMatch;
 }
 
 interface RawgSearchResult {
@@ -82,5 +84,6 @@ export async function lookupRawg(title: string): Promise<RawgGameData | null> {
       .slice(0, 25),
     releaseDate: r.released,
     coverUrl: r.background_image,
+    match: titleMatch(title, r.name),
   };
 }

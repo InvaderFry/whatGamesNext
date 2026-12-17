@@ -3,6 +3,7 @@ import { findExistingGame } from "./library.js";
 import { parseImportText } from "./import.js";
 import { normalizeTitle } from "./match.js";
 import { compactQueue } from "./queue.js";
+import { forgetSources } from "./provenance.js";
 
 /**
  * The borrowed shelf: games a friend owns and lends out, kept apart from the
@@ -190,6 +191,7 @@ export function removeFromShelf(id: number): void {
       new Date().toISOString(),
     );
     db.prepare("DELETE FROM games WHERE id = ?").run(id);
+    forgetSources(id);
     // The shortlist moves by swapping neighbours, so a gap where this game sat
     // would leave the one below it unable to move up.
     if (game.queue_position != null) compactQueue(db);

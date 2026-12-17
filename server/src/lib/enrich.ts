@@ -10,6 +10,9 @@ import {
   type SteamStoreDetails,
 } from "../sources/steam.js";
 import { getSetting } from "./settings.js";
+import type { SourceMatch } from "./match.js";
+import { recordList, recordValue, type Source, type Stamp } from "./provenance.js";
+import { playModes } from "./playModes.js";
 
 /**
  * In-process background enrichment queue. Walks all games with
@@ -265,7 +268,7 @@ function markFailed(game: GameRow, err: unknown): void {
 function startRun(
   kind: RunKind,
   games: GameRow[],
-  work: (game: GameRow) => Promise<void>,
+  work: (game: GameRow) => Promise<unknown>,
   onError: (game: GameRow, err: unknown) => void,
 ): void {
   progress.running = true;
@@ -312,7 +315,7 @@ function startRun(
 
 async function worker(
   queue: GameRow[],
-  work: (game: GameRow) => Promise<void>,
+  work: (game: GameRow) => Promise<unknown>,
   onError: (game: GameRow, err: unknown) => void,
 ) {
   for (;;) {
@@ -341,7 +344,24 @@ async function worker(
  * match" and marking the row 'done' is how a bad key used to silently walk the
  * whole library, write nothing, and report a clean run.
  */
-type Lookup<T> = { ok: true; data: T | null } | { ok: false };
+type Lookup<T> = { ok: true; data: T | null } | { ok: false; error?: string };
+
+/** One source's error while refreshing a single game, for the detail view to show. */
+export interface SourceFailure {
+  source: Source;
+  message: string;
+}
+
+/** What a single game's refresh heard back (see refreshGame). */
+export interface EnrichOutcome {
+  /** Every keyed source that was needed gave a real answer; see `finished` in enrichOne. */
+  finished: boolean;
+  /** Sources whose data was stored this time. */
+  answered: Source[];
+  failed: SourceFailure[];
+}
+
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 async function askIgdb(game: GameRow): Promise<Lookup<IgdbGameData>> {
   // The breaker is open: skip the call, but the game is still unfinished.
@@ -366,8 +386,8 @@ async function askIgdb(game: GameRow): Promise<Lookup<IgdbGameData>> {
   } catch (err) {
     igdbConsecutiveErrors++;
     if (igdbConsecutiveErrors >= IGDB_UNAVAILABLE_AFTER) progress.igdbUnavailable = true;
-    progress.lastError = `${game.title}: ${err instanceof Error ? err.message : String(err)}`;
-    return { ok: false };
+    progress.lastError = `${game.title}: ${message(err)}`;
+    return { ok: false, error: message(err) };
   }
 }
 
@@ -382,8 +402,8 @@ async function askRawg(game: GameRow): Promise<Lookup<RawgGameData>> {
   } catch (err) {
     rawgConsecutiveErrors++;
     if (rawgConsecutiveErrors >= RAWG_UNAVAILABLE_AFTER) progress.rawgUnavailable = true;
-    progress.lastError = `${game.title}: ${err instanceof Error ? err.message : String(err)}`;
-    return { ok: false };
+    progress.lastError = `${game.title}: ${message(err)}`;
+    return { ok: false, error: message(err) };
   }
 }
 
@@ -421,20 +441,27 @@ async function lengthsOne(game: GameRow): Promise<void> {
     throw err;
   }
   if (hltb?.main == null) return;
-  getDb()
-    .prepare(
+  const db = getDb();
+  db.transaction(() => {
+    db.prepare(
       `UPDATE games SET
         hltb_main = COALESCE(@main, hltb_main),
         hltb_extra = COALESCE(@extra, hltb_extra),
         hltb_completionist = COALESCE(@completionist, hltb_completionist)
       WHERE id = @id`,
-    )
-    .run({ id: game.id, main: hltb.main, extra: hltb.extra, completionist: hltb.completionist });
+    ).run({ id: game.id, main: hltb.main, extra: hltb.extra, completionist: hltb.completionist });
+    recordValue(game.id, "hltb", {
+      source: "hltb",
+      at: new Date().toISOString(),
+      match: hltb.match,
+    });
+  })();
   progress.lengthsFound++;
 }
 
-async function enrichOne(game: GameRow) {
+async function enrichOne(game: GameRow): Promise<EnrichOutcome> {
   const db = getDb();
+  const failed: SourceFailure[] = [];
 
   // --- Ratings, genres and tags: IGDB first, RAWG as the backup. -----------
   const hasIgdb = igdbConfigured();
@@ -460,7 +487,7 @@ async function enrichOne(game: GameRow) {
 
   // HLTB is unofficial and flaky — missing lengths are acceptable, but flag
   // a run of consecutive errors so the UI can say lengths are being skipped.
-  let hltb = null;
+  let hltb: Awaited<ReturnType<typeof lookupHltb>> = null;
   if (!progress.hltbUnavailable) await limiters.hltb.take();
   // Checked again after the wait: the breaker may have opened in the meantime.
   if (!progress.hltbUnavailable) {
@@ -468,19 +495,34 @@ async function enrichOne(game: GameRow) {
       hltb = await lookupHltb(game.title);
       hltbConsecutiveErrors = 0;
     } catch (err) {
-      progress.hltbError = err instanceof Error ? err.message : String(err);
+      progress.hltbError = message(err);
+      failed.push({ source: "hltb", message: message(err) });
       hltbConsecutiveErrors++;
       if (hltbConsecutiveErrors >= HLTB_UNAVAILABLE_AFTER) progress.hltbUnavailable = true;
     }
+  } else {
+    failed.push({ source: "hltb", message: "skipped: HowLongToBeat is unavailable this run" });
   }
 
   let store: SteamStoreDetails | null = null;
   let review = { reviewPct: null as number | null, reviewCount: null as number | null };
   if (appid != null) {
     await limiters.steamStore.take();
-    store = await fetchStoreDetails(appid).catch(() => null);
+    store = await fetchStoreDetails(appid).catch((err: unknown) => {
+      failed.push({ source: "steam", message: message(err) });
+      return null;
+    });
     await limiters.steam.take();
-    review = await fetchReviewSummary(appid).catch(() => review);
+    review = await fetchReviewSummary(appid).catch((err: unknown) => {
+      failed.push({ source: "steam", message: message(err) });
+      return review;
+    });
+  }
+  if (!igdb.ok && hasIgdb) {
+    failed.push({ source: "igdb", message: igdb.error ?? "skipped: IGDB is unavailable this run" });
+  }
+  if (!rawg.ok && rawgNeeded) {
+    failed.push({ source: "rawg", message: rawg.error ?? "skipped: RAWG is unavailable this run" });
   }
 
   // A game is finished only when every keyed source that was needed for it
@@ -505,22 +547,45 @@ async function enrichOne(game: GameRow) {
   // asked. What's already stored is kept as well when this run turned up
   // nothing, or didn't hear from its main source — so a refresh during an IGDB
   // outage can't trade a game's detailed tags for Steam's few broad ones.
+  const keeps = (fresh: string[]) => !finished || !fresh.length;
   const merged = (fresh: string[], storedJson: string) =>
-    union(fresh, !finished || !fresh.length ? (JSON.parse(storedJson) as string[]) : []);
-  const genres = merged(
-    union(igdbData?.genres ?? [], store?.genres ?? [], rawgData?.genres ?? []),
-    game.genres,
-  );
-  const tags = merged(
-    union(igdbData?.tags ?? [], store?.tags ?? [], rawgData?.tags ?? []),
-    game.tags,
-  ).slice(0, MAX_TAGS);
+    union(fresh, keeps(fresh) ? (JSON.parse(storedJson) as string[]) : []);
+  const freshGenres = union(igdbData?.genres ?? [], store?.genres ?? [], rawgData?.genres ?? []);
+  const freshTags = union(igdbData?.tags ?? [], store?.tags ?? [], rawgData?.tags ?? []);
+  const genres = merged(freshGenres, game.genres);
+  const tags = merged(freshTags, game.tags).slice(0, MAX_TAGS);
   const difficulty = deriveDifficulty(genres, tags);
+
+  const now = new Date().toISOString();
+  // Steam's entry is exact when you own the game there; otherwise IGDB linked
+  // it, and it's only as sure as IGDB's own match.
+  const steamMatch: SourceMatch = {
+    by: game.steam_appid != null ? "steam_appid" : "igdb_link",
+  };
+  const stamps: Record<"igdb" | "steam" | "rawg", Stamp> = {
+    igdb: { source: "igdb", at: now, match: igdbData?.match },
+    steam: { source: "steam", at: now, match: steamMatch },
+    rawg: { source: "rawg", at: now, match: rawgData?.match },
+  };
+  const metacriticFrom = store?.metacritic != null ? "steam" : "rawg";
+  const releaseFrom =
+    igdbData?.releaseDate != null ? "igdb" : rawgData?.releaseDate != null ? "rawg" : "steam";
+  const steamCover = appid != null ? steamCoverUrl(appid) : null;
+  const coverFrom = steamCover ? "steam" : rawgData?.coverUrl ? "rawg" : "igdb";
+  const answered = new Set<Source>();
+  const credit = (field: Parameters<typeof recordValue>[1], from: keyof typeof stamps) => {
+    recordValue(game.id, field, stamps[from]);
+    answered.add(from);
+  };
 
   // Every source field is COALESCEd over its current value: a source that is
   // down or has no entry for this game must not wipe data an earlier run got.
-  db.prepare(
-    `UPDATE games SET
+  // The sources are recorded in the same transaction, so the two never disagree.
+  db.transaction(() => {
+    const before = db.prepare("SELECT cover_url FROM games WHERE id = ?").get(game.id) as
+      { cover_url: string | null } | undefined;
+    db.prepare(
+      `UPDATE games SET
       igdb_id = COALESCE(@igdbId, igdb_id),
       igdb_critic_rating = COALESCE(@igdbCritic, igdb_critic_rating),
       igdb_user_rating = COALESCE(@igdbUser, igdb_user_rating),
@@ -539,34 +604,129 @@ async function enrichOne(game: GameRow) {
       difficulty = @difficulty,
       enrich_status = @status, enrich_error = NULL
     WHERE id = @id`,
-  ).run({
-    status: finished ? "done" : "pending",
-    id: game.id,
-    igdbId: igdbData?.igdbId ?? null,
-    igdbCritic: igdbData?.criticRating ?? null,
-    igdbUser: igdbData?.userRating ?? null,
-    linkedAppid,
-    rawgId: rawgData?.rawgId ?? null,
-    // Steam's figure is Metacritic's own, straight off the store page.
-    metacritic: store?.metacritic ?? rawgData?.metacritic ?? null,
-    rawgRating: rawgData?.rating ?? null,
-    genres: JSON.stringify(genres),
-    tags: JSON.stringify(tags),
-    releaseDate: igdbData?.releaseDate ?? rawgData?.releaseDate ?? store?.releaseDate ?? null,
-    // Steam's header art is landscape like the rest of the grid, so it wins
-    // over IGDB's portrait box art. Only fills a gap: covers are never replaced.
-    coverUrl:
-      (appid != null ? steamCoverUrl(appid) : null) ??
-      rawgData?.coverUrl ??
-      igdbData?.coverUrl ??
-      null,
-    main: hltb?.main ?? null,
-    extra: hltb?.extra ?? null,
-    completionist: hltb?.completionist ?? null,
-    reviewPct: review.reviewPct,
-    reviewCount: review.reviewCount,
-    difficulty,
-  });
+    ).run({
+      status: finished ? "done" : "pending",
+      id: game.id,
+      igdbId: igdbData?.igdbId ?? null,
+      igdbCritic: igdbData?.criticRating ?? null,
+      igdbUser: igdbData?.userRating ?? null,
+      linkedAppid,
+      rawgId: rawgData?.rawgId ?? null,
+      // Steam's figure is Metacritic's own, straight off the store page.
+      metacritic: store?.metacritic ?? rawgData?.metacritic ?? null,
+      rawgRating: rawgData?.rating ?? null,
+      genres: JSON.stringify(genres),
+      tags: JSON.stringify(tags),
+      releaseDate: igdbData?.releaseDate ?? rawgData?.releaseDate ?? store?.releaseDate ?? null,
+      // Steam's header art is landscape like the rest of the grid, so it wins
+      // over IGDB's portrait box art. Only fills a gap: covers are never replaced.
+      coverUrl: steamCover ?? rawgData?.coverUrl ?? igdbData?.coverUrl ?? null,
+      main: hltb?.main ?? null,
+      extra: hltb?.extra ?? null,
+      completionist: hltb?.completionist ?? null,
+      reviewPct: review.reviewPct,
+      reviewCount: review.reviewCount,
+      difficulty,
+    });
+
+    // Only a source that answered with a value moves its date: one that failed
+    // or knew nothing left the stored value, and its old source, in place.
+    if (igdbData?.criticRating != null || igdbData?.userRating != null)
+      credit("igdb_rating", "igdb");
+    if (store?.metacritic != null || rawgData?.metacritic != null)
+      credit("metacritic", metacriticFrom);
+    if (review.reviewPct != null) credit("steam_reviews", "steam");
+    if (rawgData?.rating != null) credit("rawg_rating", "rawg");
+    if ((igdbData?.releaseDate ?? rawgData?.releaseDate ?? store?.releaseDate) != null) {
+      credit("release_date", releaseFrom);
+    }
+    // Covers are never replaced, so this only counts when it filled a gap.
+    if (
+      before &&
+      before.cover_url == null &&
+      (steamCover ?? rawgData?.coverUrl ?? igdbData?.coverUrl)
+    ) {
+      credit("cover", coverFrom);
+    }
+    if (hltb && (hltb.main ?? hltb.extra ?? hltb.completionist) != null) {
+      recordValue(game.id, "hltb", { source: "hltb", at: now, match: hltb.match });
+      answered.add("hltb");
+    }
+    const offered = (pick: (d: { genres: string[]; tags: string[] }) => string[]) =>
+      (
+        [
+          [stamps.igdb, igdbData],
+          [stamps.steam, store],
+          [stamps.rawg, rawgData],
+        ] as const
+      )
+        .filter(([, d]) => d != null)
+        .map(([stamp, d]) => [stamp, pick(d!)] as [Stamp, string[]]);
+    const storedGenres = JSON.parse(game.genres) as string[];
+    const storedTags = JSON.parse(game.tags) as string[];
+    recordList(
+      game.id,
+      "genres",
+      genres,
+      offered((d) => d.genres),
+      {
+        replaced: !keeps(freshGenres),
+        hadValue: storedGenres.length > 0,
+      },
+    );
+    recordList(
+      game.id,
+      "tags",
+      tags,
+      offered((d) => d.tags),
+      {
+        replaced: !keeps(freshTags),
+        hadValue: storedTags.length > 0,
+      },
+    );
+    recordList(
+      game.id,
+      "play_modes",
+      playModes([...tags, ...genres]),
+      offered((d) => playModes([...d.tags, ...d.genres])),
+      {
+        replaced: !keeps(freshGenres) && !keeps(freshTags),
+        hadValue: playModes([...storedTags, ...storedGenres]).length > 0,
+      },
+    );
+    for (const [stamp, values] of offered((d) => [...d.genres, ...d.tags])) {
+      if (values.length) answered.add(stamp.source);
+    }
+  })();
+  return { finished, answered: [...answered], failed };
+}
+
+/**
+ * Re-run enrichment for one game, now, and say what each source did. Refused
+ * while a run is going: the run owns the breakers and the progress counters,
+ * and would be asking the same sources anyway.
+ *
+ * The breakers start closed, as at the start of a run: someone pressing
+ * Refresh on one game wants the sources asked again, not the last run's
+ * verdict on them.
+ */
+export async function refreshGame(id: number): Promise<EnrichOutcome | null> {
+  if (progress.running) throw new EnrichBusyError();
+  const game = getDb().prepare("SELECT * FROM games WHERE id = ?").get(id) as GameRow | undefined;
+  if (!game) return null;
+  progress.hltbUnavailable = false;
+  progress.igdbUnavailable = false;
+  progress.rawgUnavailable = false;
+  hltbConsecutiveErrors = 0;
+  igdbConsecutiveErrors = 0;
+  rawgConsecutiveErrors = 0;
+  return enrichOne(game);
+}
+
+export class EnrichBusyError extends Error {
+  constructor() {
+    super("An enrichment run is going. Wait for it to finish, or stop it, first.");
+  }
 }
 
 /** Mark failed games as pending again so the next run retries them. */

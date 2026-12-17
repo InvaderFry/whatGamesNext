@@ -38,7 +38,7 @@ what should I play right now?_
 | 9    | 4 — Social discovery | Co-op + library comparison    | done (PR #23) |
 | 10   | 5 — Health check     | Review and clean-up of `main` | done (PR #31) |
 | 11   | 6 — History          | Activity snapshots            | done (PR #32) |
-| 12   | 7 — Metadata trust   | Sources and last refresh      | todo          |
+| 12   | 7 — Metadata trust   | Sources and last refresh      | done (PR #33) |
 | 13   | 7 — Metadata trust   | Corrections that stick        | todo          |
 | 14   | 8 — Friends, more    | Online vs local co-op         | todo          |
 | 15   | 8 — Friends, more    | Play together                 | todo          |
@@ -599,6 +599,59 @@ Left for later:
   different columns. Small enough to leave.
 
 Next: session 11, activity snapshots.
+
+### Session 12 — Metadata sources and last refresh (PR #33)
+
+Every game card has an **ⓘ Sources** button that opens a panel (`components/GameSources.tsx`)
+listing each enriched value, the source that supplied it, how long ago it last answered and how it
+found the game, with **Refresh this game** underneath.
+
+- **Table** (`db.ts`): `metadata_sources`, one row per game, field and source, with
+  `answered_at` and the match (`matched_by`, `matched_name`, `match_similarity`). Not backed up:
+  a refresh re-derives it. Rows go when a shelf removal or an IGDB fill deletes the game
+  (`forgetSources`); ids are AUTOINCREMENT, so nothing could inherit a stale row anyway.
+- **Fields are finer than the brief's groups** (`lib/provenance.ts`, `FIELDS`): the ratings group
+  holds values from different sources (Metacritic can come from Steam or RAWG beside IGDB's own),
+  so each rating is its own field: `igdb_rating`, `metacritic`, `steam_reviews`, `rawg_rating`,
+  then `hltb`, `release_date`, `cover`, `genres`, `tags`, `play_modes`. The panel lists them under
+  plain labels.
+- **Rules.** A single value has one source: whoever wrote it, which replaces any other claim.
+  A source that failed or found nothing leaves the old row and date alone. A list (genres, tags,
+  play modes) names every source with an entry in the stored list, so one whose tags were all cut
+  by the 30-tag cap isn't named. A run that keeps the stored list keeps its sources, and if that
+  list predates tracking it gains an `unknown` row. A value with no row at all reads "source
+  unknown"; that's worked out when read, never stored or guessed.
+- **Covers** are never replaced, so they're credited only to the write that filled the gap: the
+  Steam sync, or enrichment (Steam, RAWG or IGDB art).
+- **Who records:** enrichment (in the same transaction as its update), the lengths-only run, the
+  Steam sync (covers), the IGDB shelf fill (ratings and date, by IGDB id) and the demo seed, which
+  credits everything to `demo` rather than pretending IGDB said it.
+- **Matches.** `lookupIgdb`, `lookupHltb` and `lookupRawg` now return `match` (`SourceMatch` in
+  `lib/match.ts`): by IGDB id, by Steam id, or by title with the matched name and its similarity.
+  Steam's own data is by Steam id when you own the game there, otherwise "via IGDB's Steam link".
+  A title match below 100% shows the matched name in amber.
+- **Refresh one game:** `POST /api/games/:id/refresh` runs `refreshGame` and waits for it (a few
+  seconds). It's refused with 409 while a run is going, and it closes the breakers first, since
+  someone pressing it wants the sources asked again. It answers with which sources stored
+  something and which failed and why. `GET /api/games/:id/sources` feeds the panel.
+- Checked in Chromium at 1280px and 390px with no horizontal scroll. A live refresh here hit
+  HowLongToBeat's 403 and left its old date in place, as the rules say it should.
+
+For session 13:
+
+- The panel is where overrides go: each row already shows the provider value and its source, so an
+  override can sit beside it, with the provider row still visible underneath.
+- Play modes are read from tags and genres, not stored, so a play-mode override is its own stored
+  list, not an edit to the tags.
+
+Left as they are:
+
+- A refresh started while a full run is about to start isn't blocked the other way: a run started
+  mid-refresh resets the breakers. The window is a few seconds and both just write the same game.
+- Epic and pasted games get no cover from a sync, so their cover is credited to enrichment or reads
+  "source unknown".
+
+Next: session 13, corrections that stick.
 
 ### Session 11 — Activity snapshots (PR #32)
 

@@ -11,6 +11,7 @@ import {
   type SnoozePeriod,
 } from "../api";
 import { toast } from "./Toasts";
+import GameSources from "./GameSources";
 
 type Patch = Parameters<typeof api.patchGame>[1];
 
@@ -142,6 +143,7 @@ export default function GameCard({
   const [error, setError] = useState<string | null>(null);
   const [coverFailed, setCoverFailed] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState(initial.notes ?? "");
 
   async function toggleShortlist() {
@@ -493,6 +495,15 @@ export default function GameCard({
             />
           </div>
         )}
+        {sourcesOpen && (
+          <GameSources
+            game={game}
+            onRefreshed={(updated) => {
+              setGame(updated);
+              onChanged?.();
+            }}
+          />
+        )}
         {/* Gated on the appid rather than the store: a "both" game is launchable,
             a manually-imported or GOG one has no id to launch with. */}
         {game.steam_appid != null && (
@@ -672,6 +683,14 @@ export default function GameCard({
             onClick={() => setNoteOpen((o) => !o)}
           >
             {game.personal_rating != null || game.notes ? "✎ Edit take" : "✎ Rate"}
+          </button>
+          <button
+            aria-expanded={sourcesOpen}
+            aria-label={`Where ${game.title}'s data comes from`}
+            title="Where each rating, length and tag came from, and how old it is"
+            onClick={() => setSourcesOpen((o) => !o)}
+          >
+            ⓘ Sources
           </button>
           <button
             disabled={busy}
