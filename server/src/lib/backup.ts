@@ -54,7 +54,9 @@ import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
  * which no sync can rebuild. Version 9 adds your corrections to fetched facts
  * (lib/overrides.ts): lengths, release date, genres, tags and play modes. The
  * lists are stored as the database holds them, a JSON array in text, in both
- * formats, so a file compares field for field with the row. Presets, the
+ * formats, so a file compares field for field with the row. Version 10 adds
+ * `since_at` to playtime entries: when the sync before last saw the game, which
+ * History labels the hours by. Presets, the
  * removed list and activity are JSON only:
  * a CSV is one row per game, and has
  * nowhere to put them. Older files still restore (anything missing means
@@ -62,7 +64,7 @@ import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
  * a newer file by saying "update the app" rather than "a backup doesn't have a
  * column called…".
  */
-export const BACKUP_VERSION = 9;
+export const BACKUP_VERSION = 10;
 
 /**
  * The largest restore request, in MB. It was 10 while a backup held only what
@@ -489,6 +491,13 @@ function toRemovedEntries(raw: unknown): RemovedEntry[] | undefined {
 }
 
 const ACTIVITY_KINDS = ["playtime", "status", "progress"];
+
+/** An optional date in an activity entry: absent before version 10. */
+function asDate(raw: unknown, title: string): string | null {
+  const value = asText(raw);
+  if (value != null && Number.isNaN(Date.parse(value))) fail(`${title}: unreadable activity date`);
+  return value;
+}
 const ACTIVITY_SOURCES = ["sync", "manual"];
 
 /** The activity history in a JSON file, checked like everything else in it. */
@@ -519,6 +528,7 @@ function toActivityEntries(raw: unknown): ActivityEntry[] | undefined {
       source: source as ActivityEntry["source"],
       observed_at: observed,
       minutes: asNumber(e.minutes, "minutes", title),
+      since_at: asDate(e.since_at, title),
       from_value: asText(e.from_value),
       to_value: asText(e.to_value),
       finished_at: asText(e.finished_at),
@@ -1132,11 +1142,11 @@ export function importBackup(
     for (const e of plan.shelfRemoved.drop) drop.run(e);
     const addActivity = db.prepare(
       `INSERT OR IGNORE INTO activity (key, game_id, title, normalized_title, platform,
-         steam_appid, epic_app_name, igdb_id, kind, source, observed_at, minutes, from_value,
-         to_value, finished_at)
+         steam_appid, epic_app_name, igdb_id, kind, source, observed_at, minutes, since_at,
+         from_value, to_value, finished_at)
        VALUES (@key, @game_id, @title, @normalized_title, @platform, @steam_appid,
-         @epic_app_name, @igdb_id, @kind, @source, @observed_at, @minutes, @from_value,
-         @to_value, @finished_at)`,
+         @epic_app_name, @igdb_id, @kind, @source, @observed_at, @minutes, @since_at,
+         @from_value, @to_value, @finished_at)`,
     );
     const link = activityLinker();
     for (const e of plan.activity.add) addActivity.run({ ...e, game_id: link(e) });

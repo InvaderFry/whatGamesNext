@@ -247,7 +247,12 @@ for a spreadsheet, quoted properly, so a note with commas or line breaks in it s
 **Activity history** is recorded from the first time this version opens your library: each sync
 records the hours played since the last one (the first sync after that only notes where each
 counter stands), and each status or progress change records what it was and what it became.
-Nothing shows it yet. It's in JSON backups, since no sync can rebuild it, and restoring the same
+The **History** tab shows it week by week: what was played (each game's hours labelled by the
+syncs either side, "between 3 and 10 Dec", since that's all a lifetime counter can say), started,
+finished and abandoned. Stats opens with a **Year in review**: hours, games played and finished,
+most played, hours by genre and the longest game you finished, saying plainly when recording only
+began partway through the year. Finishes there and on History count by finish date, exactly as the
+rest of Stats does. It's in JSON backups, since no sync can rebuild it, and restoring the same
 file twice doesn't double it. CSV backups leave it out.
 
 Restoring fills in games you already have and reports any it couldn't place rather than inventing

@@ -3,6 +3,8 @@ import { getDb } from "../db.js";
 import { listGames, MINE_SQL } from "../lib/library.js";
 import { computeTasteProfile, tasteHighlights } from "../lib/taste.js";
 import { EFFECTIVE_SQL } from "../lib/overrides.js";
+import { historyPage, yearInReview } from "../lib/history.js";
+import { boundedNumber } from "../lib/params.js";
 
 /** Main-story length with your correction in place (lib/overrides.ts). */
 const LENGTH = EFFECTIVE_SQL.hltb_main;
@@ -178,4 +180,20 @@ statsRouter.get("/stats", (_req, res) => {
     abandonmentRate: decided > 0 ? Math.round((statusCounts.abandoned / decided) * 100) : null,
     recentFinishes,
   });
+});
+
+/** History, week by week, newest first (lib/history.ts). */
+statsRouter.get("/history", (req, res) => {
+  const offset = Math.floor(boundedNumber(req.query.offset, { min: 0, max: 10_000, fallback: 0 }));
+  res.json(historyPage(offset));
+});
+
+/** A year in review; this year unless another is asked for. */
+statsRouter.get("/stats/year", (req, res) => {
+  const thisYear = new Date().getFullYear();
+  // The same floor as a finish date (routes/library.ts): nothing earlier is history.
+  const year = Math.floor(
+    boundedNumber(req.query.year, { min: 1970, max: thisYear, fallback: thisYear }),
+  );
+  res.json(yearInReview(year));
 });

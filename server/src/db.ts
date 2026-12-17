@@ -299,6 +299,7 @@ function migrate(db: Database.Database) {
       source TEXT NOT NULL CHECK (source IN ('sync','manual')),
       observed_at TEXT NOT NULL,
       minutes INTEGER,
+      since_at TEXT,
       from_value TEXT,
       to_value TEXT,
       finished_at TEXT
@@ -336,6 +337,12 @@ function migrate(db: Database.Database) {
   db.prepare("INSERT OR IGNORE INTO sync_meta (key, value) VALUES ('activity_since', ?)").run(
     new Date().toISOString(),
   );
+
+  // Playtime entries say since when their minutes were counted (session 16):
+  // the sync before, which saw the same game. Entries from before this column
+  // have none and are labelled by the day they were seen.
+  if (!columnsOf(db, "activity").includes("since_at"))
+    db.exec("ALTER TABLE activity ADD COLUMN since_at TEXT");
 
   // Older databases: add columns introduced after the initial schema. This runs
   // before any rebuild so the copy below has every column to copy.

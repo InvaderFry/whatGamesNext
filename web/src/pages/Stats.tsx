@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, type Stats as StatsData } from "../api";
 import SkeletonGrid from "../components/SkeletonGrid";
+import { BarList } from "../components/BarList";
+import YearInReview from "../components/YearInReview";
 
 /** Below this the profile is noise, so the page says so instead of showing it. */
 const MIN_TASTE_OBSERVATIONS = 5;
@@ -25,23 +27,6 @@ function gapRow(
     label: `${t.key} (${t.evidence})`,
     value: Math.abs(Math.round(t.affinity * 100) - baseline),
   };
-}
-
-function BarList({ rows }: { rows: { label: string; value: number }[] }) {
-  const max = Math.max(1, ...rows.map((r) => r.value));
-  return (
-    <div className="bar-list">
-      {rows.map((r) => (
-        <div className="bar-row" key={r.label} title={`${r.label}: ${r.value}`}>
-          <span className="bar-label">{r.label}</span>
-          <div className="bar-track">
-            <div className="bar-fill" style={{ width: `${(r.value / max) * 100}%` }} />
-          </div>
-          <span className="bar-value">{r.value}</span>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 export default function Stats() {
@@ -104,6 +89,8 @@ export default function Stats() {
           </div>
         )}
       </div>
+
+      <YearInReview />
 
       <div className="settings-card">
         <h3>Library by status</h3>

@@ -5,7 +5,7 @@ import { api, type Stats as StatsData } from "../api";
 
 vi.mock("../api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../api")>();
-  return { ...actual, api: { ...actual.api, stats: vi.fn() } };
+  return { ...actual, api: { ...actual.api, stats: vi.fn(), yearInReview: vi.fn() } };
 });
 
 const stats = vi.mocked(api.stats);
@@ -45,6 +45,23 @@ function data(overrides: Partial<StatsData> = {}): StatsData {
 beforeEach(() => {
   stats.mockReset();
   stats.mockResolvedValue(data());
+  // The year in review has its own tests (components/YearInReview.test.tsx).
+  vi.mocked(api.yearInReview).mockResolvedValue({
+    year: 2026,
+    years: [2026],
+    since: "2026-01-01T00:00:00.000Z",
+    beforeRecording: false,
+    partial: false,
+    empty: true,
+    hours: 0,
+    gamesPlayed: 0,
+    mostPlayed: [],
+    genres: [],
+    finished: 0,
+    longestFinished: null,
+    started: 0,
+    abandoned: 0,
+  });
 });
 
 describe("Stats", () => {

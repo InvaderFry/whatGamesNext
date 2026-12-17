@@ -197,6 +197,8 @@ describe("activity in backups", () => {
     const file = JSON.stringify(exportBackup());
     const before = listActivity();
     expect(before).toHaveLength(2);
+    // Including when the hours were counted from, which History labels them by.
+    expect(before[0]).toMatchObject({ kind: "playtime", since_at: "2026-12-01T10:00:00.000Z" });
 
     setDbForTests(new Database(":memory:"));
     sync("2026-12-10T10:00:00Z", { Hades: 90 });

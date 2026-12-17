@@ -67,6 +67,30 @@ describe("demo seed", () => {
     ]);
   });
 
+  it("has weeks of history, a finish and an abandon, adding up to the library's playtime", async () => {
+    seedDemoData();
+    const { weeks } = (await request(app).get("/api/history")).body;
+    expect(weeks.length).toBeGreaterThan(3);
+    const all = (key: "finished" | "abandoned") =>
+      weeks.flatMap((w: Record<string, { title: string }[]>) => w[key].map((m) => m.title));
+    expect(all("finished")).toEqual(["Inscryption"]);
+    expect(all("abandoned")).toEqual(["Spiritfarer"]);
+
+    // Each played game's entries come to the 40% of its hours the history covers.
+    const rows = getDb()
+      .prepare(
+        `SELECT g.playtime_minutes AS total, SUM(a.minutes) AS minutes FROM activity a
+         JOIN games g ON g.id = a.game_id WHERE a.kind = 'playtime' GROUP BY g.id`,
+      )
+      .all() as { total: number; minutes: number }[];
+    expect(rows.length).toBeGreaterThan(4);
+    for (const r of rows) expect(r.minutes).toBe(r.total - Math.round(r.total * 0.6));
+
+    const year = (await request(app).get("/api/stats/year")).body;
+    expect(year.empty).toBe(false);
+    expect(year.mostPlayed.length).toBeGreaterThan(0);
+  });
+
   it("Console night offers the Wii and GameCube discs, saying where each one is", async () => {
     seedDemoData();
     const res = await request(app).get("/api/recommend?mode=play-next&platform=console&shelf=1");
