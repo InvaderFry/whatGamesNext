@@ -264,7 +264,8 @@ Your library stays unchanged. Play links use only your own Steam game IDs.
 ### Export your library
 
 **Settings → Export library** is for reading your library somewhere else, not for restoring it.
-It has every game you haven't hidden, with status, hours played, HowLongToBeat length, rating,
+It has every game you own and haven't hidden (borrowed shelf games are left out, borrowed or not),
+with status, hours played, HowLongToBeat length, rating,
 your own score, difficulty, release year, genres, tags and shortlist position. The CSV and JSON also
 carry each game's Steam appid or Epic id, so two people's files can be matched game by game.
 

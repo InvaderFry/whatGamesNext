@@ -296,8 +296,19 @@ export const PLATFORM_FILTERS: PlatformFilter[] = ["pc", "console"];
 export type Availability = "mine" | "all" | "owned" | "borrowable" | "borrowed";
 export const AVAILABILITIES: Availability[] = ["mine", "all", "owned", "borrowable", "borrowed"];
 
-/** SQL for an availability, for the routes that count rather than list. */
+/**
+ * The two ownership rules written as SQL, for the routes that count rather
+ * than list. Each view picks one on purpose, and routes/ownership.test.ts pins
+ * which view uses which:
+ *
+ * - `MINE_SQL`: what you can play tonight, owned or borrowed. Stats and the
+ *   default recommendations.
+ * - `OWN_GAMES_SQL`: only games you own, never a shelf game, even one at your
+ *   place. Library and Friends exports, which are for sharing: a friend's
+ *   discs aren't yours to list, and session 9's comparison relies on that.
+ */
 export const MINE_SQL = "ownership <> 'borrowable'";
+export const OWN_GAMES_SQL = "store <> 'shelf'";
 
 export interface GameFilters {
   store?: string;

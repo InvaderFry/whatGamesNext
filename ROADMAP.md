@@ -5,7 +5,7 @@ whole codebase; the items already built are listed at the bottom for context.
 
 **Active plan:** [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md) sets the
 order of current work; this file stays the long-term reference.
-**Suite:** 767 tests — 560 server, 207 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
+**Suite:** 774 tests — 567 server, 207 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
 `npm run format:check`; all four should stay green.
 
 ---
@@ -100,7 +100,7 @@ They shouldn't pollute backlog counts or recommendations either way.
 
 ### 4. Optional live Steam friend comparison
 
-Session 8 shipped co-op filtering and local file comparison. Direct Steam friend lookup would
+Session 9 shipped co-op filtering and local file comparison. Direct Steam friend lookup would
 require permission and access to a friend's library. The file workflow works with private profiles.
 
 ### 5. Steam Deck compatibility

@@ -1,6 +1,7 @@
 import { getDb, type GameRow } from "../db.js";
 import { effectiveRating } from "./score.js";
 import { toCsvLine } from "./import.js";
+import { OWN_GAMES_SQL } from "./library.js";
 
 /**
  * The whole library, for reading somewhere else: a spreadsheet, a friend
@@ -80,7 +81,7 @@ export function exportLibrary(options: ExportOptions = {}): LibraryExport {
   // Shelf games are left out, borrowed or not: they're a list of what your
   // friend owns, and this file is for sharing. Session 9's comparison relies
   // on an export holding only your own games.
-  const where = ["hidden = 0", "store <> 'shelf'"];
+  const where = ["hidden = 0", OWN_GAMES_SQL];
   if (opts.unfinishedOnly) where.push("status IN ('unplayed', 'playing')");
   const rows = getDb()
     .prepare(`SELECT * FROM games WHERE ${where.join(" AND ")} ORDER BY title COLLATE NOCASE`)

@@ -73,8 +73,9 @@ const STALLED = 90 * DAY;
 libraryRouter.get("/continue", (_req, res) => {
   const now = Date.now();
   const order = { recent: 0, ongoing: 1, stalled: 2 };
-  // Mine, not all: a game handed back unfinished keeps its Playing status for
-  // next time, but it isn't in the house to continue.
+  // Owned only. A game handed back unfinished keeps its Playing status for
+  // next time, but it isn't in the house to continue; one still borrowed is
+  // listed in its own group below.
   const games = listGames({ status: "playing", availability: "owned" })
     .map((g) => {
       const last = g.last_played_at ? Date.parse(g.last_played_at) : 0;

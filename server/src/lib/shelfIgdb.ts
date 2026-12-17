@@ -411,10 +411,11 @@ export interface ShelfFillPlan {
 /**
  * A shelf game is protected from a refresh if anything about it is yours: it
  * was pasted, it's borrowed now or was once, you picked it from the unrated
- * list (shelf_kept, which is in AUTHORED_FILTER so backups carry it too), it has a status, playtime or a
- * snooze, or it carries anything a backup would keep (AUTHORED_FILTER in
- * lib/backup.ts: notes, ratings, progress, a finish date, the shortlist,
- * hidden, Never recommend, More/Less like this, a difficulty override).
+ * list (shelf_kept, which is in AUTHORED_FILTER so backups carry it too), it
+ * has a status, playtime or a snooze, or it carries anything a backup would
+ * keep (AUTHORED_FILTER in lib/backup.ts: notes, ratings, progress, a finish
+ * date, the shortlist, hidden, Never recommend, More/Less like this, a
+ * difficulty override).
  * Sharing the backup's list means a field added there is protected here too.
  */
 const PROTECTED_SQL = `(
