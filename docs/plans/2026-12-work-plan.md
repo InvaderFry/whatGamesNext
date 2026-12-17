@@ -36,7 +36,7 @@ what should I play right now?_
 | 8b.1 | 4 — Social discovery | Shelf fill: worldwide dates   | done (PR #28) |
 | 8b.2 | 4 — Social discovery | Shelf fill: unrated switch    | done (PR #29) |
 | 9    | 4 — Social discovery | Co-op + library comparison    | done (PR #23) |
-| 10   | 5 — Health check     | Review and clean-up of `main` | todo          |
+| 10   | 5 — Health check     | Review and clean-up of `main` | done (PR #31) |
 | 11   | 6 — History          | Activity snapshots            | todo          |
 | 12   | 7 — Metadata trust   | Sources and last refresh      | todo          |
 | 13   | 7 — Metadata trust   | Corrections that stick        | todo          |
@@ -568,6 +568,35 @@ re-matching if session 13 doesn't reach it.
 
 _Each session adds a short entry here: what landed, what surprised it, and anything the next one
 needs._
+
+### Session 10 — Health check (PR #31)
+
+A bounded review of `main` after the shelf sessions. No schema changes; nothing visible changed.
+
+- **Ownership rules are pinned.** `routes/ownership.test.ts` checks what Recommend (switch off and
+  on), the Library, Stats, Continue, the Library and Friends exports and backups include for owned,
+  borrowable and borrowed games, with the rules as a table at its top. Change that file only on
+  purpose.
+- **Both rules live in `lib/library.ts`:** `MINE_SQL` (owned or borrowed: Stats, default
+  recommendations) and `OWN_GAMES_SQL` (never a shelf game: the exports).
+- **Docs fixed:** the README export section (it leaves out shelf games), ROADMAP's co-op credit
+  (session 9, not 8) and a misleading Continue comment.
+- **Tests are fast** (slowest web file 2.7s, server 1.1s) and no fixtures have drifted from the
+  schema, so nothing needed doing there.
+
+Left for later:
+
+- **Needs owner input: a finished game leaves Stats when its disc goes back.** Returning makes it
+  borrowable, and Stats count only owned and borrowed games, so its finish, rating and status stop
+  counting. Session 8c chose `MINE_SQL` for every Stats query; the test pins that. If history
+  figures (finishes, ratings) should count any game you played, session 16's year in review is the
+  natural place to decide, since it reads the same history.
+- The taste profile learns from every game, borrowable included, so a rating on a returned game
+  teaches the model without showing in Stats.
+- Three INSERTs create shelf rows (`lib/shelf.ts` twice, `lib/shelfIgdb.ts` once), each with
+  different columns. Small enough to leave.
+
+Next: session 11, activity snapshots.
 
 ### Session 1: data safety (InvaderFry/whatGamesNext#17, merged)
 
