@@ -118,7 +118,7 @@ function recordingSince(): string | null {
  * 1993 and 2016) and a restore leaves an entry unlinked exactly when it can't
  * tell them apart. Title and console only when there's no id at all.
  */
-const GAME_KEY_SQL = `COALESCE('game:' || game_id, 'steam:' || steam_appid,
+export const GAME_KEY_SQL = `COALESCE('game:' || game_id, 'steam:' || steam_appid,
   'epic:' || epic_app_name, 'igdb:' || igdb_id, platform || ':' || title)`;
 
 const emptyWeek = (start: string): HistoryWeek => ({

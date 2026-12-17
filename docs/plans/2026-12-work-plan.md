@@ -43,7 +43,7 @@ what should I play right now?_
 | 14   | 8 — Friends, more    | Online vs local co-op         | done (PR #35) |
 | 15   | 8 — Friends, more    | Play together                 | done (PR #36) |
 | 16   | 6 — History          | History and year in review    | done (PR #37) |
-| 17   | 6 — History          | Since you were last here      | todo          |
+| 17   | 6 — History          | Since you were last here      | done (PR #38) |
 | 18   | 9 — Couch            | Installable and offline (PWA) | todo          |
 | 19   | 9 — Couch            | Couch-sized controls          | todo          |
 
@@ -599,6 +599,68 @@ Left for later:
   different columns. Small enough to leave.
 
 Next: session 11, activity snapshots.
+
+### Session 17 — Since you were last here (PR #38)
+
+A recap above the page when the app opens after a gap.
+
+- **Server** (`server/src/lib/recap.ts`, `routes/recap.ts`): `POST /api/recap/open` decides and
+  records in one immediate transaction, so two tabs opened together can't both get it.
+  `POST /api/recap/dismiss` records the dismissal against the recap it names. `GET`/`PUT /api/recap/settings` read and set the
+  gap: 3, 7 (default) or 14 days, or 0 for off. Both live in `sync_meta` (`recap_visit`,
+  `recap_gap_days`), not in backups: they describe this machine's visits, not your library.
+- **A visit is when the recap was last shown**, not every launch.
+  Opening the app daily therefore still gives one recap a week, covering the week; that's the
+  weekly digest it started as. Moving the visit on every launch would mean a daily user never sees
+  one. A launch within the gap leaves the visit alone.
+- **First run:** no visit yet, so one is recorded and nothing shows. With nothing at all to say (an
+  empty library) the visit stays put, so the first real recap covers the stretch.
+- **What it says:** playtime entries observed after the visit (top five, plus a total and a count),
+  finishes by `finished_at` with `MINE_SQL` as Stats and History count them (a hand-typed date
+  counts from the visit's own local day), the stalled game played most recently, and tonight's
+  pick.
+- **Tonight's pick is the Recommend page's first card**: Play next, your library, and the page's
+  default Finish within 20 hours. Without the budget the two disagreed in the demo (Baldur's Gate 3
+  against Lorelei). A test compares it with `/api/recommend`; `Recommend.tsx`'s default and
+  `RECOMMEND_PAGE_BUDGET` carry comments to keep them in step.
+- **Stalled** is Continue's own rule, moved to `server/src/lib/continue.ts` so both read it.
+- **Web:** `RecapCard` above `<main>`'s page, opened from `App.tsx` once per load (a ref stops
+  StrictMode's double effect from asking twice, which would get nothing the second time). Its links
+  (Open Continue, More picks, See History) dismiss it and switch tabs. `RecapSettings` is a card on
+  Settings under Library.
+- **Demo:** the visit is backdated ten days, so a fresh demo opens on a recap. The demo has no
+  stalled game (no demo game has a last-played date), so that line doesn't show there; it's covered
+  by tests.
+- Checked in Chromium on the built app: recap shows, a second tab gets none, dismiss and reload
+  shows none, no horizontal scroll at 390px.
+
+For the owner: a reload before reading the recap loses it, since showing it counts as the visit.
+That's what keeps a second tab quiet. If it bites, a "Show the last recap" link in Settings is
+the cheap fix.
+
+- **Review of #38:**
+  - A sync after the visit reports everything since the sync before it, which can be before the
+    visit. Each line now carries its sync period, as History's do ("5h · between 3 and 10 Dec"),
+    and the card says when some hours may be older than the visit.
+  - A dismissal from an old tab moved the shared cutoff past a newer recap shown elsewhere. It now
+    names its recap (`shownAt`) and is ignored unless that's still the latest. Going further than
+    the review asked, a dismissal never moves the cutoff: the next recap starts when this one was
+    shown, so nothing played while the card sat open is skipped. This departs from the brief's
+    "shown or dismissed"; showing already keeps a reload from bringing it back.
+  - Unlinked same-titled entries (two restored DOOMs) were merged. Lines are grouped by History's
+    `GAME_KEY_SQL`, now exported. Note that `activity` has its own `key` column, so a `GROUP BY key`
+    alias silently groups by that instead: use `game_key`.
+
+- **Second review of #38:**
+  - `MIN(since_at)` skips nulls, so a game whose entries included one with no known start got a
+    range that excluded those hours. Such a line now has no start and reads "seen by 12 Dec".
+  - The card's date tests used UTC fixtures and failed in far-off zones (Auckland). Fixtures are
+    local calendar dates now; the component tests pass under `TZ=Pacific/Auckland` and
+    `TZ=America/Los_Angeles`.
+
+Suite: 987 tests (716 server, 271 web).
+
+Next: session 18, the PWA.
 
 ### Session 16 — History and year in review (PR #37)
 

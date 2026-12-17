@@ -5,6 +5,7 @@ import { promoteStartedGames } from "./lib/library.js";
 import { addToQueue } from "./lib/queue.js";
 import { recordAll } from "./lib/provenance.js";
 import { gameRef, recordChange, recordPlaytime } from "./lib/activity.js";
+import { setRecapVisit } from "./lib/recap.js";
 
 /**
  * DEMO=1 seed data: a realistic spread of games so the UI and every
@@ -476,6 +477,9 @@ export function seedDemoData(): number {
     addToQueue(row.id);
   }
   seedDemoHistory();
+  // Ten days ago, so a fresh demo opens on "Since you were last here" with
+  // the last week and a half of its history in it (session 17).
+  setRecapVisit(new Date(Date.now() - 10 * 86_400_000).toISOString());
   return DEMO_GAMES.length;
 }
 

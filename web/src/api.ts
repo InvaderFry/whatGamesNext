@@ -418,6 +418,41 @@ export interface HistoryWeek {
   abandoned: HistoryMark[];
 }
 
+/** Since you were last here (server lib/recap.ts). */
+export interface Recap {
+  /** The visit it recaps from. */
+  since: string;
+  /** When it was shown; a dismissal names it. */
+  shownAt: string;
+  /** Minutes the syncs since the visit saw. */
+  minutes: number;
+  gamesPlayed: number;
+  played: {
+    key: string;
+    game_id: number | null;
+    title: string;
+    platform: Platform;
+    minutes: number;
+    /** The sync before the hours were seen; null for entries older than session 16. */
+    from: string | null;
+    /** The last sync that saw them. */
+    to: string;
+  }[];
+  /** The earliest the counted hours can have been played; may be before `since`. */
+  earliest: string | null;
+  finished: { id: number; title: string; platform: Platform; finished_at: string }[];
+  stalled: { id: number; title: string; last_played_at: string; days: number } | null;
+  pick: { id: number; title: string; reason: string } | null;
+}
+
+/** Days away before a recap shows; 0 is off. */
+export type RecapGap = 0 | 3 | 7 | 14;
+
+export interface RecapSettings {
+  gapDays: RecapGap;
+  lastVisit: string | null;
+}
+
 export interface HistoryPage {
   since: string | null;
   weeks: HistoryWeek[];
@@ -843,6 +878,22 @@ export const api = {
   /** No year: the server's own, which is how it files entries (UTC). */
   yearInReview: (year: number | null, signal?: AbortSignal) =>
     request<YearInReview>(`/api/stats/year${year == null ? "" : `?year=${year}`}`, { signal }),
+  /** The app opened: a recap if one is due, recorded as shown on the server. */
+  openRecap: () => request<{ recap: Recap | null }>("/api/recap/open", { method: "POST" }),
+  /** Names the recap by its shownAt, so an old tab can't dismiss a newer one. */
+  dismissRecap: (shownAt: string) =>
+    request<RecapSettings & { dismissed: boolean }>("/api/recap/dismiss", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shownAt }),
+    }),
+  recapSettings: () => request<RecapSettings>("/api/recap/settings"),
+  saveRecapSettings: (gapDays: RecapGap) =>
+    request<RecapSettings>("/api/recap/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ gapDays }),
+    }),
   settings: () => request<SettingsMap>("/api/settings"),
   saveSettings: (patch: Partial<Record<keyof SettingsMap, string | null>>) =>
     request<SettingsMap>("/api/settings", {

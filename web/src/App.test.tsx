@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { api } from "./api";
@@ -19,12 +19,18 @@ vi.mock("./api", async (importOriginal) => {
       stats: vi.fn(),
       settings: vi.fn(),
       syncStatus: vi.fn(),
+      openRecap: vi.fn(),
+      dismissRecap: vi.fn(),
     },
   };
 });
 
 beforeEach(() => {
   window.history.replaceState(null, "", "/");
+  vi.mocked(api.openRecap).mockReset().mockResolvedValue({ recap: null });
+  vi.mocked(api.dismissRecap)
+    .mockReset()
+    .mockResolvedValue({ gapDays: 7, lastVisit: "2026-12-17T00:00:00.000Z", dismissed: true });
   vi.mocked(api.games).mockResolvedValue({ count: 0, games: [] });
   vi.mocked(api.facets).mockResolvedValue({ genres: [], tags: [] });
   vi.mocked(api.recommend).mockResolvedValue({
@@ -119,5 +125,67 @@ describe("App", () => {
     window.history.replaceState(null, "", "/?view=bogus");
     render(<App />);
     expect(screen.getByRole("button", { name: "What next?" })).toHaveClass("active");
+  });
+
+  describe("Since you were last here", () => {
+    const recap = {
+      since: "2026-12-07T19:00:00.000Z",
+      shownAt: "2026-12-15T19:00:00.000Z",
+      earliest: null,
+      minutes: 300,
+      gamesPlayed: 1,
+      played: [
+        {
+          key: "game:1",
+          game_id: 1,
+          title: "Hades",
+          platform: "pc" as const,
+          minutes: 300,
+          from: null,
+          to: "2026-12-12T19:00:00.000Z",
+        },
+      ],
+      finished: [],
+      stalled: null,
+      pick: { id: 2, title: "Celeste", reason: "highly rated" },
+    };
+
+    it("asks once on launch and shows nothing when no recap is due", async () => {
+      render(<App />);
+      await waitFor(() => expect(api.openRecap).toHaveBeenCalledTimes(1));
+      expect(screen.queryByText("Since you were last here")).not.toBeInTheDocument();
+    });
+
+    it("shows the recap above the page, and dismissing it tells the server", async () => {
+      vi.mocked(api.openRecap).mockResolvedValue({ recap });
+      const user = userEvent.setup();
+      render(<App />);
+      expect(
+        await screen.findByRole("region", { name: "Since you were last here" }),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Got it" }));
+      expect(screen.queryByRole("region", { name: "Since you were last here" })).toBeNull();
+      expect(api.dismissRecap).toHaveBeenCalledExactlyOnceWith(recap.shownAt);
+    });
+
+    it("opens the page a link points to and puts the recap away", async () => {
+      vi.mocked(api.openRecap).mockResolvedValue({ recap });
+      const user = userEvent.setup();
+      render(<App />);
+      await user.click(await screen.findByRole("button", { name: "See History" }));
+      expect(screen.getByRole("button", { name: "History" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      expect(screen.queryByRole("region", { name: "Since you were last here" })).toBeNull();
+      expect(api.dismissRecap).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows nothing if the server can't be asked", async () => {
+      vi.mocked(api.openRecap).mockRejectedValue(new Error("offline"));
+      render(<App />);
+      await waitFor(() => expect(api.openRecap).toHaveBeenCalled());
+      expect(screen.queryByText("Since you were last here")).not.toBeInTheDocument();
+    });
   });
 });

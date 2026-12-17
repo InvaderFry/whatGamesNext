@@ -14,6 +14,7 @@ import {
 import { feedbackForApi, snoozeUntil, SNOOZE_PERIODS, type SnoozePeriod } from "../lib/feedback.js";
 import { boundedNumber } from "../lib/params.js";
 import { remainingHours } from "../lib/time.js";
+import { continueActivity } from "../lib/continue.js";
 import { effectiveRating } from "../lib/score.js";
 import { sourcesFor } from "../lib/provenance.js";
 import { EnrichBusyError, refreshGame } from "../lib/enrich.js";
@@ -79,10 +80,6 @@ export function toApi(raw: GameRow) {
   };
 }
 
-const DAY = 86_400_000;
-const RECENT = 14 * DAY;
-const STALLED = 90 * DAY;
-
 libraryRouter.get("/continue", (_req, res) => {
   const now = Date.now();
   const order = { recent: 0, ongoing: 1, stalled: 2 };
@@ -91,17 +88,7 @@ libraryRouter.get("/continue", (_req, res) => {
   // listed in its own group below.
   const games = listGames({ status: "playing", availability: "owned" })
     .map((g) => {
-      const last = g.last_played_at ? Date.parse(g.last_played_at) : 0;
-      const seen = g.recent_seen_at ? Date.parse(g.recent_seen_at) : 0;
-      // A recent-list observation can supersede a stale date, but cannot supply a date itself.
-      const undated = seen > 0 && last < seen - RECENT;
-      const latest = undated ? seen : last;
-      const activity =
-        latest && now - latest <= RECENT
-          ? "recent"
-          : !undated && last && now - last >= STALLED
-            ? "stalled"
-            : "ongoing";
+      const { activity, latest, undated } = continueActivity(g, now);
       return {
         game: { ...toApi(g), last_played_at: undated ? null : g.last_played_at, activity },
         latest,
