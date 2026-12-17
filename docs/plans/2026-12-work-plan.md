@@ -615,8 +615,8 @@ match lists.
   state points to Confirmed matches for those. In the demo that leaves out Portal 2 (plain Co-op,
   title-only match), which is right by the rule but worth knowing if the owner asks.
 - **Server:** `GET /api/recommend/together` (`routes/recommend.ts`) takes no parameters and returns
-  every multiplayer game (`gamePlayModes` non-empty), shelf included, ranked by Play next with no
-  page cap and no mood phrase. `routes/together.test.ts` covers it; `ownership.test.ts` gained a
+  every owned game and every labelled shelf disc, ranked by Play next with no page cap and no mood
+  phrase (see the review note below). `routes/together.test.ts` covers it; `ownership.test.ts` gained a
   row.
 - **Browser:** `web/src/together.ts` (`playTogether`) maps the server's candidates onto the
   comparison's pairs by `[store, steam_appid, epic_app_name, title]`, the fields your Friends export
@@ -626,6 +626,12 @@ match lists.
 - **Demo:** Cuphead and Super Mario Galaxy gained _Local Co-Op_ (both really have it: Cuphead's
   two-player mode, Galaxy's Co-Star), so the local list shows an owned game, a _Borrow first_ disc
   and Wii Sports as _Borrowed_.
+
+- **Review of #36:** a confirmed match whose friend's copy alone said _Online Co-op_ never showed,
+  because the route sent only games with multiplayer labels of their own. It now sends every
+  owned game that could be played (shelf discs still need their own labels, since they only reach
+  the local list), and only the fields the lists use: 296 KB for 1,500 games, down from 2.2 MB
+  with full rows. `TogetherCandidate` in `api.ts` is that shape.
 
 For session 16: nothing here touches history. The together route reuses Play next's ranking, so
 any change to `score.ts` shows here too.

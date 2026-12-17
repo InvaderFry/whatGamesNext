@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { api, STORE_LABEL, type Recommendation } from "../api";
+import { api, STORE_LABEL, type TogetherCandidate } from "../api";
 import { compareLibraries, parseLibrary, type SharedGame, type Skipped } from "../comparison";
 import { playTogether, type TogetherEntry } from "../together";
 import { isCoop, playModes } from "../../../server/src/lib/playModes";
@@ -224,7 +224,7 @@ function TogetherList({
  * read here, in the tab (session 15).
  */
 function PlayTogether({ matches }: { matches: ReturnType<typeof compareLibraries> }) {
-  const [candidates, setCandidates] = useState<Recommendation[] | null>(null);
+  const [candidates, setCandidates] = useState<TogetherCandidate[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const controller = new AbortController();

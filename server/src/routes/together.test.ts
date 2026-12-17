@@ -62,8 +62,14 @@ describe("GET /api/recommend/together", () => {
     );
   });
 
-  it("leaves out single-player, finished and hidden games", async () => {
+  it("includes owned games without multiplayer labels, for a friend's labels to qualify", async () => {
+    seed({ title: "Untagged", tags: [] });
     seed({ title: "Solo", tags: ["Single-player"] });
+    expect(titles(await together()).sort()).toEqual(["Solo", "Untagged"]);
+  });
+
+  it("leaves out unlabelled shelf discs, finished and hidden games", async () => {
+    seed({ title: "Plain disc", ownership: "borrowable", tags: ["Platformer"] });
     seed({ title: "Done", status: "finished" });
     seed({ title: "Co-op" });
     getDb()

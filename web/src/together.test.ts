@@ -1,18 +1,17 @@
 import { describe, expect, it } from "vitest";
-import type { Game, Recommendation } from "./api";
+import type { Game, TogetherCandidate } from "./api";
 import { compareLibraries, type SharedGame } from "./comparison";
 import { makeGame } from "./test-utils";
 import { playTogether } from "./together";
 
 let nextId = 1;
-const rec = (overrides: Partial<Game>): Recommendation => ({
+const rec = (overrides: Partial<Game>): TogetherCandidate => ({
   score: 0.5,
   reason: "well reviewed",
-  breakdown: null,
   game: makeGame({ id: nextId++, steam_appid: null, play_modes: ["Online Co-op"], ...overrides }),
 });
 /** How a candidate appears in your own Friends export. */
-const shared = (g: Game, overrides: Partial<SharedGame> = {}): SharedGame => ({
+const shared = (g: TogetherCandidate["game"], overrides: Partial<SharedGame> = {}): SharedGame => ({
   title: g.title,
   store: g.store,
   steam_appid: g.steam_appid,
@@ -32,9 +31,13 @@ const friendGame = (title: string, overrides: Partial<SharedGame> = {}): SharedG
   coop: [],
   ...overrides,
 });
-const titles = (entries: { rec: Recommendation }[]) => entries.map((e) => e.rec.game.title);
+const titles = (entries: { rec: TogetherCandidate }[]) => entries.map((e) => e.rec.game.title);
 
-function lists(candidates: Recommendation[], theirs: SharedGame[], extraMine: SharedGame[] = []) {
+function lists(
+  candidates: TogetherCandidate[],
+  theirs: SharedGame[],
+  extraMine: SharedGame[] = [],
+) {
   const mine = [...candidates.filter((r) => r.game.store !== "shelf").map((r) => shared(r.game))];
   return playTogether(candidates, compareLibraries([...mine, ...extraMine], theirs));
 }
@@ -117,6 +120,16 @@ describe("playTogether", () => {
     ];
     const { local } = lists(candidates, []);
     expect(titles(local)).toEqual(["Couch", "On loan", "At theirs"]);
+  });
+
+  it("lists a confirmed match online when only the friend's copy says so", () => {
+    const untagged = rec({ title: "Sure", steam_appid: 5, play_modes: [] });
+    const { online } = lists(
+      [untagged],
+      [friendGame("Sure", { steam_appid: 5, tags: ["Online Co-op"] })],
+    );
+    expect(titles(online)).toEqual(["Sure"]);
+    expect(online[0].tags).toEqual(["Online Co-op"]);
   });
 
   it("never offers a shelf disc online, even when the friend has a game of that title", () => {

@@ -155,7 +155,6 @@ describe("Play together", () => {
   ].map((g, i) => ({
     score: 0.9 - i / 10,
     reason: `reason ${i}`,
-    breakdown: null,
     game: makeGame({ id: i + 1, ...(g as Partial<Game>) }),
   }));
   const own = library([

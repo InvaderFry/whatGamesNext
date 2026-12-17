@@ -1,11 +1,11 @@
 // Play together (session 15): what you and a friend could play, worked out in
 // this tab from a loaded comparison. Nothing here talks to the server.
 import { isLocal, isOnline, playModes } from "../../server/src/lib/playModes";
-import type { Recommendation } from "./api";
+import type { TogetherCandidate } from "./api";
 import type { compareLibraries, Pair, SharedGame } from "./comparison";
 
 export interface TogetherEntry {
-  rec: Recommendation;
+  rec: TogetherCandidate;
   /** Play modes to show: for a confirmed match, both files' labels together. */
   tags: string[];
   /** The friend's copy, for the online list. */
@@ -37,7 +37,7 @@ const identity = (g: {
  * Plain "Co-op" or "Multiplayer" says neither, and isn't guessed into one.
  */
 export function playTogether(
-  candidates: Recommendation[],
+  candidates: TogetherCandidate[],
   comparison: ReturnType<typeof compareLibraries>,
 ) {
   const pairs = new Map<string, { pair: Pair; tentative: boolean } | null>();

@@ -261,6 +261,16 @@ export interface Recommendation {
   game: Game;
 }
 
+/** A Play together candidate: only the fields its lists show and match on. */
+export interface TogetherCandidate {
+  score: number;
+  reason: string;
+  game: Pick<
+    Game,
+    "id" | "title" | "store" | "steam_appid" | "epic_app_name" | "ownership" | "play_modes"
+  >;
+}
+
 /** A game folded into an entry you already had, matched on its title. */
 export interface MergeNote {
   title: string;
@@ -677,11 +687,14 @@ export const api = {
       results: Recommendation[];
     }>(`/api/recommend?${params}`),
   /**
-   * Every multiplayer game you could play with a friend, ranked, with no page
-   * cap. Takes no parameters on purpose: nothing from a friend's file is sent.
+   * Every game you could play with a friend, ranked, with no page cap: owned
+   * ones with or without multiplayer labels, shelf discs only with them.
+   * Takes no parameters on purpose: nothing from a friend's file is sent.
    */
   together: (signal?: AbortSignal) =>
-    request<{ total: number; results: Recommendation[] }>("/api/recommend/together", { signal }),
+    request<{ total: number; results: TogetherCandidate[] }>("/api/recommend/together", {
+      signal,
+    }),
   presets: () => request<PresetList>("/api/presets"),
   /** Refused (409) when the name is taken, unless `replace` is set. */
   savePreset: (name: string, config: PresetConfig, replace = false) =>
