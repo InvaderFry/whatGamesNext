@@ -105,6 +105,7 @@ describe("exportLibrary", () => {
       release_year: 2020,
       genres: ["Roguelike"],
       tags: ["Action", "Co-op"],
+      play_modes: ["Co-op"],
       shortlist_position: 1,
       notes: "dad of boet",
     });

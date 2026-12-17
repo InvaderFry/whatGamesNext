@@ -1,4 +1,4 @@
-import { isMultiplayer } from "./playModes.js";
+import { gamePlayModes } from "./overrides.js";
 import type { GameRow } from "../db.js";
 import { fitsWithin, isDipFriendly, remainingHours } from "./time.js";
 
@@ -215,7 +215,8 @@ export function fitsMood(g: GameRow, mood: Mood, ctx: MoodContext): boolean {
     case "explore":
       return has(EXPLORE);
     case "friends":
-      return keys.some(isMultiplayer);
+      // Your play-mode correction, or what the tags say (lib/overrides.ts).
+      return gamePlayModes(g).length > 0;
     case "different": {
       // A majority, not half: "Adventure" and "Indie" sit on half of any
       // library, and a game sharing half its labels with your usual fare is a

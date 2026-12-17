@@ -59,6 +59,51 @@ export interface Game {
   snoozed_until: string | null;
   never_recommend: boolean;
   taste_feedback: "more" | "less" | null;
+  /**
+   * Your corrections (session 13). The fields above already show them in
+   * place of what the sources said; this says which ones are yours.
+   */
+  overrides: Overrides;
+  /** Multiplayer and co-op modes: your correction, or what the tags and genres say. */
+  play_modes: string[];
+}
+
+/** The facts you can correct, as the server names them. */
+export type OverrideField =
+  | "hltb_main"
+  | "hltb_extra"
+  | "hltb_completionist"
+  | "release_date"
+  | "genres"
+  | "tags"
+  | "play_modes";
+
+export interface Overrides {
+  hltb_main?: number;
+  hltb_extra?: number;
+  hltb_completionist?: number;
+  release_date?: string;
+  genres?: string[];
+  tags?: string[];
+  play_modes?: string[];
+}
+
+/** What the sources said, under any correction. */
+export interface ProviderValues {
+  hltb_main: number | null;
+  hltb_extra: number | null;
+  hltb_completionist: number | null;
+  release_date: string | null;
+  genres: string[];
+  tags: string[];
+  play_modes: string[];
+}
+
+/** The Sources panel's data: the game, the provider values under it, and who supplied them. */
+export interface GameSourcesResponse {
+  game: Game;
+  provider: ProviderValues;
+  fields: GameSources;
 }
 
 export type Platform = "pc" | "wii" | "gamecube";
@@ -376,7 +421,14 @@ export type RestoreField =
   | "ownership"
   | "borrowed_at"
   | "was_borrowed"
-  | "shelf_kept";
+  | "shelf_kept"
+  | "hltb_main_override"
+  | "hltb_extra_override"
+  | "hltb_completionist_override"
+  | "release_date_override"
+  | "genres_override"
+  | "tags_override"
+  | "play_modes_override";
 
 /** The moods the server knows (server/src/lib/mood.ts), with what the page calls them. */
 export type Mood =
@@ -562,14 +614,19 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch),
     }),
-  gameSources: (id: number) =>
-    request<{ game: Game; fields: GameSources }>(`/api/games/${id}/sources`),
+  gameSources: (id: number) => request<GameSourcesResponse>(`/api/games/${id}/sources`),
+  /** Sets a correction, or clears it with null. Answers like gameSources. */
+  setOverrides: (id: number, patch: { [F in OverrideField]?: Overrides[F] | null }) =>
+    request<GameSourcesResponse>(`/api/games/${id}/overrides`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }),
   /** Asks every source about one game again; resolves once they've answered. */
   refreshGame: (id: number) =>
-    request<{ game: Game; outcome: RefreshOutcome; fields: GameSources }>(
-      `/api/games/${id}/refresh`,
-      { method: "POST" },
-    ),
+    request<GameSourcesResponse & { outcome: RefreshOutcome }>(`/api/games/${id}/refresh`, {
+      method: "POST",
+    }),
   continuing: (signal?: AbortSignal) =>
     request<{ games: ContinuingGame[] }>("/api/continue", { signal }),
   queue: () => request<{ games: Game[] }>("/api/queue"),

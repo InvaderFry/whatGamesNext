@@ -1,4 +1,5 @@
 import { getDb, type GameRow } from "../db.js";
+import { effective } from "./overrides.js";
 
 /**
  * The shortlist: an ordered "next up" list, so a good recommendation survives a
@@ -10,9 +11,11 @@ import { getDb, type GameRow } from "../db.js";
  */
 
 export function listQueue(): GameRow[] {
-  return getDb()
-    .prepare("SELECT * FROM games WHERE queue_position IS NOT NULL ORDER BY queue_position")
-    .all() as GameRow[];
+  return (
+    getDb()
+      .prepare("SELECT * FROM games WHERE queue_position IS NOT NULL ORDER BY queue_position")
+      .all() as GameRow[]
+  ).map(effective);
 }
 
 /**

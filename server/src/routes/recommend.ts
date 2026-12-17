@@ -16,6 +16,7 @@ import {
   type Weights,
 } from "../lib/score.js";
 import type { GameRow } from "../db.js";
+import { correctionsForApi } from "../lib/overrides.js";
 
 export const recommendRouter = Router();
 
@@ -73,6 +74,7 @@ function toApi(g: GameRow) {
     ...feedbackForApi(g),
     effective_rating: effectiveRating(g),
     effective_difficulty: g.difficulty_override ?? g.difficulty,
+    ...correctionsForApi(g),
   };
 }
 

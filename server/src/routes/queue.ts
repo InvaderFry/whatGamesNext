@@ -2,6 +2,7 @@ import { Router } from "express";
 import { type GameRow } from "../db.js";
 import { listQueue, addToQueue, removeFromQueue, moveInQueue } from "../lib/queue.js";
 import { effectiveRating } from "../lib/score.js";
+import { correctionsForApi } from "../lib/overrides.js";
 
 export const queueRouter = Router();
 
@@ -13,6 +14,7 @@ function toApi(g: GameRow) {
     hidden: !!g.hidden,
     effective_rating: effectiveRating(g),
     effective_difficulty: g.difficulty_override ?? g.difficulty,
+    ...correctionsForApi(g),
   };
 }
 

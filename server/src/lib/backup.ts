@@ -18,6 +18,13 @@ import { findExistingGame } from "./library.js";
 import { normalizeTitle } from "./match.js";
 import { compactQueue } from "./queue.js";
 import {
+  OVERRIDE_FIELDS,
+  OverrideError,
+  overrideColumn,
+  parseOverride,
+  rederiveDifficulty,
+} from "./overrides.js";
+import {
   parsePresetConfig,
   parsePresetName,
   userPresets,
@@ -44,15 +51,18 @@ import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
  * `was_borrowed`, which keeps a disc you once borrowed safe from an IGDB refresh.
  * Version 7 adds `shelf_kept`: an unrated disc you picked by hand to keep on
  * the shelf. Version 8 adds `activity`, the history lib/activity.ts records,
- * which no sync can rebuild. Presets, the removed list and activity are JSON
- * only:
+ * which no sync can rebuild. Version 9 adds your corrections to fetched facts
+ * (lib/overrides.ts): lengths, release date, genres, tags and play modes. The
+ * lists are stored as the database holds them, a JSON array in text, in both
+ * formats, so a file compares field for field with the row. Presets, the
+ * removed list and activity are JSON only:
  * a CSV is one row per game, and has
  * nowhere to put them. Older files still restore (anything missing means
  * "leave alone"); this build refuses anything newer, so an older build refuses
  * a newer file by saying "update the app" rather than "a backup doesn't have a
  * column called…".
  */
-export const BACKUP_VERSION = 8;
+export const BACKUP_VERSION = 9;
 
 /**
  * The largest restore request, in MB. It was 10 while a backup held only what
@@ -119,6 +129,14 @@ export interface BackupGame {
   was_borrowed: 0 | 1 | null;
   /** Picked by hand to stay on the shelf (Fill from IGDB's unrated list). */
   shelf_kept: 0 | 1 | null;
+  /** Your corrections (version 9). The lists are JSON text, as the database stores them. */
+  hltb_main_override: number | null;
+  hltb_extra_override: number | null;
+  hltb_completionist_override: number | null;
+  release_date_override: string | null;
+  genres_override: string | null;
+  tags_override: string | null;
+  play_modes_override: string | null;
   /**
    * Recovery files only: each field one restore changed, as it was before
    * (`from`) and as the restore left it (`to`). The authored fields above are
@@ -216,6 +234,13 @@ const COLUMNS: Exclude<keyof BackupGame, "revert">[] = [
   "borrowed_at",
   "was_borrowed",
   "shelf_kept",
+  "hltb_main_override",
+  "hltb_extra_override",
+  "hltb_completionist_override",
+  "release_date_override",
+  "genres_override",
+  "tags_override",
+  "play_modes_override",
 ];
 
 /** Fields a restore writes back. The rest are only there to find the row. */
@@ -235,6 +260,13 @@ const AUTHORED = [
   "borrowed_at",
   "was_borrowed",
   "shelf_kept",
+  "hltb_main_override",
+  "hltb_extra_override",
+  "hltb_completionist_override",
+  "release_date_override",
+  "genres_override",
+  "tags_override",
+  "play_modes_override",
 ] as const satisfies readonly (keyof BackupGame)[];
 
 const STATUSES: GameRow["status"][] = ["unplayed", "playing", "finished", "abandoned"];
@@ -261,6 +293,13 @@ export const AUTHORED_FILTER = `
   OR borrowed_at IS NOT NULL
   OR was_borrowed = 1
   OR shelf_kept = 1
+  OR hltb_main_override IS NOT NULL
+  OR hltb_extra_override IS NOT NULL
+  OR hltb_completionist_override IS NOT NULL
+  OR release_date_override IS NOT NULL
+  OR genres_override IS NOT NULL
+  OR tags_override IS NOT NULL
+  OR play_modes_override IS NOT NULL
 `;
 
 export function exportBackup(): Backup {
@@ -385,7 +424,44 @@ function toBackupGame(raw: Record<string, unknown>): BackupGame {
         : asNumber(raw.shelf_kept, "shelf_kept", title)
           ? 1
           : 0,
+    ...toCorrections(raw, title),
   };
+}
+
+/**
+ * The corrections in one entry, checked by the same rules as the detail
+ * view's, so a hand-edited file can't store what the app would refuse. A CSV
+ * cell is text, so a length arrives as "12.5" and a list as its JSON; a JSON
+ * file written by hand may hold the list itself. Either way it's stored as the
+ * database writes it, which is what lets a restore see it's already there.
+ */
+function toCorrections(
+  raw: Record<string, unknown>,
+  title: string,
+): Pick<BackupGame, ReturnType<typeof overrideColumn>> {
+  const out: Record<string, string | number | null> = {};
+  for (const field of OVERRIDE_FIELDS) {
+    const column = overrideColumn(field);
+    let value = raw[column];
+    if (value === "") value = null;
+    try {
+      if (value != null && field.startsWith("hltb_") && typeof value === "string") {
+        value = Number(value);
+      } else if (value != null && ["genres", "tags", "play_modes"].includes(field)) {
+        if (typeof value === "string") value = JSON.parse(value) as unknown;
+      }
+      out[column] = value == null ? null : parseOverride(field, value);
+    } catch (err) {
+      if (err instanceof OverrideError || err instanceof SyntaxError) {
+        fail(
+          `${title}: ${column} ${err instanceof SyntaxError ? "isn't a JSON list" : `— ${err.message}`}`,
+        );
+      }
+      throw err;
+    }
+  }
+  // parseOverride returns a number for a length and text for the rest.
+  return out as Pick<BackupGame, ReturnType<typeof overrideColumn>>;
 }
 
 /** The removed-from-shelf list in a JSON file, checked like everything else in it. */
@@ -1038,6 +1114,10 @@ export function importBackup(
       const params: Record<string, unknown> = { id: game.id };
       for (const c of game.changes) params[c.field] = c.to;
       db.prepare(`UPDATE games SET ${sets} WHERE id = @id`).run(params);
+      // Difficulty is worked out from the lists a correction replaces.
+      if (game.changes.some((c) => c.field === "genres_override" || c.field === "tags_override")) {
+        rederiveDifficulty(game.id);
+      }
     }
     compactQueue(db);
     for (const p of plan.presets) writePreset(p.name, p.to);

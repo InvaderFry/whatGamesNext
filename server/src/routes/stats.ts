@@ -2,6 +2,10 @@ import { Router } from "express";
 import { getDb } from "../db.js";
 import { listGames, MINE_SQL } from "../lib/library.js";
 import { computeTasteProfile, tasteHighlights } from "../lib/taste.js";
+import { EFFECTIVE_SQL } from "../lib/overrides.js";
+
+/** Main-story length with your correction in place (lib/overrides.ts). */
+const LENGTH = EFFECTIVE_SQL.hltb_main;
 
 export const statsRouter = Router();
 
@@ -48,8 +52,8 @@ statsRouter.get("/stats", (_req, res) => {
   const backlog = db
     .prepare(
       `SELECT COUNT(*) AS games,
-        SUM(COALESCE(hltb_main, 0)) AS known_hours,
-        SUM(CASE WHEN hltb_main IS NULL THEN 1 ELSE 0 END) AS unknown_length
+        SUM(COALESCE(${LENGTH}, 0)) AS known_hours,
+        SUM(CASE WHEN ${LENGTH} IS NULL THEN 1 ELSE 0 END) AS unknown_length
        FROM games WHERE hidden = 0 AND status = 'unplayed' AND ${MINE_SQL}`,
     )
     .get() as { games: number; known_hours: number | null; unknown_length: number };
@@ -78,9 +82,9 @@ statsRouter.get("/stats", (_req, res) => {
   const knownLengths = (
     db
       .prepare(
-        `SELECT hltb_main FROM games
-         WHERE hidden = 0 AND status = 'unplayed' AND hltb_main IS NOT NULL AND ${MINE_SQL}
-         ORDER BY hltb_main`,
+        `SELECT ${LENGTH} AS hltb_main FROM games
+         WHERE hidden = 0 AND status = 'unplayed' AND ${LENGTH} IS NOT NULL AND ${MINE_SQL}
+         ORDER BY 1`,
       )
       .all() as { hltb_main: number }[]
   ).map((r) => r.hltb_main);
@@ -105,7 +109,7 @@ statsRouter.get("/stats", (_req, res) => {
       `SELECT json_each.value AS genre,
               COUNT(*) AS games,
               SUM(games.playtime_minutes) AS minutes
-       FROM games, json_each(games.genres)
+       FROM games, json_each(${EFFECTIVE_SQL.genres})
        WHERE games.hidden = 0 AND ${MINE_SQL}
        GROUP BY genre
        HAVING minutes > 0

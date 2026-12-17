@@ -6,6 +6,7 @@ import { steamCoverUrl, type SteamOwnedGame } from "../sources/steam.js";
 import type { EpicGame } from "../sources/epic.js";
 import type { ImportedGame } from "./import.js";
 import { recordValue } from "./provenance.js";
+import { effective, EFFECTIVE_SQL } from "./overrides.js";
 
 /**
  * Upsert helpers. A game owned on more than one store collapses into a single
@@ -379,10 +380,10 @@ const SORT_SQL: Record<SortKey, string> = {
   title: "lower(title)",
   rating: RATING_SQL,
   metacritic: "metacritic",
-  length: "hltb_main",
+  length: EFFECTIVE_SQL.hltb_main,
   difficulty: "COALESCE(difficulty_override, difficulty)",
   playtime: "playtime_minutes",
-  release: "release_date",
+  release: EFFECTIVE_SQL.release_date,
   steam_reviews: "steam_review_pct",
 };
 
@@ -435,11 +436,11 @@ function buildWhere(filters: GameFilters): { clause: string; params: Record<stri
     params.search = `%${filters.search.replace(/[\\%_]/g, "\\$&")}%`;
   }
   if (filters.maxLength != null) {
-    where.push("hltb_main <= @maxLength");
+    where.push(`${EFFECTIVE_SQL.hltb_main} <= @maxLength`);
     params.maxLength = filters.maxLength;
   }
   if (filters.minLength != null) {
-    where.push("hltb_main >= @minLength");
+    where.push(`${EFFECTIVE_SQL.hltb_main} >= @minLength`);
     params.minLength = filters.minLength;
   }
   if (filters.maxDifficulty != null) {
@@ -452,15 +453,16 @@ function buildWhere(filters: GameFilters): { clause: string; params: Record<stri
   }
 
   // genres/tags are JSON arrays; match case-insensitively via json_each.
+  // Your corrections replace the fetched lists (lib/overrides.ts).
   if (filters.genre) {
     where.push(
-      "EXISTS (SELECT 1 FROM json_each(games.genres) WHERE lower(json_each.value) = lower(@genre))",
+      `EXISTS (SELECT 1 FROM json_each(${EFFECTIVE_SQL.genres}) WHERE lower(json_each.value) = lower(@genre))`,
     );
     params.genre = filters.genre;
   }
   if (filters.tag) {
     where.push(
-      "EXISTS (SELECT 1 FROM json_each(games.tags) WHERE lower(json_each.value) = lower(@tag))",
+      `EXISTS (SELECT 1 FROM json_each(${EFFECTIVE_SQL.tags}) WHERE lower(json_each.value) = lower(@tag))`,
     );
     params.tag = filters.tag;
   }
@@ -485,7 +487,9 @@ export function listGames(filters: GameFilters = {}, options: ListOptions = {}):
       params.offset = options.offset;
     }
   }
-  return getDb().prepare(sql).all(params) as GameRow[];
+  // With your corrections in place: everything downstream (scores, moods,
+  // the taste model, the cards) reads these rows.
+  return (getDb().prepare(sql).all(params) as GameRow[]).map(effective);
 }
 
 /** Number of games matching the filters (ignores limit/offset). */

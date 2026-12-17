@@ -141,6 +141,13 @@ easy to spot. Data fetched before sources were tracked says "source unknown" unt
 replaces it. **Refresh this game** asks every source about that one game again, straight away, and
 says which answered.
 
+**Correcting a fact.** In the same panel, **✎ Correct** fixes a wrong length, release date, genre
+or tag list, or play-mode list, and the fix sticks: a refresh never overwrites it, and recommendations,
+filters, Stats and the Friends comparison all use it. The panel keeps showing what the sources say
+underneath ("Sources say: Action, Co-op — Steam, yesterday"), and **Clear** goes back to the latest
+of that, not to whatever it was when you made the correction. A play-mode correction replaces what
+the tags imply, so you can mark a game single-player even if a store tags it co-op.
+
 ## Setup
 
 Requires Node 20 through 26 — the range the native SQLite driver ships builds for.
@@ -228,7 +235,7 @@ to mark a game Finished up to you.
 ### Backup and restore
 
 **Settings → Backup** downloads your statuses, 1–10 ratings, notes, manual progress, shortlist, finish dates, hidden
-games, difficulty overrides, Never recommend and More/Less like this, plus your own Recommend
+games, difficulty overrides and your corrections to fetched facts, Never recommend and More/Less like this, plus your own Recommend
 presets (JSON only; built-ins ship with the app). Snoozes are left out: they last a few months at
 most. Everything else — ratings, lengths, review scores, cover art,
 playtime — comes back on its own by re-syncing and re-enriching, so it isn't in the file; games

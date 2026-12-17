@@ -366,7 +366,14 @@ export default function GameCard({
               ★ {Math.round(game.effective_rating)}
             </span>
           )}
-          {game.hltb_main != null && <span className="badge">⏱ {game.hltb_main}h main</span>}
+          {game.hltb_main != null && (
+            <span
+              className="badge"
+              title={game.overrides?.hltb_main != null ? "Your correction" : undefined}
+            >
+              ⏱ {game.hltb_main}h main{game.overrides?.hltb_main != null && " ✎"}
+            </span>
+          )}
           {game.effective_difficulty != null && (
             <span className="badge">⚔ {difficultyLabel(game.effective_difficulty)}</span>
           )}

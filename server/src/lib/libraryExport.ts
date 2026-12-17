@@ -2,6 +2,7 @@ import { getDb, type GameRow } from "../db.js";
 import { effectiveRating } from "./score.js";
 import { toCsvLine } from "./import.js";
 import { OWN_GAMES_SQL } from "./library.js";
+import { effective, gamePlayModes } from "./overrides.js";
 
 /**
  * The whole library, for reading somewhere else: a spreadsheet, a friend
@@ -49,6 +50,12 @@ export interface ExportGame {
   release_year: number | null;
   genres: string[];
   tags: string[];
+  /**
+   * Multiplayer and co-op modes: your correction, or what the tags and genres
+   * say. A friend comparing libraries reads this rather than working it out
+   * again from tags your correction overrules.
+   */
+  play_modes: string[];
   shortlist_position: number | null;
   notes: string | null;
 }
@@ -83,9 +90,11 @@ export function exportLibrary(options: ExportOptions = {}): LibraryExport {
   // on an export holding only your own games.
   const where = ["hidden = 0", OWN_GAMES_SQL];
   if (opts.unfinishedOnly) where.push("status IN ('unplayed', 'playing')");
-  const rows = getDb()
-    .prepare(`SELECT * FROM games WHERE ${where.join(" AND ")} ORDER BY title COLLATE NOCASE`)
-    .all() as GameRow[];
+  const rows = (
+    getDb()
+      .prepare(`SELECT * FROM games WHERE ${where.join(" AND ")} ORDER BY title COLLATE NOCASE`)
+      .all() as GameRow[]
+  ).map(effective);
 
   const games = rows.map((g): ExportGame => {
     const year = g.release_date ? Number(g.release_date.slice(0, 4)) : NaN;
@@ -107,6 +116,7 @@ export function exportLibrary(options: ExportOptions = {}): LibraryExport {
       release_year: Number.isFinite(year) ? year : null,
       genres: parseList(g.genres),
       tags: parseList(g.tags),
+      play_modes: gamePlayModes(g),
       shortlist_position: g.queue_position,
       notes: opts.includeNotes ? g.notes : null,
     };
@@ -129,6 +139,7 @@ const CSV_COLUMNS: (keyof ExportGame)[] = [
   "release_year",
   "genres",
   "tags",
+  "play_modes",
   "shortlist_position",
   "notes",
 ];

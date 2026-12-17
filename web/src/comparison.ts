@@ -46,7 +46,12 @@ function readGame(raw: unknown): SharedGame {
     steam_appid: steam ?? null,
     epic_app_name: epic ?? null,
     release_year: year ?? null,
-    tags: playModes([...labels(row.tags), ...labels(row.genres)]),
+    // An export from session 13 on carries its play modes, corrections
+    // included; older files and Friends files have only tags to read them from.
+    tags:
+      row.play_modes != null
+        ? playModes(labels(row.play_modes))
+        : playModes([...labels(row.tags), ...labels(row.genres)]),
   };
 }
 
@@ -98,6 +103,9 @@ export function parseLibrary(text: string): SharedGame[] {
       release_year: number("release_year"),
       tags: get("tags").split("; "),
       genres: get("genres").split("; "),
+      play_modes: cols.includes("play_modes")
+        ? get("play_modes").split("; ").filter(Boolean)
+        : undefined,
     });
   });
 }
