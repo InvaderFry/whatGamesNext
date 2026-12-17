@@ -1,0 +1,160 @@
+import { randomUUID } from "node:crypto";
+import { getDb, type GameRow, type Platform } from "../db.js";
+
+/**
+ * Activity history (docs/plans/2026-12-work-plan.md, session 11): what
+ * changed between syncs, recorded as it's seen, because cumulative playtime
+ * can't rebuild the past. Nothing reads it yet; session 16's History and year
+ * in review will, and can only be as trustworthy as the rules here.
+ *
+ * - **Playtime.** Steam reports a lifetime counter. The first time a game is
+ *   seen after recording starts sets a baseline and records no hours: those
+ *   hours were played some time before, and putting them on today would be
+ *   invented history. After that, a higher counter records the difference,
+ *   dated when the sync observed it, so a sync after a week away puts the week
+ *   on that day. A lower counter (a refund, family sharing, a bad response)
+ *   records nothing and becomes the new baseline.
+ * - **Status and progress.** Each change records what it was and what it
+ *   became: by hand (`manual`) or by a sync's promotion to Playing (`sync`).
+ *   A change to Finished carries the finish date the game ended up with,
+ *   which may be years before it was observed.
+ * - **Borrowable shelf games aren't recorded.** They're your friend's discs;
+ *   a borrowed one is at your place and is.
+ *
+ * Every write here runs inside the caller's transaction, beside the game
+ * update that caused it, so an event can't exist without its change or the
+ * other way round.
+ */
+
+export type ActivityKind = "playtime" | "status" | "progress";
+export type ActivitySource = "sync" | "manual";
+
+export interface ActivityEntry {
+  /** Random and stable, so a restore can tell an entry it already has. */
+  key: string;
+  title: string;
+  normalized_title: string;
+  platform: Platform;
+  kind: ActivityKind;
+  source: ActivitySource;
+  observed_at: string;
+  /** Playtime only: minutes played since the previous sync. */
+  minutes: number | null;
+  /** Status or progress before and after, as text ("unplayed", "40"); null for none. */
+  from_value: string | null;
+  to_value: string | null;
+  /** A change to Finished: the game's finish date as it was left. */
+  finished_at: string | null;
+}
+
+export const ACTIVITY_COLUMNS = [
+  "key",
+  "title",
+  "normalized_title",
+  "platform",
+  "kind",
+  "source",
+  "observed_at",
+  "minutes",
+  "from_value",
+  "to_value",
+  "finished_at",
+] as const;
+
+type GameRef = Pick<GameRow, "id" | "title" | "normalized_title" | "platform" | "ownership">;
+
+const recorded = (game: GameRef) => game.ownership !== "borrowable";
+
+function insert(
+  game: GameRef,
+  entry: Omit<ActivityEntry, "key" | "title" | "normalized_title" | "platform">,
+) {
+  getDb()
+    .prepare(
+      `INSERT INTO activity (key, game_id, title, normalized_title, platform, kind, source,
+         observed_at, minutes, from_value, to_value, finished_at)
+       VALUES (@key, @game_id, @title, @normalized_title, @platform, @kind, @source,
+         @observed_at, @minutes, @from_value, @to_value, @finished_at)`,
+    )
+    .run({
+      ...entry,
+      key: randomUUID(),
+      game_id: game.id,
+      title: game.title,
+      normalized_title: game.normalized_title,
+      platform: game.platform,
+    });
+}
+
+/** A game's row as the recorders need it. */
+export function gameRef(id: number): GameRef {
+  return getDb()
+    .prepare("SELECT id, title, normalized_title, platform, ownership FROM games WHERE id = ?")
+    .get(id) as GameRef;
+}
+
+/** A sync saw `counter` lifetime minutes on this game. */
+export function recordPlaytime(game: GameRef, counter: number, now: string): void {
+  if (!recorded(game)) return;
+  const db = getDb();
+  const baseline = db
+    .prepare("SELECT playtime_minutes FROM activity_baseline WHERE game_id = ?")
+    .get(game.id) as { playtime_minutes: number } | undefined;
+  if (baseline && counter === baseline.playtime_minutes) return;
+  if (baseline && counter > baseline.playtime_minutes) {
+    insert(game, {
+      kind: "playtime",
+      source: "sync",
+      observed_at: now,
+      minutes: counter - baseline.playtime_minutes,
+      from_value: null,
+      to_value: null,
+      finished_at: null,
+    });
+  }
+  db.prepare(
+    `INSERT INTO activity_baseline (game_id, playtime_minutes, observed_at) VALUES (?, ?, ?)
+     ON CONFLICT (game_id) DO UPDATE SET playtime_minutes = excluded.playtime_minutes,
+       observed_at = excluded.observed_at`,
+  ).run(game.id, counter, now);
+}
+
+const asText = (value: string | number | null) => (value == null ? null : String(value));
+
+/** A change of status or progress, recorded only if something actually changed. */
+export function recordChange(
+  game: GameRef,
+  kind: "status" | "progress",
+  from: string | number | null,
+  to: string | number | null,
+  source: ActivitySource,
+  now: string,
+  finishedAt: string | null = null,
+): void {
+  if (!recorded(game) || from === to) return;
+  insert(game, {
+    kind,
+    source,
+    observed_at: now,
+    minutes: null,
+    from_value: asText(from),
+    to_value: asText(to),
+    finished_at: kind === "status" && to === "finished" ? finishedAt : null,
+  });
+}
+
+/** Every entry, oldest first, for a backup. */
+export function listActivity(): ActivityEntry[] {
+  return getDb()
+    .prepare(`SELECT ${ACTIVITY_COLUMNS.join(", ")} FROM activity ORDER BY observed_at, id`)
+    .all() as ActivityEntry[];
+}
+
+/** For Settings: since when, and how much. */
+export function activitySummary(): { since: string | null; entries: number } {
+  const db = getDb();
+  const since = db.prepare("SELECT value FROM sync_meta WHERE key = 'activity_since'").get() as
+    { value: string } | undefined;
+  const { n } = db.prepare("SELECT COUNT(*) AS n FROM activity").get() as { n: number };
+  return { since: since?.value ?? null, entries: n };
+}

@@ -247,6 +247,8 @@ export interface SyncStatus {
     /** Games a lengths-only retry would ask HowLongToBeat about. */
     missing_length: number;
   };
+  /** Activity history (session 11): when recording started, and how many entries so far. */
+  activity?: { since: string | null; entries: number };
   enrichment: {
     running: boolean;
     /** "lengths" is a HowLongToBeat-only retry; "full" asks every source. */
@@ -349,6 +351,8 @@ export interface RestoreSummary {
   presetConflicts?: string[];
   /** Games added to (or, on undo, taken back out of) the removed-from-shelf list. */
   shelfRemoved?: number;
+  /** Activity entries added (or, on undo, taken back out). */
+  activity?: number;
 }
 
 export interface RestoreConflict {
@@ -453,6 +457,8 @@ export interface RestorePreview {
    * off it (an undo). Neither touches a game on the shelf.
    */
   shelfRemoved?: { add: RemovedShelfEntry[]; drop: RemovedShelfEntry[] };
+  /** Activity entries the file adds (a backup) or takes back out (an undo). */
+  activity?: { add: unknown[]; drop: unknown[] };
   /** Sent back with the apply, which is refused if the library changed since. */
   fingerprint: string;
 }

@@ -37,7 +37,7 @@ what should I play right now?_
 | 8b.2 | 4 — Social discovery | Shelf fill: unrated switch    | done (PR #29) |
 | 9    | 4 — Social discovery | Co-op + library comparison    | done (PR #23) |
 | 10   | 5 — Health check     | Review and clean-up of `main` | done (PR #31) |
-| 11   | 6 — History          | Activity snapshots            | todo          |
+| 11   | 6 — History          | Activity snapshots            | done (PR #32) |
 | 12   | 7 — Metadata trust   | Sources and last refresh      | todo          |
 | 13   | 7 — Metadata trust   | Corrections that stick        | todo          |
 | 14   | 8 — Friends, more    | Online vs local co-op         | todo          |
@@ -599,6 +599,43 @@ Left for later:
   different columns. Small enough to leave.
 
 Next: session 11, activity snapshots.
+
+### Session 11 — Activity snapshots (PR #32)
+
+Recording only; nothing reads it yet besides a line in Settings → Backup.
+
+- **Tables** (`db.ts`): `activity` holds events: `playtime` (minutes since the last sync),
+  `status` and `progress` (from and to as text, plus `finished_at` on a change to Finished), each
+  with a `source` of `sync` or `manual` and an `observed_at`. It copies the title, normalized
+  title and platform and has no foreign key, so a removed shelf game keeps its history.
+  `activity_baseline` holds the last lifetime counter seen per game; it isn't history and isn't
+  backed up. `sync_meta.activity_since` is when recording started.
+- **Rules** (`lib/activity.ts`): as the brief says. The first sighting is a baseline with no hours;
+  a higher counter records the difference on the day it's seen; a lower one records nothing and
+  resets the baseline. Borrowable shelf games are skipped.
+- **Writers:** the Steam sync (playtime, and its two promotions to Playing, which now use
+  `RETURNING id`), `promoteStartedGames` (also after a pasted import and the demo seed, so the demo
+  starts with four entries), and the PATCH route for status and progress, wrapped in one
+  transaction with its update.
+- **Not recorded, on purpose:** Epic syncs and pasted imports (no playtime counter to measure;
+  a pasted figure is a one-off total). Changes made by a backup restore or undo are restoring
+  state, not activity. Editing only the finish date of a game that's already finished records
+  nothing; session 16 reads finishes from `games.finished_at` anyway.
+- **Backups:** version 8 adds `activity` (JSON only), using the removed-list pattern: a backup adds
+  the entries the library doesn't have, by `key` (a random UUID), and an undo takes out what its
+  restore added. A restored entry finds its game again by normalized title and platform, or keeps
+  no link. The restore preview and messages count activity entries.
+
+For session 16:
+
+- Hours are as observed: one entry per sync, dated the sync. Label periods by the syncs that
+  bound them.
+- The first sync after this ships sets every baseline, so the earliest real playtime entry is from
+  the second sync.
+- Status entries from `sync` are inferred promotions; `manual` ones are yours.
+
+Found in passing, not fixed: demo mode seeds its borrowed disc with `was_borrowed = 0`, so
+restoring a demo backup onto the demo changes that one field.
 
 ### Session 1: data safety (InvaderFry/whatGamesNext#17, merged)
 

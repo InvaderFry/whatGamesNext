@@ -225,6 +225,12 @@ playtime — comes back on its own by re-syncing and re-enriching, so it isn't i
 carrying nothing you wrote are left out entirely. JSON round-trips exactly. CSV holds the same data
 for a spreadsheet, quoted properly, so a note with commas or line breaks in it survives the trip.
 
+**Activity history** is recorded from the first time this version opens your library: each sync
+records the hours played since the last one (the first sync after that only notes where each
+counter stands), and each status or progress change records what it was and what it became.
+Nothing shows it yet. It's in JSON backups, since no sync can rebuild it, and restoring the same
+file twice doesn't double it. CSV backups leave it out.
+
 Restoring fills in games you already have and reports any it couldn't place rather than inventing
 rows for them — sync first if you're restoring into an empty library. The file wins wherever it has
 a value, and anything it has no value for is left as it is, so restoring onto a fresh sync is exact

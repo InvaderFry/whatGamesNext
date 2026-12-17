@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { recordChange } from "../lib/activity.js";
 import { getDb, type GameRow } from "../db.js";
 import {
   listGames,
@@ -333,7 +334,22 @@ libraryRouter.patch("/games/:id", (req, res) => {
   }
   if (!sets.length) return res.status(400).json({ error: "nothing to update" });
 
-  db.prepare(`UPDATE games SET ${sets.join(", ")} WHERE id = @id`).run(params);
-  const updated = db.prepare("SELECT * FROM games WHERE id = ?").get(id) as GameRow;
+  // The change and its activity entries together (lib/activity.ts), so
+  // neither can be saved without the other.
+  const updated = db.transaction(() => {
+    db.prepare(`UPDATE games SET ${sets.join(", ")} WHERE id = @id`).run(params);
+    const after = db.prepare("SELECT * FROM games WHERE id = ?").get(id) as GameRow;
+    const now = new Date().toISOString();
+    recordChange(after, "status", game.status, after.status, "manual", now, after.finished_at);
+    recordChange(
+      after,
+      "progress",
+      game.progress_pct ?? null,
+      after.progress_pct ?? null,
+      "manual",
+      now,
+    );
+    return after;
+  })();
   res.json(toApi(updated));
 });

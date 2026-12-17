@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { activitySummary } from "../lib/activity.js";
 import { getDb } from "../db.js";
 import { fetchOwnedGames, fetchRecentlyPlayed } from "../sources/steam.js";
 import { fetchEpicGames, parseManualTitles } from "../sources/epic.js";
@@ -126,6 +127,7 @@ syncRouter.get("/sync/status", (_req, res) => {
     .get();
   res.json({
     library: counts,
+    activity: activitySummary(),
     enrichment: getEnrichProgress(),
     lastRun: getLastRun(),
     interrupted: getInterruptedRun(),

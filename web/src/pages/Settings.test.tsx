@@ -181,6 +181,20 @@ describe("Settings — API keys", () => {
 });
 
 describe("Settings", () => {
+  it("says activity is recording, since when, and that only JSON backups carry it", async () => {
+    syncStatus.mockResolvedValue({
+      ...status(),
+      activity: { since: "2026-12-01T10:00:00.000Z", entries: 3 },
+    });
+    render(<Settings />);
+    expect(await screen.findByText(/Activity history is recording/)).toHaveTextContent(
+      `since ${new Date("2026-12-01T10:00:00.000Z").toLocaleDateString()} (3 entries so far)`,
+    );
+    expect(screen.getByText(/Activity history is recording/)).toHaveTextContent(
+      "It's in JSON backups only",
+    );
+  });
+
   it("offers to enrich the games a sync just brought in", async () => {
     const user = userEvent.setup();
     render(<Settings />);
@@ -725,6 +739,24 @@ describe("restore", () => {
     expect(panel).toHaveTextContent("Wii Music (Wii): added to the removed-from-shelf list");
     await user.click(screen.getByRole("button", { name: "Apply restore" }));
     expect(await screen.findByText(/Restored 1 removed-from-shelf entry\./)).toBeInTheDocument();
+  });
+
+  it("counts the activity entries a backup would add, and says it added them", async () => {
+    previewRestore.mockResolvedValue(preview(0, { activity: { add: [{}, {}], drop: [] } }));
+    restoreBackup.mockResolvedValue({
+      restored: 0,
+      unchanged: 0,
+      notFound: [],
+      recoveryFile: RECOVERY,
+      conflicts: [],
+      activity: 2,
+    });
+
+    const user = await pick();
+    const panel = await screen.findByRole("region", { name: "Restore preview" });
+    expect(panel).toHaveTextContent(/would change 2 activity entries\./);
+    await user.click(screen.getByRole("button", { name: "Apply restore" }));
+    expect(await screen.findByText(/Restored 2 activity entries\./)).toBeInTheDocument();
   });
 
   it("says which fields an undo left alone because you changed them since", async () => {

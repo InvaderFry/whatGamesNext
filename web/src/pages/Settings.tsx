@@ -76,11 +76,13 @@ function describeConflicts(conflicts: RestoreConflict[], presets: string[] = [])
  * Games are always named when nothing else is, so a backup of games reads as
  * it always did.
  */
-function countChanges(games: number, presets = 0, removed = 0): string {
+function countChanges(games: number, presets = 0, removed = 0, activity = 0): string {
   const parts: string[] = [];
-  if (games || (!presets && !removed)) parts.push(`${games} game${games === 1 ? "" : "s"}`);
+  if (games || (!presets && !removed && !activity))
+    parts.push(`${games} game${games === 1 ? "" : "s"}`);
   if (presets) parts.push(`${presets} preset${presets === 1 ? "" : "s"}`);
   if (removed) parts.push(`${removed} removed-from-shelf entr${removed === 1 ? "y" : "ies"}`);
+  if (activity) parts.push(`${activity} activity entr${activity === 1 ? "y" : "ies"}`);
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
 }
 
@@ -88,12 +90,21 @@ function countChanges(games: number, presets = 0, removed = 0): string {
 const removedChanges = (p: RestorePreview) =>
   (p.shelfRemoved?.add.length ?? 0) + (p.shelfRemoved?.drop.length ?? 0);
 
-/** Anything at all to apply: a backup can hold nothing but removed-from-shelf entries. */
+/** Activity entries a file adds (or, on undo, takes back out). */
+const activityChanges = (p: RestorePreview) =>
+  (p.activity?.add.length ?? 0) + (p.activity?.drop.length ?? 0);
+
+/** Anything at all to apply: a backup can hold nothing but removed-from-shelf or activity entries. */
 const hasChanges = (p: RestorePreview) =>
-  p.games.length > 0 || (p.presets?.length ?? 0) > 0 || removedChanges(p) > 0;
+  p.games.length > 0 ||
+  (p.presets?.length ?? 0) > 0 ||
+  removedChanges(p) > 0 ||
+  activityChanges(p) > 0;
 
 function summarizeRestore(r: RestoreSummary): string {
-  const parts = [`Restored ${countChanges(r.restored, r.presetsRestored, r.shelfRemoved)}.`];
+  const parts = [
+    `Restored ${countChanges(r.restored, r.presetsRestored, r.shelfRemoved, r.activity)}.`,
+  ];
   if (r.unchanged > 0) parts.push(`${r.unchanged} already matched the backup.`);
   // Naming them beats a count: the usual cause is a store not synced yet, and
   // the titles are what tell you which one.
@@ -306,7 +317,7 @@ export default function Settings() {
       () => api.previewRestore(text),
       (p) => {
         if (hasChanges(p)) {
-          return `${file.name} would change ${countChanges(p.games.length, p.presets?.length, removedChanges(p))} — check the list under Backup, then apply it.`;
+          return `${file.name} would change ${countChanges(p.games.length, p.presets?.length, removedChanges(p), activityChanges(p))} — check the list under Backup, then apply it.`;
         }
         // Nothing to change because nothing matched is the opposite of
         // "already matches": it's what restoring before a first sync looks like.
@@ -354,7 +365,7 @@ export default function Settings() {
       () => api.undoRestore(file),
       (r) =>
         [
-          `Restore undone — put back ${countChanges(r.restored, r.presetsRestored, r.shelfRemoved)} as they were.`,
+          `Restore undone — put back ${countChanges(r.restored, r.presetsRestored, r.shelfRemoved, r.activity)} as they were.`,
           ...(r.conflicts.length || r.presetConflicts?.length
             ? [describeConflicts(r.conflicts, r.presetConflicts)]
             : []),
@@ -744,6 +755,14 @@ export default function Settings() {
           are left out, since re-syncing brings those back as they were. JSON round-trips exactly;
           CSV is the same data for a spreadsheet.
         </p>
+        {status?.activity?.since && (
+          <p className="hint">
+            Activity history is recording, since{" "}
+            {new Date(status.activity.since).toLocaleDateString()} ({status.activity.entries} entr
+            {status.activity.entries === 1 ? "y" : "ies"} so far): playtime between syncs, and
+            status and progress changes. It's in JSON backups only; CSV has nowhere to put it.
+          </p>
+        )}
         <div className="row">
           <a className="btn" href={api.exportUrl("json")} download>
             Download JSON
@@ -974,7 +993,12 @@ function RestorePreviewPanel({
     <div className="restore-preview" role="region" aria-label="Restore preview">
       <p>
         <strong>{pending.fileName}</strong> would change{" "}
-        {countChanges(games.length, presets.length, removed.length)}
+        {countChanges(
+          games.length,
+          presets.length,
+          removed.length,
+          activityChanges(pending.preview),
+        )}
         {unchanged > 0 && `; ${unchanged} already match`}
         {notFound.length > 0 && `; ${notFound.length} aren't in your library`}.
         {kind === "whatgamesnext-recovery" &&

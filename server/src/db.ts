@@ -256,7 +256,43 @@ function migrate(db: Database.Database) {
       shelf_source TEXT NOT NULL,
       removed_at TEXT NOT NULL
     );
+    -- What changed and when (lib/activity.ts, session 11). Cumulative playtime
+    -- can't rebuild the past, so this is the only history the app has. Rows
+    -- copy the game's title and platform and have no foreign key: a shelf
+    -- removal deletes the game, and its history should outlive it. \`key\` is
+    -- random and stable, so restoring one backup twice adds nothing the
+    -- second time.
+    CREATE TABLE IF NOT EXISTS activity (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      key TEXT NOT NULL UNIQUE,
+      game_id INTEGER,
+      title TEXT NOT NULL,
+      normalized_title TEXT NOT NULL,
+      platform TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('playtime','status','progress')),
+      source TEXT NOT NULL CHECK (source IN ('sync','manual')),
+      observed_at TEXT NOT NULL,
+      minutes INTEGER,
+      from_value TEXT,
+      to_value TEXT,
+      finished_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_activity_observed ON activity(observed_at);
+    CREATE INDEX IF NOT EXISTS idx_activity_game ON activity(game_id);
+    -- The last lifetime playtime a sync saw for each game, which the next one
+    -- measures from. Not history, so not backed up: after a fresh start the
+    -- first sync simply sets new baselines.
+    CREATE TABLE IF NOT EXISTS activity_baseline (
+      game_id INTEGER PRIMARY KEY,
+      playtime_minutes INTEGER NOT NULL,
+      observed_at TEXT NOT NULL
+    );
   `);
+  // When recording started, for Settings and for session 16 to say where
+  // history begins. Set once, the first time this build opens the database.
+  db.prepare("INSERT OR IGNORE INTO sync_meta (key, value) VALUES ('activity_since', ?)").run(
+    new Date().toISOString(),
+  );
 
   // Older databases: add columns introduced after the initial schema. This runs
   // before any rebuild so the copy below has every column to copy.
