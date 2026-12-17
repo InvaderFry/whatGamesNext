@@ -295,6 +295,30 @@ describe("Year in review", () => {
   });
 });
 
+describe("a finish dated a day ahead of UTC", () => {
+  it("serves next year when a finish puts it in the year list", async () => {
+    // 31 December UTC, already 1 January east of Greenwich: the finish date
+    // check allows tomorrow, so the year review offers next year.
+    vi.useFakeTimers({ now: new Date("2026-12-31T20:00:00Z"), toFake: ["Date"] });
+    try {
+      sync("2026-12-30T12:00:00Z", { Hades: 0 });
+      vi.useFakeTimers({ now: new Date("2026-12-31T20:00:00Z"), toFake: ["Date"] });
+      const res = await request(app)
+        .patch(`/api/games/${idOf("Hades")}`)
+        .send({ status: "finished", finished_at: "2027-01-01" });
+      expect(res.status).toBe(200);
+      const offered = (await request(app).get("/api/stats/year")).body;
+      expect(offered).toMatchObject({ year: 2026, years: [2027, 2026] });
+      expect((await request(app).get("/api/stats/year?year=2027")).body).toMatchObject({
+        year: 2027,
+        finished: 1,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("unlinked entries", () => {
   /** An entry a restore couldn't attach to a game, keeping the ids it was recorded with. */
   function unlinked(key: string, appid: number, minutes: number) {
@@ -352,6 +376,21 @@ describe("the recording start across a restore", () => {
       since: "2026-12-01T00:00:00.000Z",
       beforeRecording: true,
     });
+  });
+
+  it("applies a newer backup whose entries are all here but whose start is earlier", async () => {
+    // The older file first: its entries arrive, its start doesn't (version 9).
+    importBackup(backupFrom2025(false));
+    const newer = parseBackup(
+      JSON.stringify({ ...exportBackup(), activitySince: "2025-02-01T00:00:00.000Z" }),
+    );
+    const summary = importBackup(newer);
+    expect(summary).toMatchObject({
+      activity: 0,
+      activitySince: { from: "2025-03-08T12:00:00.000Z", to: "2025-02-01T00:00:00.000Z" },
+    });
+    expect(summary.recoveryFile).not.toBeNull();
+    expect((await review(2025)).since).toBe("2025-02-01T00:00:00.000Z");
   });
 
   it("starts from the earliest entry when an older file has no start", async () => {

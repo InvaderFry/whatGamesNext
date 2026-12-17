@@ -214,6 +214,8 @@ export interface RestoreSummary {
   shelfRemoved: number;
   /** Activity entries added (or, on undo, taken out). */
   activity: number;
+  /** When history starts, if the restore (or undo) moved it. */
+  activitySince: { from: string | null; to: string } | null;
 }
 
 export interface Conflict {
@@ -1156,6 +1158,7 @@ export function importBackup(
     presetConflicts: plan.presetConflicts,
     shelfRemoved: plan.shelfRemoved.add.length + plan.shelfRemoved.drop.length,
     activity: plan.activity.add.length + plan.activity.drop.length,
+    activitySince: plan.activitySince,
     recoveryFile:
       plan.games.length ||
       plan.presets.length ||

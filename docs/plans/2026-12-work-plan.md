@@ -638,6 +638,14 @@ The first pages that read session 11's activity.
   - The year picker could offer a year the route capped away near midnight UTC. Years are UTC
     throughout (`currentYear()`), and the page lets the server choose the default year.
 
+- **Second review of #37:**
+  - A restore that only moved the history start (a newer backup after an older one, every entry
+    already here) was called "already matches" by Settings. The start move is now counted, listed
+    in the preview ("History starts: 1 Dec 2026 → 1 Feb 2025") and reported after applying or
+    undoing (`activitySince` in the restore summary).
+  - A finish date may be a day ahead of UTC, so on 31 December the year list can hold next year.
+    The route now serves up to the UTC year plus one.
+
 Decisions made here that the owner may want to revisit:
 
 - **Session 10's open question, answered for now:** a finished game whose disc went back still

@@ -468,6 +468,8 @@ export interface RestoreSummary {
   shelfRemoved?: number;
   /** Activity entries added (or, on undo, taken back out). */
   activity?: number;
+  /** When history starts, if the restore or undo moved it. */
+  activitySince?: { from: string | null; to: string } | null;
 }
 
 export interface RestoreConflict {
@@ -605,6 +607,8 @@ export interface RestorePreview {
   shelfRemoved?: { add: RemovedShelfEntry[]; drop: RemovedShelfEntry[] };
   /** Activity entries the file adds (a backup) or takes back out (an undo). */
   activity?: { add: number; drop: number };
+  /** When history starts, if the file moves it (and, for an undo, back). */
+  activitySince?: { from: string | null; to: string } | null;
   /** Sent back with the apply, which is refused if the library changed since. */
   fingerprint: string;
 }

@@ -190,11 +190,13 @@ statsRouter.get("/history", (req, res) => {
 
 /** A year in review; this year unless another is asked for. */
 statsRouter.get("/stats/year", (req, res) => {
-  // The year entries are filed under (lib/history.ts), not the local one.
+  // The year entries are filed under (lib/history.ts), not the local one. One
+  // more is allowed: a finish date may be a day ahead of UTC (routes/library.ts),
+  // so on 31 December the picker can offer next year, and should get it.
   const thisYear = currentYear();
   // The same floor as a finish date (routes/library.ts): nothing earlier is history.
   const year = Math.floor(
-    boundedNumber(req.query.year, { min: 1970, max: thisYear, fallback: thisYear }),
+    boundedNumber(req.query.year, { min: 1970, max: thisYear + 1, fallback: thisYear }),
   );
   res.json(yearInReview(year));
 });

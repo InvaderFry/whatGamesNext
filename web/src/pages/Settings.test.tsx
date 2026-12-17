@@ -759,6 +759,31 @@ describe("restore", () => {
     expect(await screen.findByText(/Restored 2 activity entries\./)).toBeInTheDocument();
   });
 
+  it("applies a backup that only moves when history starts, showing the move", async () => {
+    // A newer backup restored after an older one: every entry is already
+    // here, and only its earlier recording start is new.
+    const move = { from: "2026-12-01T00:00:00.000Z", to: "2025-02-01T00:00:00.000Z" };
+    previewRestore.mockResolvedValue(
+      preview(0, { activity: { add: 0, drop: 0 }, activitySince: move }),
+    );
+    restoreBackup.mockResolvedValue({
+      restored: 0,
+      unchanged: 3,
+      notFound: [],
+      recoveryFile: RECOVERY,
+      conflicts: [],
+      activity: 0,
+      activitySince: move,
+    });
+
+    const user = await pick();
+    const panel = await screen.findByRole("region", { name: "Restore preview" });
+    expect(panel).toHaveTextContent(/would change when your history starts/);
+    expect(panel).toHaveTextContent("History starts: 1 Dec 2026 → 1 Feb 2025");
+    await user.click(screen.getByRole("button", { name: "Apply restore" }));
+    expect(await screen.findByText(/Restored when your history starts\./)).toBeInTheDocument();
+  });
+
   it("says which fields an undo left alone because you changed them since", async () => {
     previewRestore.mockResolvedValue(preview(1));
     restoreBackup.mockResolvedValue({
