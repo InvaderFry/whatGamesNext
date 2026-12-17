@@ -9,6 +9,7 @@ export function makeGame(overrides: Partial<Game> = {}): Game {
     ownership: "owned",
     borrowed_at: null,
     steam_appid: 1145360,
+    epic_app_name: null,
     playtime_minutes: 0,
     metacritic: 93,
     igdb_critic_rating: null,

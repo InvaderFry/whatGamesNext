@@ -16,7 +16,7 @@ import {
   type Weights,
 } from "../lib/score.js";
 import type { GameRow } from "../db.js";
-import { correctionsForApi } from "../lib/overrides.js";
+import { correctionsForApi, gamePlayModes } from "../lib/overrides.js";
 
 export const recommendRouter = Router();
 
@@ -174,6 +174,68 @@ recommendRouter.get("/recommend", (req, res) => {
       reason: r.reason,
       breakdown: r.breakdown ?? null,
       game: toApi(r.game),
+    })),
+  });
+});
+
+/**
+ * GET /api/recommend/together — every game you could play with a friend,
+ * ranked like Play next, for the Friends page's Play together lists.
+ *
+ * Three things differ from /recommend on purpose (session 15):
+ *
+ * - **No page cap.** The browser intersects this with a friend's file, and a
+ *   game you both own can rank far below the first page of your own picks;
+ *   cutting it here would drop exactly the games Play together is for.
+ * - **No parameters.** Nothing derived from the friend's file reaches the
+ *   server: the matching happens in the tab, and this request is the same
+ *   whoever the friend is.
+ * - **Owned games go in with or without multiplayer labels.** A confirmed
+ *   match unions both files' labels, so your untagged copy is online if your
+ *   friend's says so. The server can't know which games those are without
+ *   the friend's file, so it sends every owned game that could be played.
+ *   Shelf discs only ever reach the local list, through their own labels, so
+ *   only labelled ones are sent; borrowable ones included, for the local list
+ *   to offer as "borrow first".
+ * - **Your play-mode correction wins.** One corrected to none says
+ *   single-player outright, unlike a game with no labels yet, so it stays out
+ *   (lib/overrides.ts stores that as an empty list). Any other correction is
+ *   flagged, so the browser doesn't add the friend's labels to it.
+ *
+ * Play together has no mood of its own, so the reasons don't say "plays with
+ * friends" on every line; being on the list already says that.
+ */
+recommendRouter.get("/recommend/together", (_req, res) => {
+  const games = listGames({ availability: "all" }).filter((g) => {
+    const modes = gamePlayModes(g);
+    if (g.play_modes_override != null && !modes.length) return false;
+    return g.ownership === "owned" || modes.length > 0;
+  });
+  // Taste and familiarity come from the whole library, as on /recommend.
+  const everything = listGames({ includeHidden: true });
+  const scored = recommend(games, "play-next", {
+    taste: computeTasteProfile(everything),
+    familiarity: computeFamiliarity(everything),
+    now: new Date(),
+  });
+  res.set("Cache-Control", "no-store");
+  // Only what the lists show and match on. Most of a library comes back here,
+  // and the full rows with score breakdowns ran to 2.2 MB for 1,500 games.
+  res.json({
+    total: scored.length,
+    results: scored.map(({ score, reason, game: g }) => ({
+      score: Math.round(score * 1000) / 1000,
+      reason,
+      game: {
+        id: g.id,
+        title: g.title,
+        store: g.store,
+        steam_appid: g.steam_appid,
+        epic_app_name: g.epic_app_name,
+        ownership: g.ownership,
+        play_modes: gamePlayModes(g),
+        play_modes_corrected: g.play_modes_override != null,
+      },
     })),
   });
 });

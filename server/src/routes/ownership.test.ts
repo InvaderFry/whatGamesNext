@@ -17,6 +17,7 @@ useTempDataDir();
  * | ---------------------------- | :---: | :--------: | :------: |
  * | Recommend, switch off        |  yes  |     no     |   yes    |
  * | Recommend, switch on         |  yes  |    yes     |   yes    |
+ * | Play together candidates     |  yes  |    yes     |   yes    |
  * | Library, default             |  yes  |    yes     |   yes    |
  * | Library, "mine"              |  yes  |     no     |   yes    |
  * | Stats (every figure but one) |  yes  |     no     |   yes    |
@@ -85,6 +86,16 @@ describe("which games each view includes, by ownership", () => {
   it("recommends owned and borrowed games, and borrowable ones only with the switch on", async () => {
     expect(await recommended()).toEqual(["Borrowed", "Owned"]);
     expect(await recommended("&shelf=1")).toEqual(["Borrowable", "Borrowed", "Owned"]);
+  });
+
+  it("offers every game as a Play together candidate; the browser labels and filters them", async () => {
+    getDb().prepare(`UPDATE games SET tags = '["Local Multiplayer"]'`).run();
+    const body = (await request(app).get("/api/recommend/together")).body;
+    expect(titles(body.results.map((r: { game: { title: string } }) => r.game))).toEqual([
+      "Borrowable",
+      "Borrowed",
+      "Owned",
+    ]);
   });
 
   it("lists every game in the Library by default, and leaves borrowable out of mine", async () => {

@@ -41,7 +41,7 @@ what should I play right now?_
 | 12   | 7 — Metadata trust   | Sources and last refresh      | done (PR #33) |
 | 13   | 7 — Metadata trust   | Corrections that stick        | done (PR #34) |
 | 14   | 8 — Friends, more    | Online vs local co-op         | done (PR #35) |
-| 15   | 8 — Friends, more    | Play together                 | todo          |
+| 15   | 8 — Friends, more    | Play together                 | done (PR #36) |
 | 16   | 6 — History          | History and year in review    | todo          |
 | 17   | 6 — History          | Since you were last here      | todo          |
 | 18   | 9 — Couch            | Installable and offline (PWA) | todo          |
@@ -599,6 +599,49 @@ Left for later:
   different columns. Small enough to leave.
 
 Next: session 11, activity snapshots.
+
+### Session 15 — Play together (PR #36)
+
+Loading a friend's file on Friends now shows **What to play together**: two ranked lists above the
+match lists.
+
+- **Online, you both own it:** your owned games that session 9's comparison matched (confirmed or
+  tentative, never skipped) and whose labels say online (`isOnline`: online co-op, online PvP,
+  MMOs). A confirmed match unions both files' labels; a tentative one uses only yours and shows a
+  _Tentative match_ badge. Shelf discs never qualify, even when the friend owns that title.
+- **On one screen, your copy:** every candidate with an `isLocal` label, owned or shelf, whatever
+  the friend has. Borrowable discs say _Borrow first_, borrowed ones _Borrowed_. LAN stays out.
+- Plain _Co-op_ / _Multiplayer_ is in neither list, as session 14 decided. The online list's empty
+  state points to Confirmed matches for those. In the demo that leaves out Portal 2 (plain Co-op,
+  title-only match), which is right by the rule but worth knowing if the owner asks.
+- **Server:** `GET /api/recommend/together` (`routes/recommend.ts`) takes no parameters and returns
+  every owned game and every labelled shelf disc, ranked by Play next with no page cap and no mood
+  phrase (see the review note below). `routes/together.test.ts` covers it; `ownership.test.ts` gained a
+  row.
+- **Browser:** `web/src/together.ts` (`playTogether`) maps the server's candidates onto the
+  comparison's pairs by `[store, steam_appid, epic_app_name, title]`, the fields your Friends export
+  and `Game` share. `Game` in `api.ts` gained `epic_app_name` (the API always sent it).
+- **Privacy is tested at `fetch`:** `Friends.test.tsx` uploads a file with a friend-only title and
+  ID and checks no request URL or body contains them, and every request is a GET.
+- **Demo:** Cuphead and Super Mario Galaxy gained _Local Co-Op_ (both really have it: Cuphead's
+  two-player mode, Galaxy's Co-Star), so the local list shows an owned game, a _Borrow first_ disc
+  and Wii Sports as _Borrowed_.
+
+- **Review of #36:** a confirmed match whose friend's copy alone said _Online Co-op_ never showed,
+  because the route sent only games with multiplayer labels of their own. It now sends every
+  owned game that could be played (shelf discs still need their own labels, since they only reach
+  the local list), and only the fields the lists use: 296 KB for 1,500 games, down from 2.2 MB
+  with full rows. `TogetherCandidate` in `api.ts` is that shape.
+- **Second review of #36:** a game you corrected to single-player (play modes corrected to none,
+  stored as `[]`) was sent like an untagged one, and a friend's _Online Co-op_ put it in the online
+  list. The route now leaves those out and flags any other play-mode correction
+  (`play_modes_corrected`), and the browser doesn't add a friend's labels to a corrected game.
+  Left as it was: the Friends page's Confirmed matches filters (session 14) still merge both files'
+  labels, correction or not. Your export carries the corrected list but not the fact that it's a
+  correction, so fixing that means a new Friends file field.
+
+For session 16: nothing here touches history. The together route reuses Play next's ranking, so
+any change to `score.ts` shows here too.
 
 ### Session 14 — Online vs local co-op (PR #35)
 

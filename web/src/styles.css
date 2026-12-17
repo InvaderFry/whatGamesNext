@@ -1316,6 +1316,60 @@ button.btn:disabled {
   color: var(--text-dim);
 }
 
+/* Play together (session 15): two ranked lists side by side, stacked when narrow. */
+.together {
+  margin: 24px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.together h3 {
+  margin-top: 0;
+}
+.together-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 24px;
+}
+.together-list h4 {
+  margin: 0 0 4px;
+}
+.together-list h4 small {
+  font-weight: 400;
+  margin-left: 8px;
+  color: var(--text-dim);
+}
+.together-list > p {
+  color: var(--text-dim);
+  margin: 0 0 8px;
+}
+.together-list ol {
+  padding: 0;
+  list-style: none;
+}
+.together-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.together-list li > div:first-child {
+  flex: 1 1 220px;
+}
+.together-list li small {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-dim);
+}
+/* Something to check or do before playing: a title-only match, a disc to collect. */
+.badge.warn {
+  color: var(--mid);
+  border-color: var(--mid);
+}
+
 /* Narrowing Fill from IGDB's list of unrated games left out, which runs to hundreds. */
 .shelf-fill-filter {
   width: 100%;

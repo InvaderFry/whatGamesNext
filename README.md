@@ -287,6 +287,18 @@ games**. Check cross-platform support before planning a session.
    and conflicting store IDs. A title alone cannot resolve conflicting release years. Open
    **Skipped** to see why each one was skipped, with your friend's games it could have been.
 
+Once a file is loaded, **What to play together** ranks two lists the way Play next would:
+
+- **Online, you both own it:** games in both libraries whose tags say they play online.
+  Title-only matches are marked _Tentative match_.
+- **On one screen, your copy:** games tagged for local or split-screen play that you can play at
+  your place, your friend's copy or not. Borrowed shelf discs count; ones still at your friend's
+  say _Borrow first_.
+
+Plain Co-op games could be either, so they're in neither list; filter Confirmed matches by Co-op to
+find them. The ranking asks the server for your own multiplayer games only: nothing from your
+friend's file is sent.
+
 The browser reads the file locally. **Clear comparison** or leave Friends to discard it.
 Your library stays unchanged. Play links use only your own Steam game IDs.
 

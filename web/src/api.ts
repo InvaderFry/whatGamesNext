@@ -19,6 +19,7 @@ export interface Game {
   /** When a borrowed disc came home. */
   borrowed_at: string | null;
   steam_appid: number | null;
+  epic_app_name: string | null;
   playtime_minutes: number;
   metacritic: number | null;
   igdb_critic_rating: number | null;
@@ -258,6 +259,19 @@ export interface Recommendation {
   reason: string;
   breakdown: ScoreBreakdown | null;
   game: Game;
+}
+
+/** A Play together candidate: only the fields its lists show and match on. */
+export interface TogetherCandidate {
+  score: number;
+  reason: string;
+  game: Pick<
+    Game,
+    "id" | "title" | "store" | "steam_appid" | "epic_app_name" | "ownership" | "play_modes"
+  > & {
+    /** You corrected its play modes, so a friend's labels don't add to them. */
+    play_modes_corrected: boolean;
+  };
 }
 
 /** A game folded into an entry you already had, matched on its title. */
@@ -675,6 +689,15 @@ export const api = {
       mood?: Mood | null;
       results: Recommendation[];
     }>(`/api/recommend?${params}`),
+  /**
+   * Every game you could play with a friend, ranked, with no page cap: owned
+   * ones with or without multiplayer labels, shelf discs only with them.
+   * Takes no parameters on purpose: nothing from a friend's file is sent.
+   */
+  together: (signal?: AbortSignal) =>
+    request<{ total: number; results: TogetherCandidate[] }>("/api/recommend/together", {
+      signal,
+    }),
   presets: () => request<PresetList>("/api/presets"),
   /** Refused (409) when the name is taken, unless `replace` is set. */
   savePreset: (name: string, config: PresetConfig, replace = false) =>

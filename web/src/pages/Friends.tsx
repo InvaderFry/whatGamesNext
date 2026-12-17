@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { api, STORE_LABEL } from "../api";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { api, STORE_LABEL, type TogetherCandidate } from "../api";
 import { compareLibraries, parseLibrary, type SharedGame, type Skipped } from "../comparison";
+import { playTogether, type TogetherEntry } from "../together";
 import { isCoop, playModes } from "../../../server/src/lib/playModes";
 
 type Mode = "all" | "multi" | "coop" | "online" | "local";
@@ -142,6 +143,131 @@ function SkippedList({ rows }: { rows: Skipped[] }) {
         ))}
       </ul>
     </details>
+  );
+}
+
+/** Enough to choose from at a glance; the rest are a click away. */
+const TOGETHER_PAGE = 8;
+
+function TogetherList({
+  title,
+  intro,
+  empty,
+  entries,
+}: {
+  title: string;
+  intro: string;
+  empty: string;
+  entries: TogetherEntry[];
+}) {
+  const [limit, setLimit] = useState(TOGETHER_PAGE);
+  const heading = useId();
+  return (
+    <section className="together-list" aria-labelledby={heading}>
+      <h4 id={heading}>
+        {title} <small>{entries.length}</small>
+      </h4>
+      <p>{intro}</p>
+      {!entries.length && <p>{empty}</p>}
+      <ol>
+        {entries.slice(0, limit).map(({ rec, tags, friend, tentative }) => {
+          const g = rec.game;
+          return (
+            <li key={g.id}>
+              <div>
+                <strong>{g.title}</strong>
+                <small>{rec.reason}</small>
+                {friend && friend.title !== g.title && <small>Friend’s copy: {friend.title}</small>}
+              </div>
+              <div className="badges">
+                {tentative && (
+                  <span
+                    className="badge warn"
+                    title="Matched by title only. Check the edition with your friend."
+                  >
+                    Tentative match
+                  </span>
+                )}
+                {g.ownership === "borrowable" && <span className="badge warn">Borrow first</span>}
+                {g.ownership === "borrowed" && <span className="badge">Borrowed</span>}
+                {tags.map((tag) => (
+                  <span key={tag} className="badge">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+              {g.steam_appid && (
+                <a
+                  className="btn secondary"
+                  href={`steam://rungameid/${g.steam_appid}`}
+                  aria-label={`Launch ${g.title} in Steam`}
+                >
+                  ▶ Play
+                </a>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {entries.length > limit && (
+        <button className="btn secondary" onClick={() => setLimit((v) => v + TOGETHER_PAGE)}>
+          Show more
+        </button>
+      )}
+    </section>
+  );
+}
+
+/**
+ * What to play together, from the loaded comparison. The ranked candidates
+ * come from the server with no parameters; the friend's file is only ever
+ * read here, in the tab (session 15).
+ */
+function PlayTogether({ matches }: { matches: ReturnType<typeof compareLibraries> }) {
+  const [candidates, setCandidates] = useState<TogetherCandidate[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .together(controller.signal)
+      .then((body) => {
+        if (!controller.signal.aborted) setCandidates(body.results);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, []);
+  const lists = useMemo(
+    () => (candidates ? playTogether(candidates, matches) : null),
+    [candidates, matches],
+  );
+  return (
+    <section className="together" aria-labelledby="together-heading">
+      <h3 id="together-heading">What to play together</h3>
+      {failed ? (
+        <p className="notice error" role="alert">
+          Couldn’t rank your multiplayer games.
+        </p>
+      ) : !lists ? (
+        <p>Ranking your multiplayer games…</p>
+      ) : (
+        <div className="together-lists">
+          <TogetherList
+            title="Online, you both own it"
+            intro="Games in both libraries whose tags say they play online, best pick first. Finished and set-aside games are left out."
+            empty="No game you both own is tagged for online play. Plain Co-op games may still work: check Confirmed matches below."
+            entries={lists.online}
+          />
+          <TogetherList
+            title="On one screen, your copy"
+            intro="Games you can play side by side at your place, including discs from the borrowed shelf. Your friend doesn’t need a copy."
+            empty="None of your games is tagged for local or split-screen play."
+            entries={lists.local}
+          />
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -291,6 +417,7 @@ export default function Friends() {
           {!matches.confirmed.length && !matches.possible.length && (
             <p>No shared games found in this export.</p>
           )}
+          <PlayTogether matches={matches} />
           <Results title="Confirmed matches" rows={matches.confirmed} mode={mode} query={query} />
           <Results
             title="Possible matches"

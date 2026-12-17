@@ -268,7 +268,7 @@ const DEMO_GAMES: DemoGame[] = [
     completionist: 27,
     released: "2017-09-29",
     genres: ["Platformer", "Action", "Indie"],
-    tags: ["Difficult", "Bullet Hell", "Cartoon"],
+    tags: ["Difficult", "Bullet Hell", "Cartoon", "Local Co-Op"],
   },
   {
     title: "Half-Life 2",
@@ -337,7 +337,9 @@ const DEMO_GAMES: DemoGame[] = [
     completionist: 52,
     released: "2007-11-12",
     genres: ["Platform", "Adventure"],
-    tags: ["3D Platformer", "Family Friendly", "Colorful"],
+    // Co-Star mode: a second player on the same Wii. Lets the demo show a
+    // borrowable disc in Play together's local list (session 15).
+    tags: ["3D Platformer", "Family Friendly", "Colorful", "Local Co-Op"],
   },
   {
     title: "Wii Sports",
