@@ -627,6 +627,17 @@ The first pages that read session 11's activity.
 - `BarList` moved to `web/src/components/BarList.tsx`; date and duration formatting is in
   `web/src/historyFormat.ts` (English month names, day first, year only when it isn't this one).
 
+- **Review of #37:**
+  - Restoring a backup into a newer library called the backup's years unrecorded, because the
+    recording start wasn't in the file. Backups now carry `activitySince`. A restore moves the
+    start back to the earlier of that and its earliest entry, and undo puts it back. History also
+    reads the start as the earliest entry if one is older, which covers files from before this.
+  - Two same-titled games a restore couldn't link were merged into one line. Entries are now
+    grouped by game row, then Steam, Epic or IGDB id, then title and console (`GAME_KEY_SQL`).
+    History rows carry that `key`.
+  - The year picker could offer a year the route capped away near midnight UTC. Years are UTC
+    throughout (`currentYear()`), and the page lets the server choose the default year.
+
 Decisions made here that the owner may want to revisit:
 
 - **Session 10's open question, answered for now:** a finished game whose disc went back still

@@ -80,6 +80,8 @@ describe("Year in review", () => {
       String(thisYear - 1),
     ]);
     expect(await screen.findByText(/Nothing to review for/)).toBeInTheDocument();
+    // The first request leaves the year to the server; the picker asks for one.
+    expect(yearInReview).toHaveBeenNthCalledWith(1, null, expect.anything());
     expect(yearInReview).toHaveBeenLastCalledWith(thisYear - 1, expect.anything());
     expect(screen.queryByText("0h")).not.toBeInTheDocument();
   });

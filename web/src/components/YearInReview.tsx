@@ -10,7 +10,10 @@ import { shortDate } from "../historyFormat";
  * printing zeros for a year it never watched.
  */
 export default function YearInReview() {
-  const [year, setYear] = useState(() => new Date().getFullYear());
+  // Null until picked: the server chooses this year, filed as it files
+  // entries, so a browser on the other side of midnight UTC can't ask for one
+  // the server hasn't reached.
+  const [year, setYear] = useState<number | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,7 +39,11 @@ export default function YearInReview() {
       <div className="year-review-head">
         <h3 id="year-review-heading">Year in review</h3>
         {review && review.years.length > 1 && (
-          <select aria-label="Year" value={year} onChange={(e) => setYear(Number(e.target.value))}>
+          <select
+            aria-label="Year"
+            value={review.year}
+            onChange={(e) => setYear(Number(e.target.value))}
+          >
             {review.years.map((y) => (
               <option key={y} value={y}>
                 {y}

@@ -26,6 +26,7 @@ import { EFFECTIVE_SQL } from "./overrides.js";
 export const HISTORY_WEEKS_PER_PAGE = 8;
 
 interface ActivityRow {
+  game_key: string;
   game_id: number | null;
   title: string;
   normalized_title: string;
@@ -47,6 +48,8 @@ interface FinishRow {
 }
 
 export interface HistoryPlay {
+  /** Tells games apart, an unlinked entry's included (GAME_KEY_SQL). */
+  key: string;
   game_id: number | null;
   title: string;
   platform: Platform;
@@ -91,11 +94,32 @@ export function weekStart(at: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/**
+ * When history begins: the recorded start, or the earliest entry if one is
+ * older. A backup from before version 10 carries entries but not its start,
+ * and restoring it into a newer library would otherwise call those years
+ * unrecorded while their entries sit right there.
+ */
 function recordingSince(): string | null {
-  const row = getDb().prepare("SELECT value FROM sync_meta WHERE key = 'activity_since'").get() as
+  const db = getDb();
+  const row = db.prepare("SELECT value FROM sync_meta WHERE key = 'activity_since'").get() as
     { value: string } | undefined;
-  return row?.value ?? null;
+  const first = db.prepare("SELECT MIN(observed_at) AS at FROM activity").get() as {
+    at: string | null;
+  };
+  const dates = [row?.value, first.at].filter((d): d is string => !!d);
+  if (!dates.length) return null;
+  return dates.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a));
 }
+
+/**
+ * Which game an entry is about. Its row when it has one; otherwise the store
+ * or IGDB id it was recorded with, since two games can share a title (DOOM
+ * 1993 and 2016) and a restore leaves an entry unlinked exactly when it can't
+ * tell them apart. Title and console only when there's no id at all.
+ */
+const GAME_KEY_SQL = `COALESCE('game:' || game_id, 'steam:' || steam_appid,
+  'epic:' || epic_app_name, 'igdb:' || igdb_id, platform || ':' || title)`;
 
 const emptyWeek = (start: string): HistoryWeek => ({
   start,
@@ -119,8 +143,8 @@ function allWeeks(): HistoryWeek[] {
 
   const rows = db
     .prepare(
-      `SELECT game_id, title, normalized_title, platform, kind, source, observed_at, since_at,
-         minutes, from_value, to_value
+      `SELECT ${GAME_KEY_SQL} AS game_key, game_id, title, normalized_title, platform, kind,
+         source, observed_at, since_at, minutes, from_value, to_value
        FROM activity WHERE kind IN ('playtime', 'status') ORDER BY observed_at, id`,
     )
     .all() as ActivityRow[];
@@ -135,18 +159,14 @@ function allWeeks(): HistoryWeek[] {
     };
     if (r.kind === "playtime" && r.minutes) {
       w.minutes += r.minutes;
-      // One line per game per week. A game with no row left (a removed shelf
-      // disc) is told apart by its title and console, as the entry stored them.
-      const same = w.played.find((p) =>
-        r.game_id != null
-          ? p.game_id === r.game_id
-          : p.game_id == null && p.platform === r.platform && p.title === r.title,
-      );
+      // One line per game per week, by the same key the year uses.
+      const same = w.played.find((p) => p.key === r.game_key);
       if (same) {
         same.minutes += r.minutes;
         same.to = r.observed_at;
       } else {
         w.played.push({
+          key: r.game_key,
           game_id: r.game_id,
           title: r.title,
           platform: r.platform,
@@ -226,6 +246,13 @@ export interface YearInReview {
 }
 
 /**
+ * This year, as entries and finishes are filed: by the UTC year in their
+ * stored timestamp. The route caps requests at it and the year list always
+ * offers it, so the two can't disagree on New Year's Eve.
+ */
+export const currentYear = () => new Date().getUTCFullYear();
+
+/**
  * The year as the snapshots saw it. Years are read off the stored ISO text,
  * `substr(…, 1, 4)`, as Stats reads finish years, so a finish on New Year's Eve
  * falls in the same year on both pages.
@@ -242,15 +269,15 @@ export function yearInReview(year: number): YearInReview {
          WHERE status = 'finished' AND finished_at IS NOT NULL AND ${MINE_SQL}`,
     )
     .all() as { year: string }[];
-  const years = [
-    ...new Set([new Date().getFullYear(), ...yearsRows.map((r) => Number(r.year))]),
-  ].sort((a, b) => b - a);
+  const years = [...new Set([currentYear(), ...yearsRows.map((r) => Number(r.year))])].sort(
+    (a, b) => b - a,
+  );
 
   const played = db
     .prepare(
       `SELECT MIN(game_id) AS game_id, title, platform, SUM(minutes) AS minutes FROM activity
        WHERE kind = 'playtime' AND substr(observed_at, 1, 4) = ?
-       GROUP BY COALESCE(CAST(game_id AS TEXT), platform || ':' || title)
+       GROUP BY ${GAME_KEY_SQL}
        ORDER BY minutes DESC, title`,
     )
     .all(y) as { game_id: number | null; title: string; platform: Platform; minutes: number }[];

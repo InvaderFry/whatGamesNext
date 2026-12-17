@@ -29,6 +29,7 @@ describe("History", () => {
           minutes: 150,
           played: [
             {
+              key: "game:1",
               game_id: 1,
               title: "Hades",
               platform: "pc",
@@ -37,6 +38,7 @@ describe("History", () => {
               to: "2025-12-10T12:00:00.000Z",
             },
             {
+              key: "igdb:1234",
               game_id: null,
               title: "Wii Sports",
               platform: "wii",

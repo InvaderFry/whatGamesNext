@@ -196,3 +196,13 @@ export function activitySummary(): { since: string | null; entries: number } {
   const { n } = db.prepare("SELECT COUNT(*) AS n FROM activity").get() as { n: number };
   return { since: since?.value ?? null, entries: n };
 }
+
+/** Move the recording start; only a restore does (lib/backup.ts). */
+export function setActivitySince(at: string): void {
+  getDb()
+    .prepare(
+      `INSERT INTO sync_meta (key, value) VALUES ('activity_since', ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    )
+    .run(at);
+}

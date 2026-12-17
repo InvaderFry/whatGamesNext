@@ -8,6 +8,7 @@ import { upsertSteamGames } from "./library.js";
 import { listActivity } from "./activity.js";
 import { HISTORY_WEEKS_PER_PAGE, weekStart } from "./history.js";
 import { borrowGame, importShelfTitles, removeFromShelf } from "./shelf.js";
+import { exportBackup, importBackup, parseBackup, readRecoveryFile } from "./backup.js";
 
 useTempDataDir();
 
@@ -273,6 +274,105 @@ describe("Year in review", () => {
 
   it("reads an unreadable year as this one", async () => {
     const body = (await request(app).get("/api/stats/year?year=soon")).body;
-    expect(body.year).toBe(new Date().getFullYear());
+    expect(body.year).toBe(new Date().getUTCFullYear());
+  });
+
+  it("files the year as entries are filed, so a year it offers is one it serves", async () => {
+    // Just past midnight UTC on New Year's Day: still 31 December west of
+    // Greenwich, where a local year would have capped the request at 2026.
+    vi.useFakeTimers({ now: new Date("2027-01-01T02:00:00Z"), toFake: ["Date"] });
+    try {
+      sync("2026-12-30T12:00:00Z", { Hades: 0 });
+      vi.useFakeTimers({ now: new Date("2027-01-01T02:00:00Z"), toFake: ["Date"] });
+      upsertSteamGames([{ appid: 100, name: "Hades", playtime_forever: 60 }]);
+      const body = (await request(app).get("/api/stats/year?year=2027")).body;
+      expect(body.years[0]).toBe(2027);
+      expect(body).toMatchObject({ year: 2027, hours: 1 });
+      expect((await request(app).get("/api/stats/year")).body.year).toBe(2027);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("unlinked entries", () => {
+  /** An entry a restore couldn't attach to a game, keeping the ids it was recorded with. */
+  function unlinked(key: string, appid: number, minutes: number) {
+    getDb()
+      .prepare(
+        `INSERT INTO activity (key, game_id, title, normalized_title, platform, steam_appid, kind,
+           source, observed_at, minutes) VALUES (?, NULL, 'DOOM', 'doom', 'pc', ?, 'playtime',
+           'sync', '2026-12-09T12:00:00.000Z', ?)`,
+      )
+      .run(key, appid, minutes);
+  }
+
+  it("keeps two same-titled games apart by the store ids they were recorded with", async () => {
+    unlinked("a", 2280, 60);
+    unlinked("b", 379720, 120);
+    unlinked("c", 379720, 30);
+
+    const [week] = (await history()).weeks;
+    expect(week.played.map((p: { key: string; minutes: number }) => [p.key, p.minutes])).toEqual([
+      ["steam:379720", 150],
+      ["steam:2280", 60],
+    ]);
+    const year = await review(2026);
+    expect(year.gamesPlayed).toBe(2);
+    expect(year.mostPlayed.map((g: { hours: number }) => g.hours)).toEqual([2.5, 1]);
+  });
+});
+
+describe("the recording start across a restore", () => {
+  /** A backup from a library that recorded 2025, restored into one started today. */
+  function backupFrom2025(withStart: boolean) {
+    recordingSince("2025-02-01T00:00:00.000Z");
+    sync("2025-03-01T12:00:00Z", { Hades: 0 });
+    sync("2025-03-08T12:00:00Z", { Hades: 120 });
+    const file = { ...exportBackup() } as Record<string, unknown>;
+    if (!withStart) delete file.activitySince;
+    setDbForTests(new Database(":memory:"));
+    recordingSince("2026-12-01T00:00:00.000Z");
+    sync("2026-12-02T12:00:00Z", { Hades: 120 });
+    return parseBackup(JSON.stringify(file));
+  }
+
+  it("brings the start back with the history, so its years aren't called unrecorded", async () => {
+    const { recoveryFile } = importBackup(backupFrom2025(true));
+    expect(await review(2025)).toMatchObject({
+      since: "2025-02-01T00:00:00.000Z",
+      beforeRecording: false,
+      hours: 2,
+      gamesPlayed: 1,
+    });
+
+    // Undo takes the history out and puts back the start it replaced.
+    importBackup(readRecoveryFile(recoveryFile!));
+    expect(await review(2025)).toMatchObject({
+      since: "2026-12-01T00:00:00.000Z",
+      beforeRecording: true,
+    });
+  });
+
+  it("starts from the earliest entry when an older file has no start", async () => {
+    importBackup(backupFrom2025(false));
+    expect(await review(2025)).toMatchObject({
+      since: "2025-03-08T12:00:00.000Z",
+      beforeRecording: false,
+      hours: 2,
+    });
+  });
+
+  it("reads history as starting at its earliest entry even if the stored start is later", async () => {
+    recordingSince("2026-12-01T00:00:00.000Z");
+    getDb()
+      .prepare(
+        `INSERT INTO activity (key, title, normalized_title, platform, kind, source, observed_at,
+           minutes) VALUES ('old', 'Hades', 'hades', 'pc', 'playtime', 'sync',
+           '2025-05-01T12:00:00.000Z', 60)`,
+      )
+      .run();
+    expect((await history()).since).toBe("2025-05-01T12:00:00.000Z");
+    expect(await review(2025)).toMatchObject({ beforeRecording: false, hours: 1 });
   });
 });

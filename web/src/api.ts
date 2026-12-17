@@ -387,6 +387,8 @@ export interface Stats {
 
 /** One game's hours in a History week (server lib/history.ts). */
 export interface HistoryPlay {
+  /** Tells games apart, including two same-titled ones a restore couldn't link. */
+  key: string;
   game_id: number | null;
   title: string;
   platform: Platform;
@@ -834,8 +836,9 @@ export const api = {
   stats: () => request<Stats>("/api/stats"),
   history: (offset = 0, signal?: AbortSignal) =>
     request<HistoryPage>(`/api/history?offset=${offset}`, { signal }),
-  yearInReview: (year: number, signal?: AbortSignal) =>
-    request<YearInReview>(`/api/stats/year?year=${year}`, { signal }),
+  /** No year: the server's own, which is how it files entries (UTC). */
+  yearInReview: (year: number | null, signal?: AbortSignal) =>
+    request<YearInReview>(`/api/stats/year${year == null ? "" : `?year=${year}`}`, { signal }),
   settings: () => request<SettingsMap>("/api/settings"),
   saveSettings: (patch: Partial<Record<keyof SettingsMap, string | null>>) =>
     request<SettingsMap>("/api/settings", {

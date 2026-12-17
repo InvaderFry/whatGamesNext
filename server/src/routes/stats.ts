@@ -3,7 +3,7 @@ import { getDb } from "../db.js";
 import { listGames, MINE_SQL } from "../lib/library.js";
 import { computeTasteProfile, tasteHighlights } from "../lib/taste.js";
 import { EFFECTIVE_SQL } from "../lib/overrides.js";
-import { historyPage, yearInReview } from "../lib/history.js";
+import { currentYear, historyPage, yearInReview } from "../lib/history.js";
 import { boundedNumber } from "../lib/params.js";
 
 /** Main-story length with your correction in place (lib/overrides.ts). */
@@ -190,7 +190,8 @@ statsRouter.get("/history", (req, res) => {
 
 /** A year in review; this year unless another is asked for. */
 statsRouter.get("/stats/year", (req, res) => {
-  const thisYear = new Date().getFullYear();
+  // The year entries are filed under (lib/history.ts), not the local one.
+  const thisYear = currentYear();
   // The same floor as a finish date (routes/library.ts): nothing earlier is history.
   const year = Math.floor(
     boundedNumber(req.query.year, { min: 1970, max: thisYear, fallback: thisYear }),

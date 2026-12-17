@@ -18,7 +18,7 @@ function Played({ rows }: { rows: HistoryPlay[] }) {
   return (
     <ul className="history-list">
       {rows.map((p) => (
-        <li key={`${p.game_id ?? p.platform}:${p.title}`}>
+        <li key={p.key}>
           <span className="history-title">{p.title}</span> {consoleNote(p.platform)}
           <span className="history-meta">
             {duration(p.minutes)} · {periodLabel(p.from, p.to)}
