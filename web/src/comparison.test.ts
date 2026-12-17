@@ -153,13 +153,15 @@ it("takes a version 2 Friends file's split, and still loads one without it", () 
       kind: "whatgamesnext-library",
       version: 2,
       games: [
-        // The sender's app knew a label this one doesn't; its split still counts.
+        // The sender's app read a label this one doesn't know; its split still counts.
         { ...game("Sent"), tags: ["Co-op"], coop: ["local"] },
         { ...game("Older"), tags: ["Local Co-op"] },
       ],
     }),
   );
   expect(sent.coop).toEqual(["local"]);
+  // Its tags say so too, so badges and the broader filters agree (review of #35).
+  expect(sent.tags).toEqual(["Co-op", "Local Co-op"]);
   expect(older.coop).toEqual(["local"]);
   expect(() => parseLibrary(file([{ ...game("Bad"), coop: ["lan"] }]))).toThrow();
 });
@@ -214,4 +216,22 @@ describe("skipped matches", () => {
     expect(skipped.every((s) => s.reason && s.candidates.length)).toBe(true);
     expect(skipped[1].reason).toBe("Release years differ: 2006 here, 2017 in your friend’s file.");
   });
+});
+
+it("adds no label when the sender's split is already in its tags", () => {
+  const [g] = parseLibrary(
+    JSON.stringify({
+      kind: "whatgamesnext-library",
+      version: 2,
+      games: [
+        {
+          ...game("Both"),
+          tags: ["Online Co-Op", "Shared/Split Screen Co-op"],
+          coop: ["online", "local"],
+        },
+      ],
+    }),
+  );
+  expect(g.tags).toEqual(["Online Co-Op", "Shared/Split Screen Co-op"]);
+  expect(g.coop).toEqual(["online", "local"]);
 });

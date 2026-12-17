@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchReviewSummary, fetchStoreDetails, parseSteamDate } from "./steam.js";
+import { EMPTY_FAMILIARITY, fitsMood } from "../lib/mood.js";
+import type { GameRow } from "../db.js";
 
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -50,6 +52,31 @@ describe("fetchStoreDetails", () => {
       releaseDate: "2011-04-18",
     });
     expect(String(fetchMock.mock.calls[0][0])).toContain("appids=620");
+  });
+
+  it("keeps every category the play-mode filters read, through to On one screen", async () => {
+    // A couch game whose only local label is Steam's generic split-screen category.
+    fetchMock.mockResolvedValue(
+      json({
+        "1": {
+          success: true,
+          data: {
+            categories: [
+              { id: 2, description: "Single-player" },
+              { id: 24, description: "Shared/Split Screen" },
+              { id: 47, description: "LAN PvP" },
+              { id: 41, description: "Remote Play on TV" },
+            ],
+          },
+        },
+      }),
+    );
+    const details = await fetchStoreDetails(1);
+    expect(details?.tags).toEqual(["Single-player", "Shared/Split Screen", "LAN PvP"]);
+    const game = { genres: "[]", tags: JSON.stringify(details!.tags) } as GameRow;
+    const ctx = { rating: null, familiarity: EMPTY_FAMILIARITY };
+    expect(fitsMood(game, "friends-local", ctx)).toBe(true);
+    expect(fitsMood(game, "friends-online", ctx)).toBe(false);
   });
 
   it("returns null for an app Steam won't describe", async () => {

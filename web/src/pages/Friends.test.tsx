@@ -115,3 +115,26 @@ it("explains each skipped match, with the friend's candidates", async () => {
   expect(screen.getByText("Friend’s: Doom · Steam · 1993 · Steam app 2280")).toBeVisible();
   expect(screen.getByText("Friend’s: DOOM · Steam · 2016 · Steam app 379720")).toBeVisible();
 });
+
+it("shows a game the sender's file calls online co-op under every filter that should list it", async () => {
+  vi.spyOn(api, "friendsLibrary").mockResolvedValue(
+    JSON.stringify({
+      kind: "whatgamesnext-library",
+      version: 2,
+      // A label this app doesn't know, split by the app that sent it.
+      games: [
+        { title: "Future", store: "steam", tags: ["Online Co-op (Crossplay)"], coop: ["online"] },
+      ],
+    }),
+  );
+  const user = userEvent.setup();
+  render(<Friends />);
+  for (const filter of ["Multiplayer", "Co-op", "Online co-op"]) {
+    await user.click(await screen.findByRole("button", { name: filter }));
+    expect(screen.getByText("Future"), filter).toBeInTheDocument();
+    expect(screen.getByText("Online Co-op"), filter).toBeInTheDocument();
+    expect(screen.queryByText("No multiplayer tags")).toBeNull();
+  }
+  await user.click(screen.getByRole("button", { name: "Local co-op" }));
+  expect(screen.queryByText("Future")).toBeNull();
+});

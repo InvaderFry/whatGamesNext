@@ -20,32 +20,32 @@ what should I play right now?_
 
 ## Sessions
 
-| #    | Phase                | Session                       | Status           |
-| ---- | -------------------- | ----------------------------- | ---------------- |
-| 1    | 1 — Reliability      | Data safety (backup vs share) | done (PR #17)    |
-| 2    | 1 — Reliability      | Scoring correctness           | done (PR #18)    |
-| 3    | 1 — Reliability      | Time-budget modes             | done (PR #18)    |
-| 4    | 1 — Reliability      | Enrichment polish             | done (PR #19)    |
-| 5    | 2 — Recommendations  | Recommendation feedback       | done (PR #20)    |
-| 6    | 2 — Recommendations  | Moods + saved presets         | done (PR #21)    |
-| 7    | 3 — Continue playing | Continue-playing dashboard    | done (PR #22)    |
-| 8a   | 4 — Social discovery | Borrowed shelf: foundations   | done (PR #24)    |
-| 8a.1 | 4 — Social discovery | Shelf integration fixes       | done (PR #25)    |
-| 8b   | 4 — Social discovery | Borrowed shelf: IGDB import   | done (PR #26)    |
-| 8c   | 4 — Social discovery | Borrowed shelf: borrowing UX  | done (PR #27)    |
-| 8b.1 | 4 — Social discovery | Shelf fill: worldwide dates   | done (PR #28)    |
-| 8b.2 | 4 — Social discovery | Shelf fill: unrated switch    | done (PR #29)    |
-| 9    | 4 — Social discovery | Co-op + library comparison    | done (PR #23)    |
-| 10   | 5 — Health check     | Review and clean-up of `main` | done (PR #31)    |
-| 11   | 6 — History          | Activity snapshots            | done (PR #32)    |
-| 12   | 7 — Metadata trust   | Sources and last refresh      | done (PR #33)    |
-| 13   | 7 — Metadata trust   | Corrections that stick        | done (PR #34)    |
-| 14   | 8 — Friends, more    | Online vs local co-op         | done (no PR yet) |
-| 15   | 8 — Friends, more    | Play together                 | todo             |
-| 16   | 6 — History          | History and year in review    | todo             |
-| 17   | 6 — History          | Since you were last here      | todo             |
-| 18   | 9 — Couch            | Installable and offline (PWA) | todo             |
-| 19   | 9 — Couch            | Couch-sized controls          | todo             |
+| #    | Phase                | Session                       | Status        |
+| ---- | -------------------- | ----------------------------- | ------------- |
+| 1    | 1 — Reliability      | Data safety (backup vs share) | done (PR #17) |
+| 2    | 1 — Reliability      | Scoring correctness           | done (PR #18) |
+| 3    | 1 — Reliability      | Time-budget modes             | done (PR #18) |
+| 4    | 1 — Reliability      | Enrichment polish             | done (PR #19) |
+| 5    | 2 — Recommendations  | Recommendation feedback       | done (PR #20) |
+| 6    | 2 — Recommendations  | Moods + saved presets         | done (PR #21) |
+| 7    | 3 — Continue playing | Continue-playing dashboard    | done (PR #22) |
+| 8a   | 4 — Social discovery | Borrowed shelf: foundations   | done (PR #24) |
+| 8a.1 | 4 — Social discovery | Shelf integration fixes       | done (PR #25) |
+| 8b   | 4 — Social discovery | Borrowed shelf: IGDB import   | done (PR #26) |
+| 8c   | 4 — Social discovery | Borrowed shelf: borrowing UX  | done (PR #27) |
+| 8b.1 | 4 — Social discovery | Shelf fill: worldwide dates   | done (PR #28) |
+| 8b.2 | 4 — Social discovery | Shelf fill: unrated switch    | done (PR #29) |
+| 9    | 4 — Social discovery | Co-op + library comparison    | done (PR #23) |
+| 10   | 5 — Health check     | Review and clean-up of `main` | done (PR #31) |
+| 11   | 6 — History          | Activity snapshots            | done (PR #32) |
+| 12   | 7 — Metadata trust   | Sources and last refresh      | done (PR #33) |
+| 13   | 7 — Metadata trust   | Corrections that stick        | done (PR #34) |
+| 14   | 8 — Friends, more    | Online vs local co-op         | done (PR #35) |
+| 15   | 8 — Friends, more    | Play together                 | todo          |
+| 16   | 6 — History          | History and year in review    | todo          |
+| 17   | 6 — History          | Since you were last here      | todo          |
+| 18   | 9 — Couch            | Installable and offline (PWA) | todo          |
+| 19   | 9 — Couch            | Couch-sized controls          | todo          |
 
 _On 2026-12-16 the borrowed shelf (8a–8c) was put ahead of co-op and library comparison, which
 moved to 9. Notes from earlier sessions that pointed at "session 8" for library comparison now say
@@ -600,7 +600,7 @@ Left for later:
 
 Next: session 11, activity snapshots.
 
-### Session 14 — Online vs local co-op
+### Session 14 — Online vs local co-op (PR #35)
 
 Co-op splits into online and local wherever a label says which, and every skipped comparison match
 says why.
@@ -636,6 +636,15 @@ candidates }`, shown folded under _Skipped_ on Friends. Reasons: more than one f
   To pick this up: add `multiplayer_modes.*` to `FIELDS` in `sources/igdb.ts`, record a few real
   responses for Wii and GameCube co-op games, and map `onlinecoop` → _Online Co-op_ and
   `offlinecoop` → _Local Co-op_ only for the game's own platform.
+- **Review of #35:**
+  - A version 2 file's `coop` way that the reader can't see in the tags (a label only the sender
+    knows) now adds the standard label, _Online Co-op_ or _Local Co-op_, to the game's tags. Before,
+    the game showed under Online co-op but not under Co-op or Multiplayer, with a "No multiplayer
+    tags" badge.
+  - Steam's store details dropped the generic _Shared/Split Screen_ category (and _LAN PvP_), so a
+    game with only that couldn't reach On one screen. The category allowlist in `sources/steam.ts`
+    is now Single-player plus whatever `isMultiplayer` reads, so the two can't drift apart. Games
+    enriched before this need a refresh (ⓘ Sources → Refresh this game, or a re-enrich) to pick it up.
 - **Demo:** Deep Rock Galactic is tagged _Online Co-op_ so each way shows something (Portal 2 stays
   plain _Co-op_, the borrowed Wii Sports is _Local Multiplayer_).
 

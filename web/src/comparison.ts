@@ -16,6 +16,9 @@ export interface SharedGame {
   coop: CoopWay[];
 }
 
+/** What a sender's `coop` way reads as when none of its labels are ones this app knows. */
+const SENT_LABEL: Record<CoopWay, string> = { online: "Online Co-op", local: "Local Co-op" };
+
 function invalid(): never {
   throw new Error(
     "Choose a Friends JSON file or a JSON or CSV library export from whatGamesNext. Backups cannot be compared.",
@@ -51,13 +54,19 @@ function readGame(raw: unknown): SharedGame {
   // Version 2 Friends files (server/src/routes/libraryExport.ts) carry the
   // sender's split, so a reader with an older or newer label list agrees with
   // it. Older files and library exports have it read from their labels.
-  let coop = coopWays(tags);
   if (row.coop != null) {
     const ways = labels(row.coop);
     if (ways.some((w) => w !== "online" && w !== "local")) invalid();
-    // The sender's split, plus anything this app reads in the labels that theirs didn't.
-    coop = (["online", "local"] as const).filter((w) => ways.includes(w) || coop.includes(w));
+    // A way the sender read from a label this app doesn't know. Its standard
+    // label (the ones a play-mode correction offers) goes in the tags, so the
+    // badges, Co-op and Multiplayer agree with Online and Local co-op rather
+    // than showing a game under one and "No multiplayer tags" beside it.
+    const known = coopWays(tags);
+    for (const way of ways) {
+      if (!known.includes(way as CoopWay)) tags.push(SENT_LABEL[way as CoopWay]);
+    }
   }
+  const coop = coopWays(tags);
   return {
     title,
     store: store as Game["store"],
