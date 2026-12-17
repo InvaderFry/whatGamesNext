@@ -576,7 +576,9 @@ A bounded review of `main` after the shelf sessions. No schema changes; nothing 
 - **Ownership rules are pinned.** `routes/ownership.test.ts` checks what Recommend (switch off and
   on), the Library, Stats, Continue, the Library and Friends exports and backups include for owned,
   borrowable and borrowed games, with the rules as a table at its top. Change that file only on
-  purpose.
+  purpose. Every Stats query is covered: removing `MINE_SQL` from any one of them
+  fails a test (checked by hand in review). The taste profile is the one Stats figure built from
+  every game, and has its own row.
 - **Both rules live in `lib/library.ts`:** `MINE_SQL` (owned or borrowed: Stats, default
   recommendations) and `OWN_GAMES_SQL` (never a shelf game: the exports).
 - **Docs fixed:** the README export section (it leaves out shelf games), ROADMAP's co-op credit
