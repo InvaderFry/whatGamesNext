@@ -358,13 +358,15 @@ libraryRouter.patch("/games/:id", (req, res) => {
 
 /**
  * Where each enriched fact on a game came from and how old it is (session 12),
- * for the card's Sources panel.
+ * for the card's Sources panel, with the values themselves.
  */
 libraryRouter.get("/games/:id/sources", (req, res) => {
   const game = getDb().prepare("SELECT * FROM games WHERE id = ?").get(Number(req.params.id)) as
     GameRow | undefined;
   if (!game) return res.status(404).json({ error: "game not found" });
-  res.json({ game_id: game.id, enrich_status: game.enrich_status, fields: sourcesFor(game) });
+  // The values come with their sources, from the same read: the card's copy of
+  // the game may be older than an enrichment run that has since replaced them.
+  res.json({ game: toApi(game), fields: sourcesFor(game) });
 });
 
 /**

@@ -858,7 +858,7 @@ describe("where each value came from", () => {
     await runQueue();
 
     const s = sourcesOf("Hades");
-    expect(s.igdb_rating.sources).toEqual([
+    expect(s.igdb_critic.sources).toEqual([
       {
         source: "igdb",
         answered_at: T1.toISOString(),
@@ -867,7 +867,7 @@ describe("where each value came from", () => {
         match_similarity: 1,
       },
     ]);
-    expect(s.hltb.sources[0]).toMatchObject({ source: "hltb", matched_by: "title" });
+    expect(s.hltb_main.sources[0]).toMatchObject({ source: "hltb", matched_by: "title" });
     expect(s.metacritic.sources[0]).toMatchObject({ source: "steam", matched_by: "steam_appid" });
     expect(s.steam_reviews.sources[0].source).toBe("steam");
     expect(s.release_date.sources[0].source).toBe("igdb");
@@ -895,7 +895,7 @@ describe("where each value came from", () => {
     expect(g.igdb_critic_rating).toBe(93);
     expect(JSON.parse(g.tags)).toEqual(["Single player", "roguelike"]);
     const s = sourcesFor(g);
-    expect(s.igdb_rating.sources).toEqual([
+    expect(s.igdb_critic.sources).toEqual([
       expect.objectContaining({ source: "igdb", answered_at: T1.toISOString() }),
     ]);
     expect(s.tags.sources).toEqual([
@@ -913,7 +913,7 @@ describe("where each value came from", () => {
     refreshAll();
     vi.setSystemTime(T2);
     await runQueue();
-    expect(sourcesOf("Hades").igdb_rating.sources[0].answered_at).toBe(T2.toISOString());
+    expect(sourcesOf("Hades").igdb_critic.sources[0].answered_at).toBe(T2.toISOString());
   });
 
   it("keeps HowLongToBeat's old date when it has no match this time", async () => {
@@ -927,7 +927,94 @@ describe("where each value came from", () => {
     lookupHltb.mockResolvedValue(null);
     await runQueue();
     expect(row("Hades").hltb_main).toBe(21);
-    expect(sourcesOf("Hades").hltb.sources[0].answered_at).toBe(T1.toISOString());
+    expect(sourcesOf("Hades").hltb_main.sources[0].answered_at).toBe(T1.toISOString());
+  });
+
+  it("dates each length and rating on its own when a source sends only some of them", async () => {
+    useIgdb();
+    vi.setSystemTime(T1);
+    seed([{ title: "Hades" }]);
+    lookupIgdb.mockResolvedValue(IGDB_BY_TITLE);
+    lookupHltb.mockResolvedValue({ main: 21, extra: 44, completionist: 96 });
+    await runQueue();
+
+    refreshAll();
+    vi.setSystemTime(T2);
+    lookupIgdb.mockResolvedValue({ ...IGDB_BY_TITLE, userRating: null });
+    lookupHltb.mockResolvedValue({ main: 22, extra: null, completionist: null });
+    await runQueue();
+
+    const s = sourcesOf("Hades");
+    expect(s.hltb_main.sources[0].answered_at).toBe(T2.toISOString());
+    // Kept from the first answer, so dated by it.
+    expect(s.hltb_extra.sources[0].answered_at).toBe(T1.toISOString());
+    expect(s.hltb_completionist.sources[0].answered_at).toBe(T1.toISOString());
+    expect(s.igdb_critic.sources[0].answered_at).toBe(T2.toISOString());
+    expect(s.igdb_user.sources[0].answered_at).toBe(T1.toISOString());
+  });
+
+  it("drops a source's credit when the tag cap pushes its last tag out", async () => {
+    useIgdb();
+    seed([{ title: "Hades", steam_appid: 1145360 }]);
+    lookupIgdb.mockResolvedValue({ ...IGDB_BY_TITLE, tags: ["roguelike"] });
+    await runQueue();
+    expect(names("Hades", "tags")).toEqual(["igdb"]);
+
+    // IGDB down: Steam's 30 tags go first and fill the cap.
+    refreshAll();
+    lookupIgdb.mockRejectedValue(new Error("IGDB API error 500"));
+    fetchStoreDetails.mockResolvedValue({
+      metacritic: null,
+      genres: [],
+      tags: Array.from({ length: 30 }, (_, i) => `Steam tag ${i}`),
+      releaseDate: null,
+    });
+    await runQueue();
+
+    expect(JSON.parse(row("Hades").tags)).not.toContain("roguelike");
+    expect(names("Hades", "tags")).toEqual(["steam"]);
+    // Its genres are still there, and still credited.
+    expect(names("Hades", "genres")).toEqual(["igdb"]);
+  });
+
+  it("keeps older tags credited, with their own date, when they survive a partial refresh", async () => {
+    useIgdb();
+    vi.setSystemTime(T1);
+    seed([{ title: "Hades", steam_appid: 1145360 }]);
+    lookupIgdb.mockResolvedValue(IGDB_BY_TITLE);
+    await runQueue();
+
+    refreshAll();
+    vi.setSystemTime(T2);
+    lookupIgdb.mockRejectedValue(new Error("IGDB API error 500"));
+    fetchStoreDetails.mockResolvedValue({
+      metacritic: null,
+      genres: [],
+      tags: ["Online Co-op"],
+      releaseDate: null,
+    });
+    await runQueue();
+
+    const tags = sourcesOf("Hades").tags.sources;
+    expect(tags.map((t) => [t.source, t.answered_at])).toEqual([
+      ["steam", T2.toISOString()],
+      ["igdb", T1.toISOString()],
+    ]);
+  });
+
+  it("merges into the tags stored now, not the copy the queue started with", async () => {
+    useIgdb();
+    seed([{ title: "Hades", tags: '["Roguelike"]' }]);
+    // Another refresh lands while IGDB is being asked, and IGDB then fails,
+    // so this run keeps what's stored rather than replacing it.
+    lookupIgdb.mockImplementation(async () => {
+      getDb()
+        .prepare(`UPDATE games SET tags = '["Roguelike","Co-op"]' WHERE title = 'Hades'`)
+        .run();
+      throw new Error("IGDB API error 500");
+    });
+    await runQueue();
+    expect(JSON.parse(row("Hades").tags)).toEqual(["Roguelike", "Co-op"]);
   });
 
   it("says source unknown for values stored before tracking began", () => {
@@ -942,7 +1029,7 @@ describe("where each value came from", () => {
       },
     ]);
     const s = sourcesOf("Old");
-    for (const field of ["metacritic", "hltb", "genres", "tags", "play_modes"] as const) {
+    for (const field of ["metacritic", "hltb_main", "genres", "tags", "play_modes"] as const) {
       expect(s[field]).toEqual({
         has_value: true,
         sources: [expect.objectContaining({ source: "unknown", answered_at: null })],
@@ -1003,7 +1090,7 @@ describe("where each value came from", () => {
     });
     startLengthsRetry();
     await vi.runAllTimersAsync();
-    expect(sourcesOf("Hades").hltb.sources[0]).toMatchObject({
+    expect(sourcesOf("Hades").hltb_main.sources[0]).toMatchObject({
       source: "hltb",
       matched_by: "title",
     });
@@ -1055,10 +1142,33 @@ describe("refreshing one game", () => {
     expect(await refresh(999)).toBeNull();
   });
 
+  it("reports a Steam rate limit, rather than Steam having nothing", async () => {
+    seed([{ title: "Hades", steam_appid: 1145360, enrich_status: "done" }]);
+    fetchStoreDetails.mockRejectedValue(new Error("Steam store details 429"));
+    const outcome = await refresh(row("Hades").id);
+    expect(outcome?.failed).toContainEqual({ source: "steam", message: "Steam store details 429" });
+  });
+
+  it("won't refresh a game twice at once, or start a run meanwhile", async () => {
+    seed([{ title: "Hades", enrich_status: "done" }, { title: "Celeste" }]);
+    const id = row("Hades").id;
+    const first = refreshGame(id);
+
+    await expect(refreshGame(id)).rejects.toThrow(/already being refreshed/);
+    expect(startEnrichment()).toEqual({ started: false, busy: true });
+    expect(startLengthsRetry()).toMatchObject({ started: false, busy: true });
+
+    await vi.runAllTimersAsync();
+    await first;
+    // Free again once it's answered.
+    expect(startEnrichment()).toEqual({ started: true });
+    await vi.runAllTimersAsync();
+  });
+
   it("is refused while a run is going", async () => {
     seed([{ title: "Hades" }]);
     startEnrichment();
-    await expect(refreshGame(row("Hades").id)).rejects.toThrow(/enrichment run is going/);
+    await expect(refreshGame(row("Hades").id)).rejects.toThrow(/a run is going/);
     await vi.runAllTimersAsync();
   });
 });

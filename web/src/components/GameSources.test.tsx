@@ -33,11 +33,14 @@ function entry(over: Partial<SourceEntry>): SourceEntry {
 }
 
 const FIELDS: MetadataField[] = [
-  "igdb_rating",
+  "igdb_critic",
+  "igdb_user",
   "metacritic",
   "steam_reviews",
   "rawg_rating",
-  "hltb",
+  "hltb_main",
+  "hltb_extra",
+  "hltb_completionist",
   "release_date",
   "cover",
   "genres",
@@ -93,10 +96,12 @@ describe("the card's Sources panel", () => {
   it("opens from the card and lists each value with where it came from", async () => {
     const user = userEvent.setup();
     gameSources.mockResolvedValue({
-      game_id: 1,
+      game: makeGame(),
       fields: sources({
         metacritic: { has_value: true, sources: [entry({ source: "steam" })] },
-        hltb: {
+        hltb_main: { has_value: true, sources: [entry({ source: "hltb" })] },
+        // Kept from an older answer, so it keeps its own date.
+        hltb_completionist: {
           has_value: true,
           sources: [entry({ source: "unknown", answered_at: null })],
         },
@@ -113,7 +118,8 @@ describe("the card's Sources panel", () => {
     await screen.findByText("Metacritic");
     const panel = screen.getByRole("region", { name: "Sources for Hades" });
     expect(panel).toHaveTextContent("Metacritic93Steam, yesterday");
-    expect(panel).toHaveTextContent("Length21h main, 46h extra, 96h 100%source unknown");
+    expect(panel).toHaveTextContent("Main story21hHowLongToBeat, yesterday");
+    expect(panel).toHaveTextContent("Completionist96hsource unknown");
     expect(panel).toHaveTextContent("GenresAction, RoguelikeIGDB, yesterday + Steam, yesterday");
     // Fields with no value aren't listed.
     expect(panel).not.toHaveTextContent("Release date");
@@ -122,7 +128,7 @@ describe("the card's Sources panel", () => {
   it("refreshes one game and says which sources answered and which didn't", async () => {
     const user = userEvent.setup();
     const onChanged = vi.fn();
-    gameSources.mockResolvedValue({ game_id: 1, fields: sources({}) });
+    gameSources.mockResolvedValue({ game: makeGame(), fields: sources({}) });
     refreshGame.mockResolvedValue({
       game: makeGame({ hltb_main: 22 }),
       outcome: {
@@ -130,7 +136,7 @@ describe("the card's Sources panel", () => {
         answered: ["hltb"],
         failed: [{ source: "igdb", message: "IGDB API error 429" }],
       },
-      fields: sources({ hltb: { has_value: true, sources: [entry({ source: "hltb" })] } }),
+      fields: sources({ hltb_main: { has_value: true, sources: [entry({ source: "hltb" })] } }),
     });
     render(<GameCard game={makeGame()} onChanged={onChanged} />);
     await user.click(screen.getByRole("button", { name: "Where Hades's data comes from" }));
@@ -144,10 +150,28 @@ describe("the card's Sources panel", () => {
       "Answered: HowLongToBeat. IGDB didn't answer (IGDB API error 429).",
     );
     expect(screen.getByRole("region", { name: "Sources for Hades" })).toHaveTextContent(
-      "Length22h main",
+      "Main story22h",
     );
     // The card shows the refreshed game too.
     expect(screen.getByText("⏱ 22h main")).toBeInTheDocument();
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it("shows the server's current values with their sources, not the card's older copy", async () => {
+    const user = userEvent.setup();
+    // Enrichment replaced the score after the card loaded.
+    gameSources.mockResolvedValue({
+      game: makeGame({ metacritic: 88, effective_rating: 88 }),
+      fields: sources({ metacritic: { has_value: true, sources: [entry({ source: "steam" })] } }),
+    });
+    render(<GameCard game={makeGame()} />);
+    await user.click(screen.getByRole("button", { name: "Where Hades's data comes from" }));
+
+    await screen.findByText("Metacritic");
+    expect(screen.getByRole("region", { name: "Sources for Hades" })).toHaveTextContent(
+      "Metacritic88Steam, yesterday",
+    );
+    // The card catches up as well, so its badge doesn't contradict the panel.
+    expect(screen.getByText("★ 88")).toBeInTheDocument();
   });
 });

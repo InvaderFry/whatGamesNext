@@ -610,17 +610,22 @@ found the game, with **Refresh this game** underneath.
   `answered_at` and the match (`matched_by`, `matched_name`, `match_similarity`). Not backed up:
   a refresh re-derives it. Rows go when a shelf removal or an IGDB fill deletes the game
   (`forgetSources`); ids are AUTOINCREMENT, so nothing could inherit a stale row anyway.
-- **Fields are finer than the brief's groups** (`lib/provenance.ts`, `FIELDS`): the ratings group
-  holds values from different sources (Metacritic can come from Steam or RAWG beside IGDB's own),
-  so each rating is its own field: `igdb_rating`, `metacritic`, `steam_reviews`, `rawg_rating`,
-  then `hltb`, `release_date`, `cover`, `genres`, `tags`, `play_modes`. The panel lists them under
-  plain labels.
+- **One field per value that's updated on its own** (`lib/provenance.ts`, `FIELDS`), finer than
+  the brief's groups. Every column is COALESCEd separately, so a HowLongToBeat answer with only
+  the main-story length keeps the old completionist time, and that time keeps its old date (review
+  of #33). The fields are `igdb_critic`, `igdb_user`, `metacritic` (Steam or RAWG),
+  `steam_reviews`, `rawg_rating`, `hltb_main`, `hltb_extra`, `hltb_completionist`,
+  `release_date`, `cover`, `genres`, `tags` and `play_modes`. The panel gives each its own row.
 - **Rules.** A single value has one source: whoever wrote it, which replaces any other claim.
-  A source that failed or found nothing leaves the old row and date alone. A list (genres, tags,
-  play modes) names every source with an entry in the stored list, so one whose tags were all cut
-  by the 30-tag cap isn't named. A run that keeps the stored list keeps its sources, and if that
-  list predates tracking it gains an `unknown` row. A value with no row at all reads "source
-  unknown"; that's worked out when read, never stored or guessed.
+  A source that failed or found nothing leaves the old row and date alone. A list row stores the
+  entries it's credited with (`entries`), so when the 30-tag cap pushes out a source's last entry,
+  its credit goes too (review of #33). Stored entries nobody is credited with predate tracking and
+  go to an `unknown` row. A source that answers again during a partial merge is credited with
+  its surviving older entries as well as its fresh ones, at the new date, since it has only one
+  row; only Steam can do that, during an IGDB outage. A value with no row at all reads "source
+  unknown", worked out when read and never guessed.
+- **Merges read the row as it is now**, inside the write's transaction, not the copy the queue
+  started with, so a write that landed meanwhile isn't undone.
 - **Covers** are never replaced, so they're credited only to the write that filled the gap: the
   Steam sync, or enrichment (Steam, RAWG or IGDB art).
 - **Who records:** enrichment (in the same transaction as its update), the lengths-only run, the
@@ -631,9 +636,15 @@ found the game, with **Refresh this game** underneath.
   Steam's own data is by Steam id when you own the game there, otherwise "via IGDB's Steam link".
   A title match below 100% shows the matched name in amber.
 - **Refresh one game:** `POST /api/games/:id/refresh` runs `refreshGame` and waits for it (a few
-  seconds). It's refused with 409 while a run is going, and it closes the breakers first, since
-  someone pressing it wants the sources asked again. It answers with which sources stored
-  something and which failed and why. `GET /api/games/:id/sources` feeds the panel.
+  seconds). It closes the breakers first, since someone pressing it wants the sources asked again,
+  and answers with which sources stored something and which failed and why. One guard covers both
+  directions: a refresh is refused (409) while a run is going or the same game is already
+  refreshing, and a run won't start while a refresh is in flight (the Settings buttons get a 409
+  saying so). `GET /api/games/:id/sources` returns the game's values with their sources, from one
+  read, and the panel renders only from that, updating the card too, so an old score is never shown
+  beside a new source.
+- **Steam's keyless helpers throw on HTTP errors** (`sources/steam.ts`), so a 429 is reported as a
+  failure rather than as "Steam had nothing". Enrichment still treats Steam as best effort.
 - Checked in Chromium at 1280px and 390px with no horizontal scroll. A live refresh here hit
   HowLongToBeat's 403 and left its old date in place, as the rules say it should.
 
@@ -644,10 +655,8 @@ For session 13:
 - Play modes are read from tags and genres, not stored, so a play-mode override is its own stored
   list, not an edit to the tags.
 
-Left as they are:
+Left as it is:
 
-- A refresh started while a full run is about to start isn't blocked the other way: a run started
-  mid-refresh resets the breakers. The window is a few seconds and both just write the same game.
 - Epic and pasted games get no cover from a sync, so their cover is credited to enrichment or reads
   "source unknown".
 

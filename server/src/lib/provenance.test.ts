@@ -42,7 +42,7 @@ describe("recording sources outside enrichment", () => {
     const catalogue = classifyCatalogue([ratedWiiGame(7, "Wii Sports", 80)]);
     applyShelfFill(catalogue, 60, planShelfFill(catalogue, 60).fingerprint);
     const s = sourcesFor(game("Wii Sports"));
-    expect(s.igdb_rating.sources).toEqual([
+    expect(s.igdb_critic.sources).toEqual([
       expect.objectContaining({
         source: "igdb",
         matched_by: "igdb_id",
@@ -68,7 +68,7 @@ describe("recording sources outside enrichment", () => {
     seedDemoData();
     const hades = sourcesFor(game("Hades"));
     expect(hades.metacritic.sources[0].source).toBe("demo");
-    expect(hades.hltb.sources[0].source).toBe("demo");
+    expect(hades.hltb_main.sources[0].source).toBe("demo");
     expect(hades.tags.sources[0].source).toBe("demo");
   });
 });
@@ -108,7 +108,7 @@ describe("GET /api/games/:id/sources", () => {
       has_value: true,
       sources: [expect.objectContaining({ source: "unknown", answered_at: null })],
     });
-    expect(res.body.fields.hltb).toEqual({ has_value: false, sources: [] });
+    expect(res.body.fields.hltb_main).toEqual({ has_value: false, sources: [] });
   });
 
   it("is 404 for a game that doesn't exist", async () => {

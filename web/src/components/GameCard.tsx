@@ -498,6 +498,7 @@ export default function GameCard({
         {sourcesOpen && (
           <GameSources
             game={game}
+            onLoaded={setGame}
             onRefreshed={(updated) => {
               setGame(updated);
               onChanged?.();

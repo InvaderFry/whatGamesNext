@@ -484,11 +484,14 @@ export class ApiError extends Error {
 /** Where an enriched value came from (server/src/lib/provenance.ts). */
 export type MetadataSource = "igdb" | "steam" | "rawg" | "hltb" | "demo" | "unknown";
 export type MetadataField =
-  | "igdb_rating"
+  | "igdb_critic"
+  | "igdb_user"
   | "metacritic"
   | "steam_reviews"
   | "rawg_rating"
-  | "hltb"
+  | "hltb_main"
+  | "hltb_extra"
+  | "hltb_completionist"
   | "release_date"
   | "cover"
   | "genres"
@@ -560,7 +563,7 @@ export const api = {
       body: JSON.stringify(patch),
     }),
   gameSources: (id: number) =>
-    request<{ game_id: number; fields: GameSources }>(`/api/games/${id}/sources`),
+    request<{ game: Game; fields: GameSources }>(`/api/games/${id}/sources`),
   /** Asks every source about one game again; resolves once they've answered. */
   refreshGame: (id: number) =>
     request<{ game: Game; outcome: RefreshOutcome; fields: GameSources }>(

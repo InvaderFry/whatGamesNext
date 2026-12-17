@@ -125,6 +125,13 @@ const progress = {
 
 let startedAtMs: number | null = null;
 
+/**
+ * Games a single refresh (refreshGame) is asking about right now. A run won't
+ * start while any are, and a game can't be refreshed twice at once: both
+ * would write the same rows, and the slower answer would win.
+ */
+const refreshing = new Set<number>();
+
 export function getEnrichProgress(): EnrichProgress {
   const completed = progress.done + progress.failed;
   let etaSeconds: number | null = null;
@@ -210,8 +217,9 @@ export function getInterruptedRun(): InterruptedRun | null {
 /** Queue order for a run: shelf games after everything you own, otherwise as stored. */
 const SHELF_LAST = "ORDER BY (ownership = 'borrowable'), id";
 
-export function startEnrichment(): { started: boolean } {
+export function startEnrichment(): { started: boolean; busy?: boolean } {
   if (progress.running) return { started: false };
+  if (refreshing.size) return { started: false, busy: true };
   const pending = getDb()
     // Your own games first: a pasted shelf can be hundreds of discs, and a
     // stopped run should have spent its time on games you can play tonight.
@@ -236,8 +244,9 @@ export const MISSING_LENGTH_WHERE =
  * never recommended, and a 1,500-game library shouldn't spend half an hour of
  * HLTB's rate limit on them.
  */
-export function startLengthsRetry(): { started: boolean; total: number } {
+export function startLengthsRetry(): { started: boolean; total: number; busy?: boolean } {
   if (progress.running) return { started: false, total: 0 };
+  if (refreshing.size) return { started: false, total: 0, busy: true };
   const missing = getDb()
     .prepare(`SELECT * FROM games WHERE ${MISSING_LENGTH_WHERE} ${SHELF_LAST}`)
     .all() as GameRow[];
@@ -450,13 +459,31 @@ async function lengthsOne(game: GameRow): Promise<void> {
         hltb_completionist = COALESCE(@completionist, hltb_completionist)
       WHERE id = @id`,
     ).run({ id: game.id, main: hltb.main, extra: hltb.extra, completionist: hltb.completionist });
-    recordValue(game.id, "hltb", {
-      source: "hltb",
-      at: new Date().toISOString(),
-      match: hltb.match,
-    });
+    creditLengths(game.id, hltb, new Date().toISOString());
   })();
   progress.lengthsFound++;
+}
+
+/**
+ * Credit HowLongToBeat with each length it sent. The three are COALESCEd one
+ * by one, so a length it left out keeps its old value and its old date.
+ * Returns whether it sent any.
+ */
+function creditLengths(
+  gameId: number,
+  hltb: NonNullable<Awaited<ReturnType<typeof lookupHltb>>>,
+  at: string,
+): boolean {
+  const stamp: Stamp = { source: "hltb", at, match: hltb.match };
+  const sent = (
+    [
+      ["hltb_main", hltb.main],
+      ["hltb_extra", hltb.extra],
+      ["hltb_completionist", hltb.completionist],
+    ] as const
+  ).filter(([, hours]) => hours != null);
+  for (const [field] of sent) recordValue(gameId, field, stamp);
+  return sent.length > 0;
 }
 
 async function enrichOne(game: GameRow): Promise<EnrichOutcome> {
@@ -548,13 +575,9 @@ async function enrichOne(game: GameRow): Promise<EnrichOutcome> {
   // nothing, or didn't hear from its main source — so a refresh during an IGDB
   // outage can't trade a game's detailed tags for Steam's few broad ones.
   const keeps = (fresh: string[]) => !finished || !fresh.length;
-  const merged = (fresh: string[], storedJson: string) =>
-    union(fresh, keeps(fresh) ? (JSON.parse(storedJson) as string[]) : []);
+  const merged = (fresh: string[], stored: string[]) => union(fresh, keeps(fresh) ? stored : []);
   const freshGenres = union(igdbData?.genres ?? [], store?.genres ?? [], rawgData?.genres ?? []);
   const freshTags = union(igdbData?.tags ?? [], store?.tags ?? [], rawgData?.tags ?? []);
-  const genres = merged(freshGenres, game.genres);
-  const tags = merged(freshTags, game.tags).slice(0, MAX_TAGS);
-  const difficulty = deriveDifficulty(genres, tags);
 
   const now = new Date().toISOString();
   // Steam's entry is exact when you own the game there; otherwise IGDB linked
@@ -582,8 +605,18 @@ async function enrichOne(game: GameRow): Promise<EnrichOutcome> {
   // down or has no entry for this game must not wipe data an earlier run got.
   // The sources are recorded in the same transaction, so the two never disagree.
   db.transaction(() => {
-    const before = db.prepare("SELECT cover_url FROM games WHERE id = ?").get(game.id) as
-      { cover_url: string | null } | undefined;
+    // The stored lists are read here, not from the row the queue started
+    // with: another write may have landed while the sources were asked, and
+    // merging into a stale copy would quietly undo it.
+    const before = db
+      .prepare("SELECT cover_url, genres, tags FROM games WHERE id = ?")
+      .get(game.id) as Pick<GameRow, "cover_url" | "genres" | "tags"> | undefined;
+    if (!before) return; // Removed from the shelf while it was being asked about.
+    const storedGenres = JSON.parse(before.genres) as string[];
+    const storedTags = JSON.parse(before.tags) as string[];
+    const genres = merged(freshGenres, storedGenres);
+    const tags = merged(freshTags, storedTags).slice(0, MAX_TAGS);
+    const difficulty = deriveDifficulty(genres, tags);
     db.prepare(
       `UPDATE games SET
       igdb_id = COALESCE(@igdbId, igdb_id),
@@ -631,8 +664,8 @@ async function enrichOne(game: GameRow): Promise<EnrichOutcome> {
 
     // Only a source that answered with a value moves its date: one that failed
     // or knew nothing left the stored value, and its old source, in place.
-    if (igdbData?.criticRating != null || igdbData?.userRating != null)
-      credit("igdb_rating", "igdb");
+    if (igdbData?.criticRating != null) credit("igdb_critic", "igdb");
+    if (igdbData?.userRating != null) credit("igdb_user", "igdb");
     if (store?.metacritic != null || rawgData?.metacritic != null)
       credit("metacritic", metacriticFrom);
     if (review.reviewPct != null) credit("steam_reviews", "steam");
@@ -641,17 +674,10 @@ async function enrichOne(game: GameRow): Promise<EnrichOutcome> {
       credit("release_date", releaseFrom);
     }
     // Covers are never replaced, so this only counts when it filled a gap.
-    if (
-      before &&
-      before.cover_url == null &&
-      (steamCover ?? rawgData?.coverUrl ?? igdbData?.coverUrl)
-    ) {
+    if (before.cover_url == null && (steamCover ?? rawgData?.coverUrl ?? igdbData?.coverUrl)) {
       credit("cover", coverFrom);
     }
-    if (hltb && (hltb.main ?? hltb.extra ?? hltb.completionist) != null) {
-      recordValue(game.id, "hltb", { source: "hltb", at: now, match: hltb.match });
-      answered.add("hltb");
-    }
+    if (hltb && creditLengths(game.id, hltb, now)) answered.add("hltb");
     const offered = (pick: (d: { genres: string[]; tags: string[] }) => string[]) =>
       (
         [
@@ -662,8 +688,6 @@ async function enrichOne(game: GameRow): Promise<EnrichOutcome> {
       )
         .filter(([, d]) => d != null)
         .map(([stamp, d]) => [stamp, pick(d!)] as [Stamp, string[]]);
-    const storedGenres = JSON.parse(game.genres) as string[];
-    const storedTags = JSON.parse(game.tags) as string[];
     recordList(
       game.id,
       "genres",
@@ -671,7 +695,7 @@ async function enrichOne(game: GameRow): Promise<EnrichOutcome> {
       offered((d) => d.genres),
       {
         replaced: !keeps(freshGenres),
-        hadValue: storedGenres.length > 0,
+        stored: storedGenres,
       },
     );
     recordList(
@@ -681,7 +705,7 @@ async function enrichOne(game: GameRow): Promise<EnrichOutcome> {
       offered((d) => d.tags),
       {
         replaced: !keeps(freshTags),
-        hadValue: storedTags.length > 0,
+        stored: storedTags,
       },
     );
     recordList(
@@ -691,7 +715,7 @@ async function enrichOne(game: GameRow): Promise<EnrichOutcome> {
       offered((d) => playModes([...d.tags, ...d.genres])),
       {
         replaced: !keeps(freshGenres) && !keeps(freshTags),
-        hadValue: playModes([...storedTags, ...storedGenres]).length > 0,
+        stored: playModes([...storedTags, ...storedGenres]),
       },
     );
     for (const [stamp, values] of offered((d) => [...d.genres, ...d.tags])) {
@@ -711,7 +735,7 @@ async function enrichOne(game: GameRow): Promise<EnrichOutcome> {
  * verdict on them.
  */
 export async function refreshGame(id: number): Promise<EnrichOutcome | null> {
-  if (progress.running) throw new EnrichBusyError();
+  if (progress.running || refreshing.has(id)) throw new EnrichBusyError();
   const game = getDb().prepare("SELECT * FROM games WHERE id = ?").get(id) as GameRow | undefined;
   if (!game) return null;
   progress.hltbUnavailable = false;
@@ -720,12 +744,17 @@ export async function refreshGame(id: number): Promise<EnrichOutcome | null> {
   hltbConsecutiveErrors = 0;
   igdbConsecutiveErrors = 0;
   rawgConsecutiveErrors = 0;
-  return enrichOne(game);
+  refreshing.add(id);
+  try {
+    return await enrichOne(game);
+  } finally {
+    refreshing.delete(id);
+  }
 }
 
 export class EnrichBusyError extends Error {
   constructor() {
-    super("An enrichment run is going. Wait for it to finish, or stop it, first.");
+    super("This game is already being refreshed, or a run is going. Try again when it's done.");
   }
 }
 

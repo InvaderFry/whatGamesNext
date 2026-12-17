@@ -1393,6 +1393,14 @@ describe("sync routes", () => {
     expect(res.body).toMatchObject({ started: false, total: 0 });
   });
 
+  it("POST /api/sync/enrich says why when a single game's refresh is in the way", async () => {
+    const { startEnrichment } = await import("../lib/enrich.js");
+    vi.mocked(startEnrichment).mockReturnValueOnce({ started: false, busy: true });
+    const res = await request(app).post("/api/sync/enrich");
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/being refreshed/);
+  });
+
   it("POST /api/sync/enrich/cancel reports when there was nothing to cancel", async () => {
     const res = await request(app).post("/api/sync/enrich/cancel");
     expect(res.status).toBe(200);

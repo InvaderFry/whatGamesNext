@@ -81,16 +81,16 @@ interface Row {
 const list = (values: string[]) => (values.length ? values.join(", ") : null);
 
 const ROWS: Row[] = [
+  // One row per value: each is refreshed on its own, so each has its own date.
   {
-    label: "IGDB ratings",
-    field: "igdb_rating",
-    value: (g) =>
-      [
-        g.igdb_critic_rating != null ? `critics ${g.igdb_critic_rating}` : null,
-        g.igdb_user_rating != null ? `players ${g.igdb_user_rating}` : null,
-      ]
-        .filter(Boolean)
-        .join(", ") || null,
+    label: "IGDB critics",
+    field: "igdb_critic",
+    value: (g) => g.igdb_critic_rating?.toString() ?? null,
+  },
+  {
+    label: "IGDB players",
+    field: "igdb_user",
+    value: (g) => g.igdb_user_rating?.toString() ?? null,
   },
   { label: "Metacritic", field: "metacritic", value: (g) => g.metacritic?.toString() ?? null },
   {
@@ -104,16 +104,19 @@ const ROWS: Row[] = [
     value: (g) => (g.rawg_rating != null ? `${g.rawg_rating}/5` : null),
   },
   {
-    label: "Length",
-    field: "hltb",
-    value: (g) =>
-      [
-        g.hltb_main != null ? `${g.hltb_main}h main` : null,
-        g.hltb_extra != null ? `${g.hltb_extra}h extra` : null,
-        g.hltb_completionist != null ? `${g.hltb_completionist}h 100%` : null,
-      ]
-        .filter(Boolean)
-        .join(", ") || null,
+    label: "Main story",
+    field: "hltb_main",
+    value: (g) => (g.hltb_main != null ? `${g.hltb_main}h` : null),
+  },
+  {
+    label: "Main + extras",
+    field: "hltb_extra",
+    value: (g) => (g.hltb_extra != null ? `${g.hltb_extra}h` : null),
+  },
+  {
+    label: "Completionist",
+    field: "hltb_completionist",
+    value: (g) => (g.hltb_completionist != null ? `${g.hltb_completionist}h` : null),
   },
   { label: "Genres", field: "genres", value: (g) => list(g.genres) },
   { label: "Tags", field: "tags", value: (g) => list(g.tags) },
@@ -136,12 +139,18 @@ function outcomeText(o: RefreshOutcome): string {
 
 export default function GameSources({
   game,
+  onLoaded,
   onRefreshed,
 }: {
   game: Game;
+  /** The game as the server has it now, which may be newer than the card's copy. */
+  onLoaded: (game: Game) => void;
   onRefreshed: (game: Game) => void;
 }) {
-  const [fields, setFields] = useState<Sources | null>(null);
+  // The values and their sources are rendered from one response, never the
+  // card's copy beside fresh sources: an enrichment run since the card loaded
+  // would pair an old score with its new source.
+  const [data, setData] = useState<{ game: Game; fields: Sources } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [outcome, setOutcome] = useState<string | null>(null);
@@ -150,11 +159,17 @@ export default function GameSources({
     let live = true;
     api
       .gameSources(game.id)
-      .then((r) => live && setFields(r.fields))
+      .then((r) => {
+        if (!live) return;
+        setData(r);
+        onLoaded(r.game);
+      })
       .catch((err: unknown) => live && setError(err instanceof Error ? err.message : String(err)));
     return () => {
       live = false;
     };
+    // Loaded when the panel opens; onLoaded changing identity isn't a reason to reload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game.id]);
 
   async function refresh() {
@@ -162,7 +177,7 @@ export default function GameSources({
     setOutcome(null);
     try {
       const r = await api.refreshGame(game.id);
-      setFields(r.fields);
+      setData({ game: r.game, fields: r.fields });
       setOutcome(outcomeText(r.outcome));
       setError(null);
       onRefreshed(r.game);
@@ -176,16 +191,16 @@ export default function GameSources({
   return (
     <section className="sources" aria-label={`Sources for ${game.title}`}>
       {error && <div className="card-error">{error}</div>}
-      {!fields && !error && <div className="muted">Loading sources…</div>}
-      {fields && (
+      {!data && !error && <div className="muted">Loading sources…</div>}
+      {data && (
         <dl>
-          {ROWS.filter((r) => fields[r.field].has_value).map((r) => (
+          {ROWS.filter((r) => data.fields[r.field].has_value).map((r) => (
             <div key={r.field} className="source-row">
               <dt>{r.label}</dt>
               <dd>
-                {r.value(game) && <span className="source-value">{r.value(game)}</span>}
+                {r.value(data.game) && <span className="source-value">{r.value(data.game)}</span>}
                 <span className="source-credit">
-                  {fields[r.field].sources.map((e, i) => (
+                  {data.fields[r.field].sources.map((e, i) => (
                     <span
                       key={e.source}
                       className={tentative(e) ? "tentative" : e.source === "unknown" ? "muted" : ""}
@@ -200,7 +215,7 @@ export default function GameSources({
           ))}
         </dl>
       )}
-      {fields && !Object.values(fields).some((f) => f.has_value) && (
+      {data && !Object.values(data.fields).some((f) => f.has_value) && (
         <div className="muted">Nothing fetched for this game yet.</div>
       )}
       <div className="sources-actions">

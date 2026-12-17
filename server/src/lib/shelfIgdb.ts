@@ -672,7 +672,8 @@ export function applyShelfFill(
       // The catalogue entry is the game's own, so these are exact matches.
       const stamp = { source: "igdb", at: now, match: { by: "igdb_id", name: c.title } } as const;
       const id = Number(info.lastInsertRowid);
-      if (c.criticRating != null || c.userRating != null) recordValue(id, "igdb_rating", stamp);
+      if (c.criticRating != null) recordValue(id, "igdb_critic", stamp);
+      if (c.userRating != null) recordValue(id, "igdb_user", stamp);
       if (c.releaseDate != null) recordValue(id, "release_date", stamp);
     }
     for (const g of plan.remove) {
