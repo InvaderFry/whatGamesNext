@@ -20,32 +20,32 @@ what should I play right now?_
 
 ## Sessions
 
-| #    | Phase                | Session                       | Status            |
-| ---- | -------------------- | ----------------------------- | ----------------- |
-| 1    | 1 — Reliability      | Data safety (backup vs share) | done (PR #17)     |
-| 2    | 1 — Reliability      | Scoring correctness           | done (PR #18)     |
-| 3    | 1 — Reliability      | Time-budget modes             | done (PR #18)     |
-| 4    | 1 — Reliability      | Enrichment polish             | done (PR #19)     |
-| 5    | 2 — Recommendations  | Recommendation feedback       | done (PR #20)     |
-| 6    | 2 — Recommendations  | Moods + saved presets         | done (PR #21)     |
-| 7    | 3 — Continue playing | Continue-playing dashboard    | done (PR #22)     |
-| 8a   | 4 — Social discovery | Borrowed shelf: foundations   | done (PR #24)     |
-| 8a.1 | 4 — Social discovery | Shelf integration fixes       | done (PR #25)     |
-| 8b   | 4 — Social discovery | Borrowed shelf: IGDB import   | done (PR #26)     |
-| 8c   | 4 — Social discovery | Borrowed shelf: borrowing UX  | done (PR #27)     |
-| 8b.1 | 4 — Social discovery | Shelf fill: worldwide dates   | done (PR #28)     |
-| 8b.2 | 4 — Social discovery | Shelf fill: unrated switch    | done (PR #29)     |
-| 9    | 4 — Social discovery | Co-op + library comparison    | done (PR #23)     |
-| 10   | 5 — Health check     | Review and clean-up of `main` | done (PR #31)     |
-| 11   | 6 — History          | Activity snapshots            | done (PR #32)     |
-| 12   | 7 — Metadata trust   | Sources and last refresh      | done (PR #33)     |
-| 13   | 7 — Metadata trust   | Corrections that stick        | done (PR #34)     |
-| 14   | 8 — Friends, more    | Online vs local co-op         | done (PR #35)     |
-| 15   | 8 — Friends, more    | Play together                 | done (PR pending) |
-| 16   | 6 — History          | History and year in review    | todo              |
-| 17   | 6 — History          | Since you were last here      | todo              |
-| 18   | 9 — Couch            | Installable and offline (PWA) | todo              |
-| 19   | 9 — Couch            | Couch-sized controls          | todo              |
+| #    | Phase                | Session                       | Status        |
+| ---- | -------------------- | ----------------------------- | ------------- |
+| 1    | 1 — Reliability      | Data safety (backup vs share) | done (PR #17) |
+| 2    | 1 — Reliability      | Scoring correctness           | done (PR #18) |
+| 3    | 1 — Reliability      | Time-budget modes             | done (PR #18) |
+| 4    | 1 — Reliability      | Enrichment polish             | done (PR #19) |
+| 5    | 2 — Recommendations  | Recommendation feedback       | done (PR #20) |
+| 6    | 2 — Recommendations  | Moods + saved presets         | done (PR #21) |
+| 7    | 3 — Continue playing | Continue-playing dashboard    | done (PR #22) |
+| 8a   | 4 — Social discovery | Borrowed shelf: foundations   | done (PR #24) |
+| 8a.1 | 4 — Social discovery | Shelf integration fixes       | done (PR #25) |
+| 8b   | 4 — Social discovery | Borrowed shelf: IGDB import   | done (PR #26) |
+| 8c   | 4 — Social discovery | Borrowed shelf: borrowing UX  | done (PR #27) |
+| 8b.1 | 4 — Social discovery | Shelf fill: worldwide dates   | done (PR #28) |
+| 8b.2 | 4 — Social discovery | Shelf fill: unrated switch    | done (PR #29) |
+| 9    | 4 — Social discovery | Co-op + library comparison    | done (PR #23) |
+| 10   | 5 — Health check     | Review and clean-up of `main` | done (PR #31) |
+| 11   | 6 — History          | Activity snapshots            | done (PR #32) |
+| 12   | 7 — Metadata trust   | Sources and last refresh      | done (PR #33) |
+| 13   | 7 — Metadata trust   | Corrections that stick        | done (PR #34) |
+| 14   | 8 — Friends, more    | Online vs local co-op         | done (PR #35) |
+| 15   | 8 — Friends, more    | Play together                 | done (PR #36) |
+| 16   | 6 — History          | History and year in review    | todo          |
+| 17   | 6 — History          | Since you were last here      | todo          |
+| 18   | 9 — Couch            | Installable and offline (PWA) | todo          |
+| 19   | 9 — Couch            | Couch-sized controls          | todo          |
 
 _On 2026-12-16 the borrowed shelf (8a–8c) was put ahead of co-op and library comparison, which
 moved to 9. Notes from earlier sessions that pointed at "session 8" for library comparison now say
@@ -600,7 +600,7 @@ Left for later:
 
 Next: session 11, activity snapshots.
 
-### Session 15 — Play together
+### Session 15 — Play together (PR #36)
 
 Loading a friend's file on Friends now shows **What to play together**: two ranked lists above the
 match lists.

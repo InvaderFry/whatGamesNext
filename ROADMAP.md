@@ -187,7 +187,7 @@ For context on what's been touched, and so nothing gets built twice.
 | S12   | Metadata sources: each value's source, age and match, and refresh one game            | PR #33               |
 | S13   | Corrections that stick: lengths, date, genres, tags and play modes, in backups        | PR #34               |
 | S14   | Online vs local co-op: Friends filters, Play with friends ways, skipped-match reasons | PR #35               |
-| S15   | Play together: online games you both own, local games you have, ranked in the tab     | PR pending           |
+| S15   | Play together: online games you both own, local games you have, ranked in the tab     | PR #36               |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 
