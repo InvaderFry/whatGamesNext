@@ -55,6 +55,16 @@ import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
 export const BACKUP_VERSION = 8;
 
 /**
+ * The largest restore request, in MB. It was 10 while a backup held only what
+ * you wrote, which a big library with long notes comes nowhere near. Activity
+ * history (version 8) grows for as long as the app is used: an entry is about
+ * 350 bytes in the file, and a heavy year of daily syncs is a few thousand
+ * entries, so 50 leaves decades of history restorable. A test round-trips a
+ * file past the old limit to keep export and restore in step.
+ */
+export const RESTORE_LIMIT_MB = 50;
+
+/**
  * What a file says it is. A backup and a library export both carry titles,
  * statuses and notes, so without this a friend's export restores as if it were
  * yours: their statuses and notes over the top of your own.
@@ -426,6 +436,9 @@ function toActivityEntries(raw: unknown): ActivityEntry[] | undefined {
       title,
       normalized_title: asText(e.normalized_title) || normalizeTitle(title),
       platform,
+      steam_appid: asNumber(e.steam_appid, "steam_appid", title),
+      epic_app_name: asText(e.epic_app_name),
+      igdb_id: asNumber(e.igdb_id, "igdb_id", title),
       kind: kind as ActivityEntry["kind"],
       source: source as ActivityEntry["source"],
       observed_at: observed,
@@ -712,6 +725,37 @@ function planShelfRemoved(backup: Backup): RestorePlan["shelfRemoved"] {
     add.push(e);
   }
   return { add, drop: [] };
+}
+
+/**
+ * Which game a restored activity entry belongs to, or null to keep it
+ * unlinked. A store or IGDB id decides when the entry has one; the title only
+ * when it has no store id and exactly one game on that console spells it that
+ * way.
+ * Two games can share a title (DOOM 1993 and DOOM 2016 on Steam), and history
+ * attached to the wrong one is worse than history attached to none: the entry
+ * keeps its title and console either way.
+ */
+function activityLinker(): (e: ActivityEntry) => number | null {
+  const db = getDb();
+  const byId = {
+    steam: db.prepare("SELECT id FROM games WHERE steam_appid = ? AND platform = ?"),
+    epic: db.prepare("SELECT id FROM games WHERE epic_app_name = ? AND platform = ?"),
+    igdb: db.prepare("SELECT id FROM games WHERE igdb_id = ? AND platform = ?"),
+  };
+  const byTitle = db.prepare("SELECT id FROM games WHERE normalized_title = ? AND platform = ?");
+  const only = (rows: unknown[]) => (rows.length === 1 ? (rows[0] as { id: number }).id : null);
+  return (e) => {
+    if (e.steam_appid != null) return only(byId.steam.all(e.steam_appid, e.platform));
+    if (e.epic_app_name) return only(byId.epic.all(e.epic_app_name, e.platform));
+    // An IGDB id comes from enrichment, which a fresh library may not have run
+    // yet, so not finding one falls back to the title; finding two doesn't.
+    if (e.igdb_id != null) {
+      const rows = byId.igdb.all(e.igdb_id, e.platform);
+      if (rows.length) return only(rows);
+    }
+    return only(byTitle.all(e.normalized_title, e.platform));
+  };
 }
 
 /**
@@ -1006,21 +1050,16 @@ export function importBackup(
       "DELETE FROM shelf_removed WHERE platform = @platform AND normalized_title = @normalized_title",
     );
     for (const e of plan.shelfRemoved.drop) drop.run(e);
-    // An entry finds its game again by title and console, the way a pasted
-    // game does; one whose game is gone keeps its history without a link.
-    const gameId = db.prepare(
-      "SELECT id FROM games WHERE normalized_title = ? AND platform = ? ORDER BY id LIMIT 1",
-    );
     const addActivity = db.prepare(
-      `INSERT OR IGNORE INTO activity (key, game_id, title, normalized_title, platform, kind,
-         source, observed_at, minutes, from_value, to_value, finished_at)
-       VALUES (@key, @game_id, @title, @normalized_title, @platform, @kind, @source,
-         @observed_at, @minutes, @from_value, @to_value, @finished_at)`,
+      `INSERT OR IGNORE INTO activity (key, game_id, title, normalized_title, platform,
+         steam_appid, epic_app_name, igdb_id, kind, source, observed_at, minutes, from_value,
+         to_value, finished_at)
+       VALUES (@key, @game_id, @title, @normalized_title, @platform, @steam_appid,
+         @epic_app_name, @igdb_id, @kind, @source, @observed_at, @minutes, @from_value,
+         @to_value, @finished_at)`,
     );
-    for (const e of plan.activity.add) {
-      const row = gameId.get(e.normalized_title, e.platform) as { id: number } | undefined;
-      addActivity.run({ ...e, game_id: row?.id ?? null });
-    }
+    const link = activityLinker();
+    for (const e of plan.activity.add) addActivity.run({ ...e, game_id: link(e) });
     const dropActivity = db.prepare("DELETE FROM activity WHERE key = ?");
     for (const e of plan.activity.drop) dropActivity.run(e.key);
   })();

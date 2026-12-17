@@ -91,8 +91,7 @@ const removedChanges = (p: RestorePreview) =>
   (p.shelfRemoved?.add.length ?? 0) + (p.shelfRemoved?.drop.length ?? 0);
 
 /** Activity entries a file adds (or, on undo, takes back out). */
-const activityChanges = (p: RestorePreview) =>
-  (p.activity?.add.length ?? 0) + (p.activity?.drop.length ?? 0);
+const activityChanges = (p: RestorePreview) => (p.activity?.add ?? 0) + (p.activity?.drop ?? 0);
 
 /** Anything at all to apply: a backup can hold nothing but removed-from-shelf or activity entries. */
 const hasChanges = (p: RestorePreview) =>

@@ -8,8 +8,14 @@ import { upsertSteamGames } from "./library.js";
 import { activitySummary, listActivity } from "./activity.js";
 import { exportBackup, importBackup, parseBackup, readRecoveryFile } from "./backup.js";
 import { borrowGame, importShelfTitles, removeFromShelf, returnGame } from "./shelf.js";
+import { fetchOwnedGames, fetchRecentlyPlayed } from "../sources/steam.js";
 
 useTempDataDir();
+
+vi.mock("../sources/steam.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../sources/steam.js")>();
+  return { ...actual, fetchOwnedGames: vi.fn(), fetchRecentlyPlayed: vi.fn(async () => []) };
+});
 
 const app = createApp();
 
@@ -229,6 +235,110 @@ describe("activity in backups", () => {
   it("refuses an entry it can't read", () => {
     const bad = { ...exportBackup(), activity: [{ title: "Hades", key: "k", kind: "naps" }] };
     expect(() => parseBackup(JSON.stringify(bad))).toThrow(/platform|kind/);
+  });
+});
+
+describe("overlapping Steam syncs", () => {
+  it("run one at a time, so an older snapshot can't land after a newer one", async () => {
+    sync("2026-12-01T10:00:00Z", { Hades: 100 });
+    // The first sync reads 100, then waits on its second request. Run
+    // alongside, the second would read 130 and save it, the first would then
+    // save its stale 100 as a new baseline, and a third sync's 130 would count
+    // the same 30 minutes again.
+    const counters = [100, 130, 130];
+    vi.mocked(fetchOwnedGames).mockImplementation(async () => [
+      { appid: 100, name: "Hades", playtime_forever: counters.shift()! },
+    ]);
+    let release!: (ids: number[]) => void;
+    vi.mocked(fetchRecentlyPlayed).mockImplementationOnce(
+      () => new Promise((resolve) => (release = resolve)),
+    );
+
+    const first = request(app)
+      .post("/api/sync/steam")
+      .then((r) => r);
+    const second = request(app)
+      .post("/api/sync/steam")
+      .then((r) => r);
+    await vi.waitFor(() => expect(fetchRecentlyPlayed).toHaveBeenCalled());
+    // The second waits its turn: it hasn't even fetched yet.
+    expect(fetchOwnedGames).toHaveBeenCalledTimes(1);
+    release([]);
+    expect((await first).status).toBe(200);
+    expect((await second).status).toBe(200);
+    await request(app).post("/api/sync/steam");
+
+    // 130 minutes also promotes Hades to Playing, which isn't what's measured here.
+    expect(entries().filter((e) => e.kind === "playtime")).toEqual([
+      expect.objectContaining({ minutes: 30 }),
+    ]);
+  });
+
+  it("lets the next sync run after one fails", async () => {
+    vi.mocked(fetchOwnedGames)
+      .mockRejectedValueOnce(new Error("Steam is down"))
+      .mockResolvedValueOnce([{ appid: 100, name: "Hades", playtime_forever: 5 }]);
+    expect((await request(app).post("/api/sync/steam")).status).toBe(502);
+    expect((await request(app).post("/api/sync/steam")).status).toBe(200);
+  });
+});
+
+describe("finding an entry's game on restore", () => {
+  /** A backup holding one entry, and nothing else. */
+  const backupOf = (entry: object) =>
+    parseBackup(
+      JSON.stringify({
+        ...exportBackup(),
+        activity: [
+          {
+            key: "k1",
+            title: "DOOM",
+            normalized_title: "doom",
+            platform: "pc",
+            kind: "playtime",
+            source: "sync",
+            observed_at: "2026-12-01T10:00:00.000Z",
+            minutes: 30,
+            ...entry,
+          },
+        ],
+      }),
+    );
+  const linkedTo = () =>
+    (
+      getDb()
+        .prepare("SELECT g.steam_appid FROM activity a LEFT JOIN games g ON g.id = a.game_id")
+        .get() as { steam_appid: number | null }
+    ).steam_appid;
+
+  beforeEach(() => {
+    // Two games that share a title, as Steam's two DOOMs do.
+    upsertSteamGames([
+      { appid: 2280, name: "DOOM", playtime_forever: 0 },
+      { appid: 379720, name: "DOOM", playtime_forever: 0 },
+    ]);
+  });
+
+  it("goes by the store id, so history lands on the right one of two same-titled games", () => {
+    importBackup(backupOf({ steam_appid: 379720 }));
+    expect(linkedTo()).toBe(379720);
+  });
+
+  it("records the ids it'll need, so an exported entry carries them", () => {
+    sync("2026-12-01T10:00:00Z", { DOOM: 10 });
+    sync("2026-12-02T10:00:00Z", { DOOM: 40 });
+    expect(listActivity()[0]).toMatchObject({ title: "DOOM", steam_appid: 100 });
+  });
+
+  it("leaves an entry unlinked when its title alone fits two games", () => {
+    importBackup(backupOf({}));
+    expect(listActivity()).toHaveLength(1);
+    expect(linkedTo()).toBeNull();
+  });
+
+  it("leaves an entry unlinked when its game isn't in the library yet", () => {
+    importBackup(backupOf({ steam_appid: 999 }));
+    expect(linkedTo()).toBeNull();
   });
 });
 

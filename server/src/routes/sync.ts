@@ -27,13 +27,30 @@ import { igdbConfigured } from "../sources/igdb.js";
 
 export const syncRouter = Router();
 
+/**
+ * Steam syncs run one at a time, from fetch to write. Each reads lifetime
+ * counters and then awaits a second request before saving them, so two
+ * overlapping syncs (a double click, two tabs) could save an older snapshot
+ * after a newer one. Activity history measures each counter from the last
+ * one saved (lib/activity.ts), and 130 → 100 → 130 would count the same half
+ * hour twice. A sync that arrives while one is running waits its turn, then
+ * fetches afresh.
+ */
+let steamQueue: Promise<unknown> = Promise.resolve();
+
+async function syncSteam() {
+  const games = await fetchOwnedGames();
+  // Private play history or a timeout should never block an ownership sync.
+  const recent = await fetchRecentlyPlayed().catch(() => []);
+  return { source: "steam", fetched: games.length, ...upsertSteamGames(games, new Set(recent)) };
+}
+
 syncRouter.post("/sync/steam", async (_req, res) => {
+  const run = steamQueue.then(syncSteam);
+  // A failed sync mustn't stop the next one from running.
+  steamQueue = run.catch(() => undefined);
   try {
-    const games = await fetchOwnedGames();
-    // Private play history or a timeout should never block an ownership sync.
-    const recent = await fetchRecentlyPlayed().catch(() => []);
-    const result = upsertSteamGames(games, new Set(recent));
-    res.json({ source: "steam", fetched: games.length, ...result });
+    res.json(await run);
   } catch (err) {
     res.status(502).json({ error: err instanceof Error ? err.message : String(err) });
   }

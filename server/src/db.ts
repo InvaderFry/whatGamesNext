@@ -261,7 +261,8 @@ function migrate(db: Database.Database) {
     -- copy the game's title and platform and have no foreign key: a shelf
     -- removal deletes the game, and its history should outlive it. \`key\` is
     -- random and stable, so restoring one backup twice adds nothing the
-    -- second time.
+    -- second time. The store and IGDB ids are what a restore finds the game
+    -- by: two games can share a title (DOOM 1993 and 2016 on Steam).
     CREATE TABLE IF NOT EXISTS activity (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       key TEXT NOT NULL UNIQUE,
@@ -269,6 +270,9 @@ function migrate(db: Database.Database) {
       title TEXT NOT NULL,
       normalized_title TEXT NOT NULL,
       platform TEXT NOT NULL,
+      steam_appid INTEGER,
+      epic_app_name TEXT,
+      igdb_id INTEGER,
       kind TEXT NOT NULL CHECK (kind IN ('playtime','status','progress')),
       source TEXT NOT NULL CHECK (source IN ('sync','manual')),
       observed_at TEXT NOT NULL,

@@ -742,7 +742,7 @@ describe("restore", () => {
   });
 
   it("counts the activity entries a backup would add, and says it added them", async () => {
-    previewRestore.mockResolvedValue(preview(0, { activity: { add: [{}, {}], drop: [] } }));
+    previewRestore.mockResolvedValue(preview(0, { activity: { add: 2, drop: 0 } }));
     restoreBackup.mockResolvedValue({
       restored: 0,
       unchanged: 0,

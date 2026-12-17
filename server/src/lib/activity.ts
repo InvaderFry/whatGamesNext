@@ -35,6 +35,10 @@ export interface ActivityEntry {
   title: string;
   normalized_title: string;
   platform: Platform;
+  /** The game's ids when recorded, so a restore can tell same-titled games apart. */
+  steam_appid: number | null;
+  epic_app_name: string | null;
+  igdb_id: number | null;
   kind: ActivityKind;
   source: ActivitySource;
   observed_at: string;
@@ -52,6 +56,9 @@ export const ACTIVITY_COLUMNS = [
   "title",
   "normalized_title",
   "platform",
+  "steam_appid",
+  "epic_app_name",
+  "igdb_id",
   "kind",
   "source",
   "observed_at",
@@ -61,20 +68,33 @@ export const ACTIVITY_COLUMNS = [
   "finished_at",
 ] as const;
 
-type GameRef = Pick<GameRow, "id" | "title" | "normalized_title" | "platform" | "ownership">;
+type GameRef = Pick<
+  GameRow,
+  | "id"
+  | "title"
+  | "normalized_title"
+  | "platform"
+  | "ownership"
+  | "steam_appid"
+  | "epic_app_name"
+  | "igdb_id"
+>;
+
+/** The parts of an entry copied from its game rather than describing the change. */
+type Copied =
+  "key" | "title" | "normalized_title" | "platform" | "steam_appid" | "epic_app_name" | "igdb_id";
 
 const recorded = (game: GameRef) => game.ownership !== "borrowable";
 
-function insert(
-  game: GameRef,
-  entry: Omit<ActivityEntry, "key" | "title" | "normalized_title" | "platform">,
-) {
+function insert(game: GameRef, entry: Omit<ActivityEntry, Copied>) {
   getDb()
     .prepare(
-      `INSERT INTO activity (key, game_id, title, normalized_title, platform, kind, source,
-         observed_at, minutes, from_value, to_value, finished_at)
-       VALUES (@key, @game_id, @title, @normalized_title, @platform, @kind, @source,
-         @observed_at, @minutes, @from_value, @to_value, @finished_at)`,
+      `INSERT INTO activity (key, game_id, title, normalized_title, platform, steam_appid,
+         epic_app_name, igdb_id, kind, source, observed_at, minutes, from_value, to_value,
+         finished_at)
+       VALUES (@key, @game_id, @title, @normalized_title, @platform, @steam_appid,
+         @epic_app_name, @igdb_id, @kind, @source, @observed_at, @minutes, @from_value,
+         @to_value, @finished_at)`,
     )
     .run({
       ...entry,
@@ -83,13 +103,19 @@ function insert(
       title: game.title,
       normalized_title: game.normalized_title,
       platform: game.platform,
+      steam_appid: game.steam_appid ?? null,
+      epic_app_name: game.epic_app_name ?? null,
+      igdb_id: game.igdb_id ?? null,
     });
 }
 
 /** A game's row as the recorders need it. */
 export function gameRef(id: number): GameRef {
   return getDb()
-    .prepare("SELECT id, title, normalized_title, platform, ownership FROM games WHERE id = ?")
+    .prepare(
+      `SELECT id, title, normalized_title, platform, ownership, steam_appid, epic_app_name,
+         igdb_id FROM games WHERE id = ?`,
+    )
     .get(id) as GameRef;
 }
 
