@@ -632,6 +632,13 @@ match lists.
   owned game that could be played (shelf discs still need their own labels, since they only reach
   the local list), and only the fields the lists use: 296 KB for 1,500 games, down from 2.2 MB
   with full rows. `TogetherCandidate` in `api.ts` is that shape.
+- **Second review of #36:** a game you corrected to single-player (play modes corrected to none,
+  stored as `[]`) was sent like an untagged one, and a friend's _Online Co-op_ put it in the online
+  list. The route now leaves those out and flags any other play-mode correction
+  (`play_modes_corrected`), and the browser doesn't add a friend's labels to a corrected game.
+  Left as it was: the Friends page's Confirmed matches filters (session 14) still merge both files'
+  labels, correction or not. Your export carries the corrected list but not the fact that it's a
+  correction, so fixing that means a new Friends file field.
 
 For session 16: nothing here touches history. The together route reuses Play next's ranking, so
 any change to `score.ts` shows here too.

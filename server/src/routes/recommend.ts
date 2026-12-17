@@ -197,14 +197,20 @@ recommendRouter.get("/recommend", (req, res) => {
  *   Shelf discs only ever reach the local list, through their own labels, so
  *   only labelled ones are sent; borrowable ones included, for the local list
  *   to offer as "borrow first".
+ * - **Your play-mode correction wins.** One corrected to none says
+ *   single-player outright, unlike a game with no labels yet, so it stays out
+ *   (lib/overrides.ts stores that as an empty list). Any other correction is
+ *   flagged, so the browser doesn't add the friend's labels to it.
  *
  * Play together has no mood of its own, so the reasons don't say "plays with
  * friends" on every line; being on the list already says that.
  */
 recommendRouter.get("/recommend/together", (_req, res) => {
-  const games = listGames({ availability: "all" }).filter(
-    (g) => g.ownership === "owned" || gamePlayModes(g).length > 0,
-  );
+  const games = listGames({ availability: "all" }).filter((g) => {
+    const modes = gamePlayModes(g);
+    if (g.play_modes_override != null && !modes.length) return false;
+    return g.ownership === "owned" || modes.length > 0;
+  });
   // Taste and familiarity come from the whole library, as on /recommend.
   const everything = listGames({ includeHidden: true });
   const scored = recommend(games, "play-next", {
@@ -228,6 +234,7 @@ recommendRouter.get("/recommend/together", (_req, res) => {
         epic_app_name: g.epic_app_name,
         ownership: g.ownership,
         play_modes: gamePlayModes(g),
+        play_modes_corrected: g.play_modes_override != null,
       },
     })),
   });

@@ -5,10 +5,13 @@ import { makeGame } from "./test-utils";
 import { playTogether } from "./together";
 
 let nextId = 1;
-const rec = (overrides: Partial<Game>): TogetherCandidate => ({
+const rec = (overrides: Partial<Game>, play_modes_corrected = false): TogetherCandidate => ({
   score: 0.5,
   reason: "well reviewed",
-  game: makeGame({ id: nextId++, steam_appid: null, play_modes: ["Online Co-op"], ...overrides }),
+  game: {
+    ...makeGame({ id: nextId++, steam_appid: null, play_modes: ["Online Co-op"], ...overrides }),
+    play_modes_corrected,
+  },
 });
 /** How a candidate appears in your own Friends export. */
 const shared = (g: TogetherCandidate["game"], overrides: Partial<SharedGame> = {}): SharedGame => ({
@@ -130,6 +133,19 @@ describe("playTogether", () => {
     );
     expect(titles(online)).toEqual(["Sure"]);
     expect(online[0].tags).toEqual(["Online Co-op"]);
+  });
+
+  it("keeps your corrected play modes rather than adding the friend's", () => {
+    const corrected = rec(
+      { title: "Couch only", steam_appid: 7, play_modes: ["Local Co-Op"] },
+      true,
+    );
+    const { online, local } = lists(
+      [corrected],
+      [friendGame("Couch only", { steam_appid: 7, tags: ["Online Co-op"] })],
+    );
+    expect(online).toEqual([]);
+    expect(titles(local)).toEqual(["Couch only"]);
   });
 
   it("never offers a shelf disc online, even when the friend has a game of that title", () => {

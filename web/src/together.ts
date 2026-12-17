@@ -58,8 +58,12 @@ export function playTogether(
     const match = pairs.get(identity(g));
     if (!match) continue;
     const { pair, tentative } = match;
-    // A title resemblance isn't evidence enough to borrow the other copy's labels.
-    const tags = tentative ? g.play_modes : playModes([...g.play_modes, ...pair.friend.tags]);
+    // A title resemblance isn't evidence enough to borrow the other copy's
+    // labels, and your own correction of this game's play modes outranks them.
+    const tags =
+      tentative || g.play_modes_corrected
+        ? g.play_modes
+        : playModes([...g.play_modes, ...pair.friend.tags]);
     if (tags.some(isOnline)) online.push({ rec, tags, friend: pair.friend, tentative });
   }
   return { online, local };

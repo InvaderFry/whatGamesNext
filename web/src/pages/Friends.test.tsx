@@ -155,7 +155,7 @@ describe("Play together", () => {
   ].map((g, i) => ({
     score: 0.9 - i / 10,
     reason: `reason ${i}`,
-    game: makeGame({ id: i + 1, ...(g as Partial<Game>) }),
+    game: { ...makeGame({ id: i + 1, ...(g as Partial<Game>) }), play_modes_corrected: false },
   }));
   const own = library([
     { title: "Portal 2", store: "steam", steam_appid: 620, tags: ["Online Co-op"] },

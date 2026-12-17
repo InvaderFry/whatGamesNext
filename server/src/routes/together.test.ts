@@ -68,6 +68,23 @@ describe("GET /api/recommend/together", () => {
     expect(titles(await together()).sort()).toEqual(["Solo", "Untagged"]);
   });
 
+  it("leaves out a game you corrected to single-player, and flags other corrections", async () => {
+    seed({ title: "Marked solo", tags: ["Online Co-op"] });
+    seed({ title: "Marked couch", tags: ["Online Co-op"] });
+    seed({ title: "Untouched", tags: [] });
+    const correct = getDb().prepare("UPDATE games SET play_modes_override = ? WHERE title = ?");
+    correct.run("[]", "Marked solo");
+    correct.run(JSON.stringify(["Local Co-Op"]), "Marked couch");
+    const body = await together();
+    const flags = Object.fromEntries(
+      body.results.map((r: { game: { title: string; play_modes_corrected: boolean } }) => [
+        r.game.title,
+        r.game.play_modes_corrected,
+      ]),
+    );
+    expect(flags).toEqual({ "Marked couch": true, Untouched: false });
+  });
+
   it("leaves out unlabelled shelf discs, finished and hidden games", async () => {
     seed({ title: "Plain disc", ownership: "borrowable", tags: ["Platformer"] });
     seed({ title: "Done", status: "finished" });

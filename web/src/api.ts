@@ -268,7 +268,10 @@ export interface TogetherCandidate {
   game: Pick<
     Game,
     "id" | "title" | "store" | "steam_appid" | "epic_app_name" | "ownership" | "play_modes"
-  >;
+  > & {
+    /** You corrected its play modes, so a friend's labels don't add to them. */
+    play_modes_corrected: boolean;
+  };
 }
 
 /** A game folded into an entry you already had, matched on its title. */
