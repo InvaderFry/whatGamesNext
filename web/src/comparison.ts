@@ -2,7 +2,7 @@
 // stays in this tab, and only the fields used by the comparison survive parsing.
 import { splitCsvLine, splitCsvRecords } from "../../server/src/lib/import";
 import { normalizeTitle } from "../../server/src/lib/match";
-import { playModes } from "../../server/src/lib/playModes";
+import { coopWays, playModes, type CoopWay } from "../../server/src/lib/playModes";
 import { STORE_LABEL, type Game } from "./api";
 
 export interface SharedGame {
@@ -12,6 +12,8 @@ export interface SharedGame {
   epic_app_name: string | null;
   release_year: number | null;
   tags: string[];
+  /** Ways the game plays co-op that a label says outright; plain "Co-op" is neither. */
+  coop: CoopWay[];
 }
 
 function invalid(): never {
@@ -40,18 +42,30 @@ function readGame(raw: unknown): SharedGame {
     if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) invalid();
     return value;
   }
+  // An export from session 13 on carries its play modes, corrections
+  // included; older files and Friends files have only tags to read them from.
+  const tags =
+    row.play_modes != null
+      ? playModes(labels(row.play_modes))
+      : playModes([...labels(row.tags), ...labels(row.genres)]);
+  // Version 2 Friends files (server/src/routes/libraryExport.ts) carry the
+  // sender's split, so a reader with an older or newer label list agrees with
+  // it. Older files and library exports have it read from their labels.
+  let coop = coopWays(tags);
+  if (row.coop != null) {
+    const ways = labels(row.coop);
+    if (ways.some((w) => w !== "online" && w !== "local")) invalid();
+    // The sender's split, plus anything this app reads in the labels that theirs didn't.
+    coop = (["online", "local"] as const).filter((w) => ways.includes(w) || coop.includes(w));
+  }
   return {
     title,
     store: store as Game["store"],
     steam_appid: steam ?? null,
     epic_app_name: epic ?? null,
     release_year: year ?? null,
-    // An export from session 13 on carries its play modes, corrections
-    // included; older files and Friends files have only tags to read them from.
-    tags:
-      row.play_modes != null
-        ? playModes(labels(row.play_modes))
-        : playModes([...labels(row.tags), ...labels(row.genres)]),
+    tags,
+    coop,
   };
 }
 
@@ -114,36 +128,64 @@ export interface Pair {
   mine: SharedGame;
   friend: SharedGame;
 }
+
+/**
+ * A game of yours that looked like one in the friend's file but couldn't be
+ * matched safely. `candidates` are the friend's games it could have been.
+ * Games that are simply in one library and not the other never appear here.
+ */
+export interface Skipped {
+  mine: SharedGame;
+  reason: string;
+  candidates: SharedGame[];
+}
+
 const ids = (g: SharedGame) => [
   ...(g.steam_appid ? ["s:" + g.steam_appid] : []),
   ...(g.epic_app_name ? ["e:" + g.epic_app_name] : []),
 ];
 const titleKey = (g: SharedGame) => "t:" + normalizeTitle(g.title);
 function index(games: SharedGame[]) {
-  // Null marks a duplicate. Never pick whichever version happened to appear first.
-  const map = new Map<string, SharedGame | null>();
+  // Every game under each of its keys. More than one under a key marks a
+  // duplicate: never pick whichever version happened to appear first.
+  const map = new Map<string, SharedGame[]>();
   for (const game of games) {
-    for (const key of [...ids(game), titleKey(game)]) map.set(key, map.has(key) ? null : game);
+    for (const key of [...ids(game), titleKey(game)]) map.set(key, [...(map.get(key) ?? []), game]);
   }
   return map;
 }
+type Index = ReturnType<typeof index>;
+const only = (found: SharedGame[] | undefined) =>
+  !found ? undefined : found.length === 1 ? found[0] : null;
 
 /**
- * A game claims an ID that another game in its own file also claims. Either
- * file can be hand-edited or come from a buggy export, and then neither game
- * is trustworthy: not by that ID, not by another ID, and not by title.
+ * Another game in its own file claims one of this game's IDs. Either file can
+ * be hand-edited or come from a buggy export, and then neither game is
+ * trustworthy: not by that ID, not by another ID, and not by title.
  */
-const sharesId = (game: SharedGame, own: ReturnType<typeof index>) =>
-  ids(game).some((k) => own.get(k) === null);
+const sharedId = (game: SharedGame, own: Index) =>
+  ids(game).find((k) => (own.get(k)?.length ?? 0) > 1);
 
-function byId(game: SharedGame, other: ReturnType<typeof index>) {
-  const found = new Set(
-    ids(game)
-      .map((k) => other.get(k))
-      .filter((g) => g !== undefined),
-  );
-  if (!found.size) return undefined;
-  return found.size === 1 ? [...found][0] : null;
+/** The distinct games another file has under this game's IDs. */
+function byIdAll(game: SharedGame, other: Index) {
+  return [...new Set(ids(game).flatMap((k) => other.get(k) ?? []))];
+}
+function byId(game: SharedGame, other: Index) {
+  const found = byIdAll(game, other);
+  if (!found.length) return undefined;
+  return found.length === 1 ? found[0] : null;
+}
+
+const idLabel = (key: string) =>
+  key.startsWith("s:") ? `Steam app ${key.slice(2)}` : `Epic ID ${key.slice(2)}`;
+
+/** Store IDs both games carry and disagree on, as a sentence; empty when they agree. */
+function idConflict(a: SharedGame, b: SharedGame) {
+  if (a.steam_appid && b.steam_appid && a.steam_appid !== b.steam_appid)
+    return `Steam app ${a.steam_appid} here, ${b.steam_appid} in your friend’s file`;
+  if (a.epic_app_name && b.epic_app_name && a.epic_app_name !== b.epic_app_name)
+    return `Epic ID ${a.epic_app_name} here, ${b.epic_app_name} in your friend’s file`;
+  return "";
 }
 
 export function compareLibraries(mine: SharedGame[], theirs: SharedGame[]) {
@@ -151,33 +193,75 @@ export function compareLibraries(mine: SharedGame[], theirs: SharedGame[]) {
     friends = index(theirs);
   const confirmed: Pair[] = [],
     possible: Pair[] = [];
-  let skipped = 0;
+  const skipped: Skipped[] = [];
+  const skip = (game: SharedGame, reason: string, candidates: SharedGame[]) =>
+    skipped.push({ mine: game, reason, candidates });
   for (const game of mine) {
-    const exact = byId(game, friends);
     const key = titleKey(game);
-    const friend = exact === undefined ? friends.get(key) : exact;
-    if (friend === undefined) continue;
+    const viaIds = byIdAll(game, friends);
+    const viaTitle = friends.get(key) ?? [];
+    if (!viaIds.length && !viaTitle.length) continue;
+    const exact = byId(game, friends);
+    if (exact === null) {
+      skip(game, "Its store IDs point to more than one game in your friend’s file.", viaIds);
+      continue;
+    }
+    if (exact === undefined && viaTitle.length > 1) {
+      skip(game, "Your friend has more than one game with this title.", viaTitle);
+      continue;
+    }
+    const friend = (exact ?? viaTitle[0])!;
     // Both directions must agree, including when a dual-store row points to two games.
-    if (
-      !friend ||
-      sharesId(game, own) ||
-      sharesId(friend, friends) ||
-      (game.steam_appid && friend.steam_appid && game.steam_appid !== friend.steam_appid) ||
-      (game.epic_app_name && friend.epic_app_name && game.epic_app_name !== friend.epic_app_name)
-    ) {
-      skipped++;
+    const mineShared = sharedId(game, own);
+    if (mineShared) {
+      skip(game, `Another game in your library also has ${idLabel(mineShared)}.`, [friend]);
+      continue;
+    }
+    const theirsShared = sharedId(friend, friends);
+    if (theirsShared) {
+      skip(
+        game,
+        `Another game in your friend’s file also has ${idLabel(theirsShared)}.`,
+        friends.get(theirsShared)!,
+      );
+      continue;
+    }
+    const conflict = idConflict(game, friend);
+    if (conflict) {
+      skip(game, `Store IDs disagree: ${conflict}.`, [friend]);
       continue;
     }
     const reverse = byId(friend, own);
-    if (exact && reverse === game) confirmed.push({ mine: game, friend });
-    else if (
-      !exact &&
-      reverse === undefined &&
-      own.get(key) === game &&
-      !(game.release_year && friend.release_year && game.release_year !== friend.release_year)
+    if (exact) {
+      if (reverse === game) confirmed.push({ mine: game, friend });
+      // Their copy's other ID belongs to a different game of yours.
+      else
+        skip(game, "Your friend’s copy has a store ID that belongs to another of your games.", [
+          friend,
+        ]);
+      continue;
+    }
+    if (reverse !== undefined) {
+      skip(
+        game,
+        `Your friend’s game with this title matches ${
+          reverse ? `“${reverse.title}”` : "another of your games"
+        } by store ID.`,
+        [friend],
+      );
+    } else if (only(own.get(key)) !== game) {
+      skip(game, "You have more than one game with this title.", [friend]);
+    } else if (
+      game.release_year &&
+      friend.release_year &&
+      game.release_year !== friend.release_year
     ) {
-      possible.push({ mine: game, friend });
-    } else skipped++;
+      skip(
+        game,
+        `Release years differ: ${game.release_year} here, ${friend.release_year} in your friend’s file.`,
+        [friend],
+      );
+    } else possible.push({ mine: game, friend });
   }
   return { confirmed, possible, skipped };
 }

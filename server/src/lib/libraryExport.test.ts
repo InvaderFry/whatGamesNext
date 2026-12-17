@@ -258,6 +258,7 @@ it("shares visible game identity and play modes without personal fields, even wi
     .get("/api/library-export?format=json&comparison=1&notes=1&download=1")
     .expect(200);
   expect(response.body.kind).toBe("whatgamesnext-library");
+  expect(response.body.version).toBe(2);
   expect(response.body.games).toEqual([
     {
       title: "Portal 2",
@@ -266,6 +267,7 @@ it("shares visible game identity and play modes without personal fields, even wi
       epic_app_name: null,
       release_year: 2011,
       tags: ["Online Co-op"],
+      coop: ["online"],
     },
   ]);
   expect(response.headers["content-disposition"]).toContain("friends");

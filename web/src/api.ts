@@ -432,7 +432,16 @@ export type RestoreField =
 
 /** The moods the server knows (server/src/lib/mood.ts), with what the page calls them. */
 export type Mood =
-  "relaxing" | "story" | "challenging" | "mindless" | "explore" | "short" | "friends" | "different";
+  | "relaxing"
+  | "story"
+  | "challenging"
+  | "mindless"
+  | "explore"
+  | "short"
+  | "friends"
+  | "friends-online"
+  | "friends-local"
+  | "different";
 
 export const MOOD_LABELS: [Mood, string][] = [
   ["relaxing", "Relaxing"],
@@ -442,8 +451,23 @@ export const MOOD_LABELS: [Mood, string][] = [
   ["explore", "Explore a world"],
   ["short", "Short and satisfying"],
   ["friends", "Play with friends"],
+  ["friends-online", "Play with friends online"],
+  ["friends-local", "Play with friends on one screen"],
   ["different", "Something completely different"],
 ];
+
+/**
+ * Play with friends, narrowed to how. These are moods of their own on the
+ * server, so presets and the URL carry them like any other; the page shows
+ * them as a second row under Play with friends rather than three chips.
+ */
+export const FRIENDS_WAYS: [Mood, string][] = [
+  ["friends", "Any way"],
+  ["friends-online", "Online"],
+  ["friends-local", "On one screen"],
+];
+export const isFriendsMood = (mood: Mood | null) =>
+  !!mood && FRIENDS_WAYS.some(([k]) => k === mood);
 
 export type TimeMode = "play-for" | "finish-within" | "start-new";
 

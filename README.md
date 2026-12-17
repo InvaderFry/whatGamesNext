@@ -41,7 +41,9 @@ it back.
 A **mood** narrows any mode to games that fit how you feel. Pick one at a time: **Relaxing**,
 **Story-driven**, **Challenging**, **Mindless**, **Explore a world**, **Short and satisfying** (six
 hours or less left, rated 75+ or not rated yet), **Play with friends** or **Something completely
-different**. Moods read the genres, tags and difficulty estimate the app already has, so a game
+different**. Once Play with friends is on, a second row narrows it to **Online** or **On one
+screen**; each takes only games whose tags say so (Steam's _Online Co-op_ or _Shared/Split Screen
+Co-op_, for example), and a game tagged plain _Co-op_ stays under **Any way**. Moods read the genres, tags and difficulty estimate the app already has, so a game
 with no genres or tags yet can't be matched to one. Something completely different looks at what
 you actually play (games with two hours or more, or finished) and keeps games where most of the
 genres and tags are ones you've barely touched, the least familiar first.
@@ -269,8 +271,11 @@ overwrite your statuses or notes, and so is a file with columns a backup doesn't
 ### Play together
 
 Open **Friends** to search your visible games. **Multiplayer** includes co-op, competitive
-and local play. **Co-op only** looks for explicit cooperative tags. Games without tags still
-appear under **All games**. Check online and cross-platform support before planning a session.
+and local play. **Co-op** looks for explicit cooperative tags. **Online co-op** and **Local
+co-op** list only games whose tags say which, and a game tagged plain _Co-op_ appears under
+**Co-op** alone: the app never guesses online or local from the platform. You can correct a
+game's play modes from its **ⓘ Sources** panel. Games without tags still appear under **All
+games**. Check cross-platform support before planning a session.
 
 1. Choose **Save Friends JSON** in Friends or Settings. This file includes visible game titles,
    stores, game IDs, release years and play modes. It omits notes, ratings, status and playtime.
@@ -279,7 +284,8 @@ appear under **All games**. Check online and cross-platform support before plann
    is 20 MB. Keep backups private.
 3. **Confirmed matches** share a Steam or Epic ID. **Possible matches** have a unique matching
    title after normalization and need an edition check. The comparison skips ambiguous matches
-   and conflicting store IDs. A title alone cannot resolve conflicting release years.
+   and conflicting store IDs. A title alone cannot resolve conflicting release years. Open
+   **Skipped** to see why each one was skipped, with your friend's games it could have been.
 
 The browser reads the file locally. **Clear comparison** or leave Friends to discard it.
 Your library stays unchanged. Play links use only your own Steam game IDs.

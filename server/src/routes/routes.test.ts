@@ -667,6 +667,22 @@ describe("GET /api/recommend?mood=", () => {
     }
   });
 
+  it("splits Play with friends into online and one screen, from what the labels say", async () => {
+    seed([
+      { title: "Split Only", metacritic: 90, hltb_main: 10, tags: ["Split Screen"] },
+      { title: "Online Only", metacritic: 85, hltb_main: 10, tags: ["Online Co-op"] },
+      { title: "Plain Co-op", metacritic: 80, hltb_main: 10, tags: ["Co-op"] },
+    ]);
+    const online = await request(app).get("/api/recommend?mode=play-next&mood=friends-online");
+    expect(titles(online)).toEqual(["Online Only"]);
+    expect(online.body.results[0].reason).toMatch(/plays online with friends$/);
+    const local = await request(app).get("/api/recommend?mode=play-next&mood=friends-local");
+    expect(titles(local)).toEqual(["Split Only"]);
+    expect(local.body.results[0].reason).toMatch(/plays with friends on one screen$/);
+    const any = await request(app).get("/api/recommend?mode=play-next&mood=friends");
+    expect(titles(any)).toEqual(["Split Only", "Online Only", "Plain Co-op"]);
+  });
+
   it("ranks Something completely different by how unfamiliar a game is, from your playtime", async () => {
     seed([
       // What you play: RPGs. Finished games count even though they're never offered.

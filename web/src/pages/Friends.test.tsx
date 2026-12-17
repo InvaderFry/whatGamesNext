@@ -24,7 +24,7 @@ it("filters the local library, compares privately, separates possible matches an
   render(<Friends />);
   expect(await screen.findByText("Arena")).toBeInTheDocument();
   expect(screen.queryByText("Solo")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Co-op only" }));
+  await user.click(screen.getByRole("button", { name: "Co-op" }));
   expect(screen.queryByText("Arena")).toBeNull();
   expect(screen.getByText("Portal 2")).toBeInTheDocument();
   await user.upload(
@@ -63,17 +63,55 @@ it("keeps the filter someone picked when a friend's file loads or is cleared", a
   const user = userEvent.setup();
   render(<Friends />);
   await screen.findByText("Arena");
-  await user.click(screen.getByRole("button", { name: "Co-op only" }));
+  await user.click(screen.getByRole("button", { name: "Co-op" }));
   await user.upload(screen.getByLabelText("Compare a friend’s file"), file(library(games)));
   expect(await screen.findByText(/Confirmed matches/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Co-op only" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  expect(screen.getByRole("button", { name: "Co-op" })).toHaveAttribute("aria-pressed", "true");
   expect(screen.queryByText("Arena")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Clear comparison" }));
-  expect(screen.getByRole("button", { name: "Co-op only" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
+  expect(screen.getByRole("button", { name: "Co-op" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("lists only labelled games under Online and Local co-op, and plain Co-op under Co-op", async () => {
+  vi.spyOn(api, "friendsLibrary").mockResolvedValue(
+    library([
+      { title: "Online", store: "steam", tags: ["Online Co-op"] },
+      { title: "Couch", store: "steam", tags: ["Shared/Split Screen Co-op"] },
+      { title: "Split only", store: "steam", tags: ["Split Screen"] },
+      { title: "Plain", store: "steam", tags: ["Co-op"] },
+    ]),
   );
+  const user = userEvent.setup();
+  render(<Friends />);
+  await screen.findByText("Plain");
+  const listed = () =>
+    screen.queryAllByRole("listitem").map((li) => li.querySelector("strong")!.textContent);
+  await user.click(screen.getByRole("button", { name: "Online co-op" }));
+  expect(listed()).toEqual(["Online"]);
+  await user.click(screen.getByRole("button", { name: "Local co-op" }));
+  expect(listed()).toEqual(["Couch"]);
+  await user.click(screen.getByRole("button", { name: "Co-op" }));
+  expect(listed()).toEqual(["Online", "Couch", "Plain"]);
+});
+
+it("explains each skipped match, with the friend's candidates", async () => {
+  vi.spyOn(api, "friendsLibrary").mockResolvedValue(
+    library([{ title: "Doom", store: "steam", tags: [] }]),
+  );
+  const user = userEvent.setup();
+  render(<Friends />);
+  await user.upload(
+    await screen.findByLabelText("Compare a friend’s file"),
+    file(
+      library([
+        { title: "Doom", store: "steam", steam_appid: 2280, release_year: 1993 },
+        { title: "DOOM", store: "steam", steam_appid: 379720, release_year: 2016 },
+      ]),
+    ),
+  );
+  expect(await screen.findByText(/1 ambiguous or conflicting/)).toBeInTheDocument();
+  await user.click(screen.getByText("Skipped"));
+  expect(screen.getByText("Your friend has more than one game with this title.")).toBeVisible();
+  expect(screen.getByText("Friend’s: Doom · Steam · 1993 · Steam app 2280")).toBeVisible();
+  expect(screen.getByText("Friend’s: DOOM · Steam · 2016 · Steam app 379720")).toBeVisible();
 });

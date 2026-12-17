@@ -5,7 +5,7 @@ whole codebase; the items already built are listed at the bottom for context.
 
 **Active plan:** [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md) sets the
 order of current work; this file stays the long-term reference.
-**Suite:** 879 tests — 656 server, 223 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
+**Suite:** 895 tests — 664 server, 231 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
 `npm run format:check`; all four should stay green.
 
 ---
@@ -185,7 +185,8 @@ For context on what's been touched, and so nothing gets built twice.
 | S10   | Health check: ownership rules per view pinned in tests, docs fixed                    | PR #31               |
 | S11   | Activity history: playtime, status and progress recorded per sync, in JSON backups    | PR #32               |
 | S12   | Metadata sources: each value's source, age and match, and refresh one game            | PR #33               |
-| S13   | Corrections that stick: lengths, date, genres, tags and play modes, in backups        | session 13 branch    |
+| S13   | Corrections that stick: lengths, date, genres, tags and play modes, in backups        | PR #34               |
+| S14   | Online vs local co-op: Friends filters, Play with friends ways, skipped-match reasons | session 14 branch    |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 

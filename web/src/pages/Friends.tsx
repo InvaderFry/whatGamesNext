@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, STORE_LABEL } from "../api";
-import { compareLibraries, parseLibrary, type SharedGame } from "../comparison";
+import { compareLibraries, parseLibrary, type SharedGame, type Skipped } from "../comparison";
 import { isCoop, playModes } from "../../../server/src/lib/playModes";
 
-type Mode = "all" | "multi" | "coop";
+type Mode = "all" | "multi" | "coop" | "online" | "local";
+// Online and Local co-op only list games whose labels say so (playModes.ts);
+// one tagged plain "Co-op" stays under Co-op rather than being guessed into one.
 const modes: [Mode, string][] = [
   ["all", "All games"],
   ["multi", "Multiplayer"],
-  ["coop", "Co-op only"],
+  ["coop", "Co-op"],
+  ["online", "Online co-op"],
+  ["local", "Local co-op"],
 ];
 type Row = { mine: SharedGame; friend?: SharedGame };
 
@@ -31,10 +35,14 @@ function Results({
       friend,
       // A title resemblance isn't enough evidence to borrow the other game's tags.
       tags: friend && !possible ? playModes([...mine.tags, ...friend.tags]) : mine.tags,
+      coop: friend && !possible ? [...new Set([...mine.coop, ...friend.coop])] : mine.coop,
     }))
     .filter(
-      ({ mine, friend, tags }) =>
-        (mode === "all" || (mode === "coop" ? tags.some(isCoop) : tags.length > 0)) &&
+      ({ mine, friend, tags, coop }) =>
+        (mode === "all" ||
+          (mode === "multi" && tags.length > 0) ||
+          (mode === "coop" && tags.some(isCoop)) ||
+          ((mode === "online" || mode === "local") && coop.includes(mode))) &&
         [mine, friend].some((g) => g?.title.toLowerCase().includes(query.trim().toLowerCase())),
     );
   if (!rows.length) return null;
@@ -95,6 +103,45 @@ function Results({
         </button>
       )}
     </section>
+  );
+}
+
+const describe = (g: SharedGame) =>
+  [
+    g.title,
+    STORE_LABEL[g.store],
+    g.release_year,
+    g.steam_appid && `Steam app ${g.steam_appid}`,
+    g.epic_app_name && `Epic ID ${g.epic_app_name}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+/**
+ * Why each near-miss wasn't matched, so a missing shared game can be traced
+ * to a duplicate or a wrong ID rather than looking like a bug. Folded away:
+ * it's for checking, not for picking what to play, and filters don't apply.
+ */
+function SkippedList({ rows }: { rows: Skipped[] }) {
+  if (!rows.length) return null;
+  return (
+    <details className="friends-skipped">
+      <summary>
+        Skipped <small>{rows.length}</small>
+      </summary>
+      <ul>
+        {rows.map(({ mine, reason, candidates }, i) => (
+          <li key={i}>
+            <strong>{mine.title}</strong>
+            <p>{reason}</p>
+            <small>Your copy: {describe(mine)}</small>
+            {candidates.map((c, j) => (
+              <small key={j}>Friend’s: {describe(c)}</small>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -232,14 +279,14 @@ export default function Friends() {
         />
       </div>
       <p>
-        Multiplayer includes co-op. Tags can be incomplete and don’t guarantee online or
-        cross-platform play.
+        Multiplayer includes co-op. Online and Local co-op list only games whose tags say so; plain
+        Co-op can be either. Tags can be incomplete and don’t guarantee cross-platform play.
       </p>
       {matches ? (
         <>
           <p role="status">
             {matches.confirmed.length} shared by store ID · {matches.possible.length} to check by
-            title · {matches.skipped} ambiguous or conflicting results skipped
+            title · {matches.skipped.length} ambiguous or conflicting results skipped
           </p>
           {!matches.confirmed.length && !matches.possible.length && (
             <p>No shared games found in this export.</p>
@@ -252,6 +299,7 @@ export default function Friends() {
             mode={mode}
             query={query}
           />
+          <SkippedList rows={matches.skipped} />
         </>
       ) : mine.length ? (
         <Results

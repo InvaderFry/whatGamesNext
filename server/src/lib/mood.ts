@@ -1,4 +1,5 @@
 import { gamePlayModes } from "./overrides.js";
+import { isLocal, isOnline } from "./playModes.js";
 import type { GameRow } from "../db.js";
 import { fitsWithin, isDipFriendly, remainingHours } from "./time.js";
 
@@ -12,7 +13,16 @@ import { fitsWithin, isDipFriendly, remainingHours } from "./time.js";
  * difficulty estimate, length — rather than inventing a per-game mood field.
  */
 export type Mood =
-  "relaxing" | "story" | "challenging" | "mindless" | "explore" | "short" | "friends" | "different";
+  | "relaxing"
+  | "story"
+  | "challenging"
+  | "mindless"
+  | "explore"
+  | "short"
+  | "friends"
+  | "friends-online"
+  | "friends-local"
+  | "different";
 
 export const MOODS: Mood[] = [
   "relaxing",
@@ -22,6 +32,8 @@ export const MOODS: Mood[] = [
   "explore",
   "short",
   "friends",
+  "friends-online",
+  "friends-local",
   "different",
 ];
 
@@ -34,6 +46,8 @@ export const MOOD_PHRASES: Record<Mood, string> = {
   explore: "a world to explore",
   short: "short and satisfying",
   friends: "plays with friends",
+  "friends-online": "plays online with friends",
+  "friends-local": "plays with friends on one screen",
   different: "unlike what you usually play",
 };
 
@@ -195,7 +209,11 @@ export function fitsMood(g: GameRow, mood: Mood, ctx: MoodContext): boolean {
   }
   // Before the guard below: a play-mode correction is enough to judge by,
   // even on a game with no genres or tags at all.
+  // Online and On one screen are Play with friends narrowed to what a label
+  // says outright (playModes.ts); plain "Co-op" or "Multiplayer" fits neither.
   if (mood === "friends") return gamePlayModes(g).length > 0;
+  if (mood === "friends-online") return gamePlayModes(g).some(isOnline);
+  if (mood === "friends-local") return gamePlayModes(g).some(isLocal);
   const keys = keysOf(g);
   if (!keys.length) return false;
   const has = (words: Set<string>) => keys.some((k) => words.has(k));
