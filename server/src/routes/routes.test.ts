@@ -5,6 +5,7 @@ import { setDbForTests, getDb } from "../db.js";
 import { createApp } from "../app.js";
 import type { PresetConfig } from "../lib/presets.js";
 import { useTempDataDir } from "../test-data-dir.js";
+import { RESTORE_LIMIT_MB } from "../lib/backup.js";
 
 // Restores write recovery files; keep them out of the real data/ however
 // Vitest was started.
@@ -1684,10 +1685,43 @@ describe("backup and restore", () => {
     const res = await request(app)
       .post("/api/import")
       .set("Content-Type", "application/json")
-      .send(JSON.stringify({ text: "x".repeat(11 * 1024 * 1024) }));
+      .send(JSON.stringify({ text: "x".repeat((RESTORE_LIMIT_MB + 1) * 1024 * 1024) }));
 
     expect(res.status).toBe(413);
-    expect(res.body.error).toMatch(/too large/);
+    expect(res.body.error).toMatch(new RegExp(`too large.*${RESTORE_LIMIT_MB} MB`));
+  });
+
+  it("restores a backup whose activity history is past the old 10 MB limit, once", async () => {
+    // A history this long is decades of daily syncs; the point is that the
+    // app never writes a backup it can't take back (RESTORE_LIMIT_MB).
+    seed([{ title: "Hades" }]);
+    const insert = getDb().prepare(
+      `INSERT INTO activity (key, title, normalized_title, platform, kind, source, observed_at,
+         minutes)
+       VALUES (?, 'Hades', 'hades', 'pc', 'playtime', 'sync', '2026-12-01T10:00:00.000Z', 30)`,
+    );
+    getDb().transaction(() => {
+      for (let i = 0; i < 30_000; i++) insert.run(`key-${i}`);
+    })();
+    const text = (await request(app).get("/api/export")).text;
+    const body = JSON.stringify({ text });
+    expect(body.length).toBeGreaterThan(10 * 1024 * 1024);
+
+    getDb().exec("DELETE FROM activity");
+    const preview = await request(app)
+      .post("/api/import/preview")
+      .set("Content-Type", "application/json")
+      .send(body);
+    expect(preview.status).toBe(200);
+    // Counts, not the entries: the preview mustn't send the file back.
+    expect(preview.body.activity).toEqual({ add: 30_000, drop: 0 });
+    expect(JSON.stringify(preview.body).length).toBeLessThan(10_000);
+
+    const post = () =>
+      request(app).post("/api/import").set("Content-Type", "application/json").send(body);
+    expect((await post()).body.activity).toBe(30_000);
+    expect((await post()).body.activity).toBe(0);
+    expect(getDb().prepare("SELECT COUNT(*) AS n FROM activity").get()).toEqual({ n: 30_000 });
   });
 
   it("refuses a friend's library export instead of putting their notes over yours", async () => {

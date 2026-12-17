@@ -12,6 +12,7 @@ import {
   type Store,
 } from "../db.js";
 import { env } from "../env.js";
+import { listActivity, type ActivityEntry } from "./activity.js";
 import { LIBRARY_KIND } from "./libraryExport.js";
 import { findExistingGame } from "./library.js";
 import { normalizeTitle } from "./match.js";
@@ -42,14 +43,26 @@ import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
  * you took off the shelf (`shelfRemoved`, JSON only, like presets). Version 6 adds
  * `was_borrowed`, which keeps a disc you once borrowed safe from an IGDB refresh.
  * Version 7 adds `shelf_kept`: an unrated disc you picked by hand to keep on
- * the shelf. Presets are JSON only:
+ * the shelf. Version 8 adds `activity`, the history lib/activity.ts records,
+ * which no sync can rebuild. Presets, the removed list and activity are JSON
+ * only:
  * a CSV is one row per game, and has
  * nowhere to put them. Older files still restore (anything missing means
  * "leave alone"); this build refuses anything newer, so an older build refuses
  * a newer file by saying "update the app" rather than "a backup doesn't have a
  * column called…".
  */
-export const BACKUP_VERSION = 7;
+export const BACKUP_VERSION = 8;
+
+/**
+ * The largest restore request, in MB. It was 10 while a backup held only what
+ * you wrote, which a big library with long notes comes nowhere near. Activity
+ * history (version 8) grows for as long as the app is used: an entry is about
+ * 350 bytes in the file, and a heavy year of daily syncs is a few thousand
+ * entries, so 50 leaves decades of history restorable. A test round-trips a
+ * file past the old limit to keep export and restore in step.
+ */
+export const RESTORE_LIMIT_MB = 50;
 
 /**
  * What a file says it is. A backup and a library export both carry titles,
@@ -147,6 +160,11 @@ export interface Backup {
    * restore added, which undo takes out again. Absent in CSV and before version 5.
    */
   shelfRemoved?: RemovedEntry[];
+  /**
+   * In a backup, every activity entry. In a recovery file, the ones that
+   * restore added, which undo takes out again. Absent in CSV and before version 8.
+   */
+  activity?: ActivityEntry[];
 }
 
 export interface RestoreSummary {
@@ -167,6 +185,8 @@ export interface RestoreSummary {
   presetConflicts: string[];
   /** Games added to (or, on undo, taken out of) the removed-from-shelf list. */
   shelfRemoved: number;
+  /** Activity entries added (or, on undo, taken out). */
+  activity: number;
 }
 
 export interface Conflict {
@@ -259,6 +279,7 @@ export function exportBackup(): Backup {
          FROM shelf_removed ORDER BY id`,
       )
       .all() as RemovedEntry[],
+    activity: listActivity(),
   };
 }
 
@@ -387,6 +408,44 @@ function toRemovedEntries(raw: unknown): RemovedEntry[] | undefined {
       igdb_id: asNumber(e.igdb_id, "igdb_id", title),
       shelf_source: source,
       removed_at: asText(e.removed_at) ?? "",
+    };
+  });
+}
+
+const ACTIVITY_KINDS = ["playtime", "status", "progress"];
+const ACTIVITY_SOURCES = ["sync", "manual"];
+
+/** The activity history in a JSON file, checked like everything else in it. */
+function toActivityEntries(raw: unknown): ActivityEntry[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw)) fail("`activity` must be a list");
+  return raw.map((entry: unknown) => {
+    const e = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+    const title = asText(e.title) ?? fail("every activity entry needs a title");
+    const key = asText(e.key) ?? fail(`${title}: an activity entry needs a key`);
+    const platform = asText(e.platform) as Platform | null;
+    if (!platform || !PLATFORMS.includes(platform)) fail(`${title}: unknown activity platform`);
+    const kind = asText(e.kind) ?? "";
+    if (!ACTIVITY_KINDS.includes(kind)) fail(`${title}: unknown activity kind "${kind}"`);
+    const source = asText(e.source) ?? "";
+    if (!ACTIVITY_SOURCES.includes(source)) fail(`${title}: unknown activity source "${source}"`);
+    const observed = asText(e.observed_at);
+    if (!observed || Number.isNaN(Date.parse(observed))) fail(`${title}: activity needs a date`);
+    return {
+      key,
+      title,
+      normalized_title: asText(e.normalized_title) || normalizeTitle(title),
+      platform,
+      steam_appid: asNumber(e.steam_appid, "steam_appid", title),
+      epic_app_name: asText(e.epic_app_name),
+      igdb_id: asNumber(e.igdb_id, "igdb_id", title),
+      kind: kind as ActivityEntry["kind"],
+      source: source as ActivityEntry["source"],
+      observed_at: observed,
+      minutes: asNumber(e.minutes, "minutes", title),
+      from_value: asText(e.from_value),
+      to_value: asText(e.to_value),
+      finished_at: asText(e.finished_at),
     };
   });
 }
@@ -534,6 +593,7 @@ export function parseBackup(text: string): Backup {
         games: games.map((g) => toRecoveryGame(g as Record<string, unknown>)),
         presets: toBackupPresets(body.presets, RECOVERY_KIND),
         shelfRemoved: toRemovedEntries(body.shelfRemoved),
+        activity: toActivityEntries(body.activity),
       };
     }
     checkColumns([
@@ -546,6 +606,7 @@ export function parseBackup(text: string): Backup {
       games: games.map((g) => toBackupGame(g as Record<string, unknown>)),
       presets: toBackupPresets(body.presets, BACKUP_KIND),
       shelfRemoved: toRemovedEntries(body.shelfRemoved),
+      activity: toActivityEntries(body.activity),
     };
   }
 
@@ -602,6 +663,8 @@ export interface RestorePlan {
    * restore never deletes a shelf game: it only stops one coming back.
    */
   shelfRemoved: { add: RemovedEntry[]; drop: RemovedEntry[] };
+  /** Activity entries to add (a backup) or take out (an undo), matched on their key. */
+  activity: { add: ActivityEntry[]; drop: ActivityEntry[] };
 }
 
 /** Configs come out of `parsePresetConfig` with their keys in one order, so this is equality. */
@@ -659,6 +722,59 @@ function planShelfRemoved(backup: Backup): RestorePlan["shelfRemoved"] {
   for (const e of entries) {
     if (current.has(removedKey(e))) continue;
     current.add(removedKey(e));
+    add.push(e);
+  }
+  return { add, drop: [] };
+}
+
+/**
+ * Which game a restored activity entry belongs to, or null to keep it
+ * unlinked. A store or IGDB id decides when the entry has one; the title only
+ * when it has no store id and exactly one game on that console spells it that
+ * way.
+ * Two games can share a title (DOOM 1993 and DOOM 2016 on Steam), and history
+ * attached to the wrong one is worse than history attached to none: the entry
+ * keeps its title and console either way.
+ */
+function activityLinker(): (e: ActivityEntry) => number | null {
+  const db = getDb();
+  const byId = {
+    steam: db.prepare("SELECT id FROM games WHERE steam_appid = ? AND platform = ?"),
+    epic: db.prepare("SELECT id FROM games WHERE epic_app_name = ? AND platform = ?"),
+    igdb: db.prepare("SELECT id FROM games WHERE igdb_id = ? AND platform = ?"),
+  };
+  const byTitle = db.prepare("SELECT id FROM games WHERE normalized_title = ? AND platform = ?");
+  const only = (rows: unknown[]) => (rows.length === 1 ? (rows[0] as { id: number }).id : null);
+  return (e) => {
+    if (e.steam_appid != null) return only(byId.steam.all(e.steam_appid, e.platform));
+    if (e.epic_app_name) return only(byId.epic.all(e.epic_app_name, e.platform));
+    // An IGDB id comes from enrichment, which a fresh library may not have run
+    // yet, so not finding one falls back to the title; finding two doesn't.
+    if (e.igdb_id != null) {
+      const rows = byId.igdb.all(e.igdb_id, e.platform);
+      if (rows.length) return only(rows);
+    }
+    return only(byTitle.all(e.normalized_title, e.platform));
+  };
+}
+
+/**
+ * Activity follows the removed list: a backup adds the entries the library
+ * doesn't have, by key, so restoring the same file twice adds nothing the
+ * second time; an undo takes out what its restore added.
+ */
+function planActivity(backup: Backup): RestorePlan["activity"] {
+  const current = new Set(
+    (getDb().prepare("SELECT key FROM activity").all() as { key: string }[]).map((r) => r.key),
+  );
+  const entries = backup.activity ?? [];
+  if (backup.kind === RECOVERY_KIND) {
+    return { add: [], drop: entries.filter((e) => current.has(e.key)) };
+  }
+  const add: ActivityEntry[] = [];
+  for (const e of entries) {
+    if (current.has(e.key)) continue;
+    current.add(e.key);
     add.push(e);
   }
   return { add, drop: [] };
@@ -771,6 +887,7 @@ export function planRestore(backup: Backup): RestorePlan {
     conflicts: [...conflicts.values()],
     ...planPresets(backup.presets),
     shelfRemoved: planShelfRemoved(backup),
+    activity: planActivity(backup),
   };
   for (const [id, { title, values }] of before) {
     const target = after.get(id)!;
@@ -836,6 +953,7 @@ function writeRecoveryFile(plan: RestorePlan, now: string): string {
     games,
     presets: plan.presets.map((p) => ({ name: p.name, from: p.from, to: p.to })),
     shelfRemoved: plan.shelfRemoved.add,
+    activity: plan.activity.add,
   };
 
   const dir = recoveryDir();
@@ -902,8 +1020,12 @@ export function importBackup(
     presetsRestored: plan.presets.length,
     presetConflicts: plan.presetConflicts,
     shelfRemoved: plan.shelfRemoved.add.length + plan.shelfRemoved.drop.length,
+    activity: plan.activity.add.length + plan.activity.drop.length,
     recoveryFile:
-      plan.games.length || plan.presets.length || plan.shelfRemoved.add.length
+      plan.games.length ||
+      plan.presets.length ||
+      plan.shelfRemoved.add.length ||
+      plan.activity.add.length
         ? writeRecoveryFile(plan, now)
         : null,
   };
@@ -928,6 +1050,18 @@ export function importBackup(
       "DELETE FROM shelf_removed WHERE platform = @platform AND normalized_title = @normalized_title",
     );
     for (const e of plan.shelfRemoved.drop) drop.run(e);
+    const addActivity = db.prepare(
+      `INSERT OR IGNORE INTO activity (key, game_id, title, normalized_title, platform,
+         steam_appid, epic_app_name, igdb_id, kind, source, observed_at, minutes, from_value,
+         to_value, finished_at)
+       VALUES (@key, @game_id, @title, @normalized_title, @platform, @steam_appid,
+         @epic_app_name, @igdb_id, @kind, @source, @observed_at, @minutes, @from_value,
+         @to_value, @finished_at)`,
+    );
+    const link = activityLinker();
+    for (const e of plan.activity.add) addActivity.run({ ...e, game_id: link(e) });
+    const dropActivity = db.prepare("DELETE FROM activity WHERE key = ?");
+    for (const e of plan.activity.drop) dropActivity.run(e.key);
   })();
 
   return summary;

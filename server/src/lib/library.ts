@@ -1,4 +1,5 @@
 import { getDb, type GameRow, type Platform, type Store } from "../db.js";
+import { gameRef, recordChange, recordPlaytime } from "./activity.js";
 import { SET_ASIDE_SQL } from "./feedback.js";
 import { normalizeTitle } from "./match.js";
 import { steamCoverUrl, type SteamOwnedGame } from "../sources/steam.js";
@@ -101,16 +102,32 @@ export const PLAYED_THRESHOLD_MINUTES = 120;
  * inferred rather than chosen. It is deliberately left NULL here — this is still
  * an inference, and a later sync should be free to keep managing it.
  *
+ * Each promotion is recorded as activity, in the same transaction.
+ *
  * Returns the number of games promoted.
  */
-export function promoteStartedGames(): number {
-  return getDb()
-    .prepare(
-      `UPDATE games SET status = 'playing'
-       WHERE status = 'unplayed' AND status_changed_at IS NULL
-         AND playtime_minutes >= @threshold`,
-    )
-    .run({ threshold: PLAYED_THRESHOLD_MINUTES }).changes;
+export function promoteStartedGames(now = new Date().toISOString()): number {
+  const db = getDb();
+  return db.transaction(() =>
+    recordPromotions(
+      db
+        .prepare(
+          `UPDATE games SET status = 'playing'
+           WHERE status = 'unplayed' AND status_changed_at IS NULL
+             AND playtime_minutes >= @threshold
+           RETURNING id`,
+        )
+        .all({ threshold: PLAYED_THRESHOLD_MINUTES }) as { id: number }[],
+      now,
+    ),
+  )();
+}
+
+/** Record a sync's promotions to Playing; returns how many there were. */
+function recordPromotions(rows: { id: number }[], now: string): number {
+  for (const { id } of rows)
+    recordChange(gameRef(id), "status", "unplayed", "playing", "sync", now);
+  return rows.length;
 }
 
 export function upsertSteamGames(
@@ -143,7 +160,8 @@ export function upsertSteamGames(
       recent_seen_at = CASE WHEN @recent THEN @now ELSE recent_seen_at END
     WHERE steam_appid = @appid`);
   const promoteRecent = db.prepare(`UPDATE games SET status='playing'
-    WHERE status='unplayed' AND status_changed_at IS NULL AND recent_seen_at = ?`);
+    WHERE status='unplayed' AND status_changed_at IS NULL AND recent_seen_at = ?
+    RETURNING id`);
   const tx = db.transaction(() => {
     for (const g of games) {
       const norm = normalizeTitle(g.name);
@@ -155,10 +173,12 @@ export function upsertSteamGames(
         cover: steamCoverUrl(g.appid),
         now,
       };
+      let id: number;
       if (existing) {
+        id = existing.id;
         update.run({
           ...params,
-          id: existing.id,
+          id,
           store: existing.store === "epic" ? "both" : existing.store,
         });
         if (existing.matchedBy === "title" && existing.store !== "steam") {
@@ -166,9 +186,10 @@ export function upsertSteamGames(
         }
         updated++;
       } else {
-        insert.run({ ...params, title: g.name, norm });
+        id = Number(insert.run({ ...params, title: g.name, norm }).lastInsertRowid);
         added++;
       }
+      recordPlaytime(gameRef(id), g.playtime_forever, now);
       const seconds = g.rtime_last_played ?? 0;
       const played =
         Number.isSafeInteger(seconds) && seconds > 0 && seconds <= Date.now() / 1000
@@ -177,7 +198,9 @@ export function upsertSteamGames(
       if (played || recent.has(g.appid))
         activity.run({ appid: g.appid, played, recent: Number(recent.has(g.appid)), now });
     }
-    return promoteRecent.run(now).changes + promoteStartedGames();
+    return (
+      recordPromotions(promoteRecent.all(now) as { id: number }[], now) + promoteStartedGames(now)
+    );
   });
   const promoted = tx();
   return { added, updated, promoted, merged };

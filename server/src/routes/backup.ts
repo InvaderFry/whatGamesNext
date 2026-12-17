@@ -8,7 +8,23 @@ import {
   readRecoveryFile,
   StalePreviewError,
   toCsv,
+  type Backup,
+  type RestorePlan,
 } from "../lib/backup.js";
+
+/**
+ * A plan as the preview sends it. Activity goes as counts: the page only says
+ * how many entries a file adds, and a long history would otherwise send the
+ * whole file straight back. The fingerprint is still of the full plan.
+ */
+function previewOf(kind: Backup["kind"], plan: RestorePlan) {
+  return {
+    kind,
+    ...plan,
+    activity: { add: plan.activity.add.length, drop: plan.activity.drop.length },
+    fingerprint: planFingerprint(plan),
+  };
+}
 
 // A restore body is a whole backup file in one field, so it parses under a
 // larger limit than the rest of the API. That parser lives in `app.ts` — it
@@ -53,7 +69,7 @@ backupRouter.post("/import/preview", (req, res) => {
   try {
     const backup = parseBackup(text);
     const plan = planRestore(backup);
-    res.json({ kind: backup.kind, ...plan, fingerprint: planFingerprint(plan) });
+    res.json(previewOf(backup.kind, plan));
   } catch (err) {
     badRequest(res, err);
   }
@@ -75,8 +91,9 @@ backupRouter.post("/import", (req, res) => {
     );
   } catch (err) {
     if (err instanceof StalePreviewError && backup) {
-      const preview = { kind: backup.kind, ...err.plan, fingerprint: planFingerprint(err.plan) };
-      return res.status(409).json({ error: err.message, preview });
+      return res
+        .status(409)
+        .json({ error: err.message, preview: previewOf(backup.kind, err.plan) });
     }
     badRequest(res, err);
   }

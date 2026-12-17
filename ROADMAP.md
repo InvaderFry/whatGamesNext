@@ -5,7 +5,7 @@ whole codebase; the items already built are listed at the bottom for context.
 
 **Active plan:** [`docs/plans/2026-12-work-plan.md`](docs/plans/2026-12-work-plan.md) sets the
 order of current work; this file stays the long-term reference.
-**Suite:** 775 tests — 568 server, 207 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
+**Suite:** 802 tests — 593 server, 209 web. CI runs `npm test`, `npm run typecheck`, `npm run lint`,
 `npm run format:check`; all four should stay green.
 
 ---
@@ -183,6 +183,7 @@ For context on what's been touched, and so nothing gets built twice.
 | S8b.1 | Shelf fill: a worldwide-only IGDB date within the console's retail years counts       | PR #28               |
 | S8b.2 | Shelf fill: Include unrated games switch, with unrated games left out listed to tick  | PR #29               |
 | S10   | Health check: ownership rules per view pinned in tests, docs fixed                    | PR #31               |
+| S11   | Activity history: playtime, status and progress recorded per sync, in JSON backups    | PR #32               |
 
 Things shipped with known, deliberate limits, in case they look like oversights:
 
