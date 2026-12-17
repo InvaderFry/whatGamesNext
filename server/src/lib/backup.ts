@@ -12,7 +12,7 @@ import {
   type Store,
 } from "../db.js";
 import { env } from "../env.js";
-import { listActivity, type ActivityEntry } from "./activity.js";
+import { activitySummary, listActivity, setActivitySince, type ActivityEntry } from "./activity.js";
 import { LIBRARY_KIND } from "./libraryExport.js";
 import { findExistingGame } from "./library.js";
 import { normalizeTitle } from "./match.js";
@@ -54,7 +54,10 @@ import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
  * which no sync can rebuild. Version 9 adds your corrections to fetched facts
  * (lib/overrides.ts): lengths, release date, genres, tags and play modes. The
  * lists are stored as the database holds them, a JSON array in text, in both
- * formats, so a file compares field for field with the row. Presets, the
+ * formats, so a file compares field for field with the row. Version 10 adds
+ * `since_at` to playtime entries: when the sync before last saw the game, which
+ * History labels the hours by, and `activitySince`, when recording started, so
+ * a restored history isn't read as unrecorded. Presets, the
  * removed list and activity are JSON only:
  * a CSV is one row per game, and has
  * nowhere to put them. Older files still restore (anything missing means
@@ -62,7 +65,7 @@ import { splitCsvLine, splitCsvRecords, toCsvLine } from "./import.js";
  * a newer file by saying "update the app" rather than "a backup doesn't have a
  * column called…".
  */
-export const BACKUP_VERSION = 9;
+export const BACKUP_VERSION = 10;
 
 /**
  * The largest restore request, in MB. It was 10 while a backup held only what
@@ -183,6 +186,12 @@ export interface Backup {
    * restore added, which undo takes out again. Absent in CSV and before version 8.
    */
   activity?: ActivityEntry[];
+  /**
+   * In a backup, when activity recording started, so a restored history isn't
+   * read as unrecorded (version 10). In a recovery file, the start a restore
+   * replaced (`from`) and what it set (`to`), for undo.
+   */
+  activitySince?: string | { from: string | null; to: string } | null;
 }
 
 export interface RestoreSummary {
@@ -205,6 +214,8 @@ export interface RestoreSummary {
   shelfRemoved: number;
   /** Activity entries added (or, on undo, taken out). */
   activity: number;
+  /** When history starts, if the restore (or undo) moved it. */
+  activitySince: { from: string | null; to: string } | null;
 }
 
 export interface Conflict {
@@ -319,6 +330,7 @@ export function exportBackup(): Backup {
       )
       .all() as RemovedEntry[],
     activity: listActivity(),
+    activitySince: activitySummary().since,
   };
 }
 
@@ -489,7 +501,23 @@ function toRemovedEntries(raw: unknown): RemovedEntry[] | undefined {
 }
 
 const ACTIVITY_KINDS = ["playtime", "status", "progress"];
+
+/** An optional date in an activity entry: absent before version 10. */
+function asDate(raw: unknown, title: string): string | null {
+  const value = asText(raw);
+  if (value != null && Number.isNaN(Date.parse(value))) fail(`${title}: unreadable activity date`);
+  return value;
+}
 const ACTIVITY_SOURCES = ["sync", "manual"];
+
+/** A recovery file's record of the recording start a restore moved. */
+function toSinceChange(raw: unknown): { from: string | null; to: string } | null {
+  if (raw == null) return null;
+  const r = (typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const to = asDate(r.to, "activitySince");
+  if (!to) fail("`activitySince` in a recovery file needs a `to`");
+  return { from: asDate(r.from, "activitySince"), to };
+}
 
 /** The activity history in a JSON file, checked like everything else in it. */
 function toActivityEntries(raw: unknown): ActivityEntry[] | undefined {
@@ -519,6 +547,7 @@ function toActivityEntries(raw: unknown): ActivityEntry[] | undefined {
       source: source as ActivityEntry["source"],
       observed_at: observed,
       minutes: asNumber(e.minutes, "minutes", title),
+      since_at: asDate(e.since_at, title),
       from_value: asText(e.from_value),
       to_value: asText(e.to_value),
       finished_at: asText(e.finished_at),
@@ -670,6 +699,7 @@ export function parseBackup(text: string): Backup {
         presets: toBackupPresets(body.presets, RECOVERY_KIND),
         shelfRemoved: toRemovedEntries(body.shelfRemoved),
         activity: toActivityEntries(body.activity),
+        activitySince: toSinceChange(body.activitySince),
       };
     }
     checkColumns([
@@ -683,6 +713,8 @@ export function parseBackup(text: string): Backup {
       presets: toBackupPresets(body.presets, BACKUP_KIND),
       shelfRemoved: toRemovedEntries(body.shelfRemoved),
       activity: toActivityEntries(body.activity),
+      activitySince:
+        body.activitySince == null ? null : asDate(body.activitySince, "activitySince"),
     };
   }
 
@@ -741,6 +773,8 @@ export interface RestorePlan {
   shelfRemoved: { add: RemovedEntry[]; drop: RemovedEntry[] };
   /** Activity entries to add (a backup) or take out (an undo), matched on their key. */
   activity: { add: ActivityEntry[]; drop: ActivityEntry[] };
+  /** The recording start to set, and what it was; null to leave it. */
+  activitySince: { from: string | null; to: string } | null;
 }
 
 /** Configs come out of `parsePresetConfig` with their keys in one order, so this is equality. */
@@ -857,6 +891,30 @@ function planActivity(backup: Backup): RestorePlan["activity"] {
 }
 
 /**
+ * When recording started, after the restore. A restored history from before
+ * this library began recording was recorded all the same, so the start moves
+ * back to the earlier of the file's own start and its earliest entry (a file
+ * from before version 10 has no start). It never moves forward. An undo puts
+ * back the start its restore replaced, unless something has moved it since.
+ */
+function planActivitySince(backup: Backup, added: ActivityEntry[]): RestorePlan["activitySince"] {
+  const current = activitySummary().since;
+  if (backup.kind === RECOVERY_KIND) {
+    const change = backup.activitySince;
+    if (!change || typeof change !== "object" || current !== change.to) return null;
+    return change.from ? { from: current, to: change.from } : null;
+  }
+  const candidates = [
+    typeof backup.activitySince === "string" ? backup.activitySince : null,
+    ...added.map((e) => e.observed_at),
+  ].filter((d): d is string => !!d);
+  if (!candidates.length) return null;
+  const earliest = candidates.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a));
+  if (current && Date.parse(current) <= Date.parse(earliest)) return null;
+  return { from: current, to: earliest };
+}
+
+/**
  * Work out every change a backup would make.
  *
  * The rule for a backup is one sentence: it wins for every field it carries a
@@ -964,7 +1022,9 @@ export function planRestore(backup: Backup): RestorePlan {
     ...planPresets(backup.presets),
     shelfRemoved: planShelfRemoved(backup),
     activity: planActivity(backup),
+    activitySince: null,
   };
+  plan.activitySince = planActivitySince(backup, plan.activity.add);
   for (const [id, { title, values }] of before) {
     const target = after.get(id)!;
     const changes = AUTHORED.filter((f) => target[f] !== values[f]).map((field) => ({
@@ -1030,6 +1090,7 @@ function writeRecoveryFile(plan: RestorePlan, now: string): string {
     presets: plan.presets.map((p) => ({ name: p.name, from: p.from, to: p.to })),
     shelfRemoved: plan.shelfRemoved.add,
     activity: plan.activity.add,
+    activitySince: plan.activitySince,
   };
 
   const dir = recoveryDir();
@@ -1097,11 +1158,13 @@ export function importBackup(
     presetConflicts: plan.presetConflicts,
     shelfRemoved: plan.shelfRemoved.add.length + plan.shelfRemoved.drop.length,
     activity: plan.activity.add.length + plan.activity.drop.length,
+    activitySince: plan.activitySince,
     recoveryFile:
       plan.games.length ||
       plan.presets.length ||
       plan.shelfRemoved.add.length ||
-      plan.activity.add.length
+      plan.activity.add.length ||
+      plan.activitySince
         ? writeRecoveryFile(plan, now)
         : null,
   };
@@ -1132,16 +1195,17 @@ export function importBackup(
     for (const e of plan.shelfRemoved.drop) drop.run(e);
     const addActivity = db.prepare(
       `INSERT OR IGNORE INTO activity (key, game_id, title, normalized_title, platform,
-         steam_appid, epic_app_name, igdb_id, kind, source, observed_at, minutes, from_value,
-         to_value, finished_at)
+         steam_appid, epic_app_name, igdb_id, kind, source, observed_at, minutes, since_at,
+         from_value, to_value, finished_at)
        VALUES (@key, @game_id, @title, @normalized_title, @platform, @steam_appid,
-         @epic_app_name, @igdb_id, @kind, @source, @observed_at, @minutes, @from_value,
-         @to_value, @finished_at)`,
+         @epic_app_name, @igdb_id, @kind, @source, @observed_at, @minutes, @since_at,
+         @from_value, @to_value, @finished_at)`,
     );
     const link = activityLinker();
     for (const e of plan.activity.add) addActivity.run({ ...e, game_id: link(e) });
     const dropActivity = db.prepare("DELETE FROM activity WHERE key = ?");
     for (const e of plan.activity.drop) dropActivity.run(e.key);
+    if (plan.activitySince) setActivitySince(plan.activitySince.to);
   })();
 
   return summary;

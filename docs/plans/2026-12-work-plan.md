@@ -42,7 +42,7 @@ what should I play right now?_
 | 13   | 7 — Metadata trust   | Corrections that stick        | done (PR #34) |
 | 14   | 8 — Friends, more    | Online vs local co-op         | done (PR #35) |
 | 15   | 8 — Friends, more    | Play together                 | done (PR #36) |
-| 16   | 6 — History          | History and year in review    | todo          |
+| 16   | 6 — History          | History and year in review    | done (PR #37) |
 | 17   | 6 — History          | Since you were last here      | todo          |
 | 18   | 9 — Couch            | Installable and offline (PWA) | todo          |
 | 19   | 9 — Couch            | Couch-sized controls          | todo          |
@@ -599,6 +599,65 @@ Left for later:
   different columns. Small enough to leave.
 
 Next: session 11, activity snapshots.
+
+### Session 16 — History and year in review (PR #37)
+
+The first pages that read session 11's activity.
+
+- **History tab** (`web/src/pages/History.tsx`, `GET /api/history?offset=`): weeks newest first,
+  eight a page, each with Played (one line per game, its hours and the syncs either side), Started
+  (a sync's promotion says _inferred from Steam playtime_), Finished and Abandoned. Weeks start on
+  Monday in the server's local time, which is the owner's machine.
+- **Year in review** (`web/src/components/YearInReview.tsx`, `GET /api/stats/year?year=`) is the
+  first card on Stats: hours and games played, started, finished, abandoned, most played, hours by
+  genre (through the game's corrected genres; a removed disc's hours count in the total only) and
+  the longest finish. A year picker appears once there's more than one year. A year before
+  recording with no finishes says so; one with finishes shows only those.
+- **Two sources, on purpose** (`server/src/lib/history.ts`): played, started and abandoned come
+  from activity, which outlives the game row; finishes come from `games.finished_at` with
+  `MINE_SQL`, the same query Stats uses, and years are read with `substr(…, 1, 4)` as Stats does.
+  A test checks the two pages' finish counts agree.
+- **`since_at` on playtime entries** (new column, and backup **version 10**): when the sync before
+  last saw the game. The baseline's `observed_at` now updates on every sighting, not only when the
+  counter moves, so a week of daily syncs labels Friday's hours "between Thu and Fri". Entries
+  recorded before this have no `since_at` and are labelled "seen 10 Dec".
+- **Demo:** six weeks of syncs every three days for the eight games with 90+ minutes, written
+  through `recordPlaytime`, plus two new games: Inscryption (finished 9 days ago) and Spiritfarer
+  (abandoned 23 days ago). `activity_since` is set to the start of that history.
+- `BarList` moved to `web/src/components/BarList.tsx`; date and duration formatting is in
+  `web/src/historyFormat.ts` (English month names, day first, year only when it isn't this one).
+
+- **Review of #37:**
+  - Restoring a backup into a newer library called the backup's years unrecorded, because the
+    recording start wasn't in the file. Backups now carry `activitySince`. A restore moves the
+    start back to the earlier of that and its earliest entry, and undo puts it back. History also
+    reads the start as the earliest entry if one is older, which covers files from before this.
+  - Two same-titled games a restore couldn't link were merged into one line. Entries are now
+    grouped by game row, then Steam, Epic or IGDB id, then title and console (`GAME_KEY_SQL`).
+    History rows carry that `key`.
+  - The year picker could offer a year the route capped away near midnight UTC. Years are UTC
+    throughout (`currentYear()`), and the page lets the server choose the default year.
+
+- **Second review of #37:**
+  - A restore that only moved the history start (a newer backup after an older one, every entry
+    already here) was called "already matches" by Settings. The start move is now counted, listed
+    in the preview ("History starts: 1 Dec 2026 → 1 Feb 2025") and reported after applying or
+    undoing (`activitySince` in the restore summary).
+  - A finish date may be a day ahead of UTC, so on 31 December the year list can hold next year.
+    The route now serves up to the UTC year plus one.
+
+Decisions made here that the owner may want to revisit:
+
+- **Session 10's open question, answered for now:** a finished game whose disc went back still
+  leaves Stats and the year in review's finish count, because both use `MINE_SQL` and the brief
+  says the two must agree. Its hours stay in History and the year's hours, because activity is
+  what happened. Changing this means changing Stats' finish queries too.
+- **"Longest backlog game finally finished"** is read as the year's finish with the longest main
+  story. There's no "added to library" date to measure time in the backlog by; if that's wanted,
+  it needs a new column, set from the first sync that sees a game.
+
+For session 17: `historyPage()` and `yearInReview()` are the readers to reuse for the recap;
+"what was played since" is the playtime entries with `observed_at` after the last visit.
 
 ### Session 15 — Play together (PR #36)
 

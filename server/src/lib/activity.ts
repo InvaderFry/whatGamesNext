@@ -4,8 +4,8 @@ import { getDb, type GameRow, type Platform } from "../db.js";
 /**
  * Activity history (docs/plans/2026-12-work-plan.md, session 11): what
  * changed between syncs, recorded as it's seen, because cumulative playtime
- * can't rebuild the past. Nothing reads it yet; session 16's History and year
- * in review will, and can only be as trustworthy as the rules here.
+ * can't rebuild the past. Session 16's History and year in review read it
+ * (lib/history.ts), and are only as trustworthy as the rules here.
  *
  * - **Playtime.** Steam reports a lifetime counter. The first time a game is
  *   seen after recording starts sets a baseline and records no hours: those
@@ -44,6 +44,12 @@ export interface ActivityEntry {
   observed_at: string;
   /** Playtime only: minutes played since the previous sync. */
   minutes: number | null;
+  /**
+   * Playtime only: when the sync before this one last saw the game, so the
+   * minutes were played between then and `observed_at`. Null for entries
+   * recorded before session 16 began keeping it.
+   */
+  since_at: string | null;
   /** Status or progress before and after, as text ("unplayed", "40"); null for none. */
   from_value: string | null;
   to_value: string | null;
@@ -63,6 +69,7 @@ export const ACTIVITY_COLUMNS = [
   "source",
   "observed_at",
   "minutes",
+  "since_at",
   "from_value",
   "to_value",
   "finished_at",
@@ -90,11 +97,11 @@ function insert(game: GameRef, entry: Omit<ActivityEntry, Copied>) {
   getDb()
     .prepare(
       `INSERT INTO activity (key, game_id, title, normalized_title, platform, steam_appid,
-         epic_app_name, igdb_id, kind, source, observed_at, minutes, from_value, to_value,
-         finished_at)
+         epic_app_name, igdb_id, kind, source, observed_at, minutes, since_at, from_value,
+         to_value, finished_at)
        VALUES (@key, @game_id, @title, @normalized_title, @platform, @steam_appid,
-         @epic_app_name, @igdb_id, @kind, @source, @observed_at, @minutes, @from_value,
-         @to_value, @finished_at)`,
+         @epic_app_name, @igdb_id, @kind, @source, @observed_at, @minutes, @since_at,
+         @from_value, @to_value, @finished_at)`,
     )
     .run({
       ...entry,
@@ -124,20 +131,24 @@ export function recordPlaytime(game: GameRef, counter: number, now: string): voi
   if (!recorded(game)) return;
   const db = getDb();
   const baseline = db
-    .prepare("SELECT playtime_minutes FROM activity_baseline WHERE game_id = ?")
-    .get(game.id) as { playtime_minutes: number } | undefined;
-  if (baseline && counter === baseline.playtime_minutes) return;
+    .prepare("SELECT playtime_minutes, observed_at FROM activity_baseline WHERE game_id = ?")
+    .get(game.id) as { playtime_minutes: number; observed_at: string } | undefined;
   if (baseline && counter > baseline.playtime_minutes) {
     insert(game, {
       kind: "playtime",
       source: "sync",
       observed_at: now,
       minutes: counter - baseline.playtime_minutes,
+      since_at: baseline.observed_at,
       from_value: null,
       to_value: null,
       finished_at: null,
     });
   }
+  // Written on every sighting, an unchanged counter included: its time is
+  // when the game was last seen, which bounds the next entry's minutes. A
+  // week of daily syncs with nothing played makes Friday's hours "between
+  // Thursday and Friday", not "since last Saturday".
   db.prepare(
     `INSERT INTO activity_baseline (game_id, playtime_minutes, observed_at) VALUES (?, ?, ?)
      ON CONFLICT (game_id) DO UPDATE SET playtime_minutes = excluded.playtime_minutes,
@@ -163,6 +174,7 @@ export function recordChange(
     source,
     observed_at: now,
     minutes: null,
+    since_at: null,
     from_value: asText(from),
     to_value: asText(to),
     finished_at: kind === "status" && to === "finished" ? finishedAt : null,
@@ -183,4 +195,14 @@ export function activitySummary(): { since: string | null; entries: number } {
     { value: string } | undefined;
   const { n } = db.prepare("SELECT COUNT(*) AS n FROM activity").get() as { n: number };
   return { since: since?.value ?? null, entries: n };
+}
+
+/** Move the recording start; only a restore does (lib/backup.ts). */
+export function setActivitySince(at: string): void {
+  getDb()
+    .prepare(
+      `INSERT INTO sync_meta (key, value) VALUES ('activity_since', ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    )
+    .run(at);
 }

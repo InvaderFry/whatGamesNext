@@ -4,6 +4,7 @@ import { deriveDifficulty } from "./lib/difficulty.js";
 import { promoteStartedGames } from "./lib/library.js";
 import { addToQueue } from "./lib/queue.js";
 import { recordAll } from "./lib/provenance.js";
+import { gameRef, recordChange, recordPlaytime } from "./lib/activity.js";
 
 /**
  * DEMO=1 seed data: a realistic spread of games so the UI and every
@@ -25,6 +26,8 @@ interface DemoGame {
   released: string;
   genres: string[];
   tags: string[];
+  /** Finished or dropped this many days ago, for History (session 16). */
+  ended?: { status: "finished" | "abandoned"; daysAgo: number };
 }
 
 const DEMO_GAMES: DemoGame[] = [
@@ -324,6 +327,38 @@ const DEMO_GAMES: DemoGame[] = [
     genres: ["Puzzle", "Adventure", "Indie"],
     tags: ["Mystery", "Story Rich", "Surreal"],
   },
+  // One finished and one dropped during the demo's recorded weeks, so History
+  // and the year in review have a finish and an abandon to show.
+  {
+    title: "Inscryption",
+    store: "steam",
+    playtime: 840,
+    metacritic: 85,
+    steamPct: 96,
+    steamCount: 60000,
+    main: 12,
+    extra: 17,
+    completionist: 31,
+    released: "2021-10-19",
+    genres: ["Strategy", "Adventure", "Indie"],
+    tags: ["Card Game", "Deckbuilding", "Horror", "Puzzle"],
+    ended: { status: "finished", daysAgo: 9 },
+  },
+  {
+    title: "Spiritfarer",
+    store: "steam",
+    playtime: 270,
+    metacritic: 84,
+    steamPct: 95,
+    steamCount: 30000,
+    main: 27,
+    extra: 33,
+    completionist: 40,
+    released: "2020-08-18",
+    genres: ["Simulation", "Adventure", "Indie"],
+    tags: ["Cozy", "Management", "Emotional"],
+    ended: { status: "abandoned", daysAgo: 23 },
+  },
   // The borrowed shelf (session 8a): discs a friend lends out. Wii Sports is
   // borrowed, so it's offered with the shelf switch off; the rest need it on.
   {
@@ -440,8 +475,76 @@ export function seedDemoData(): number {
     const row = db.prepare("SELECT id FROM games WHERE title = ?").get(title) as { id: number };
     addToQueue(row.id);
   }
+  seedDemoHistory();
+  return DEMO_GAMES.length;
+}
+
+/** How far back the demo's made-up history starts, and how often it "synced". */
+const HISTORY_DAYS = 42;
+const SYNC_EVERY_DAYS = 3;
+
+/**
+ * A few weeks of syncs, written through the same recorders a real sync uses,
+ * so History and the year in review have something to show (session 16). Like
+ * the rest of the demo it's a curated fiction: each played game's counter
+ * climbs from 60% of its demo playtime to all of it, on the days that game
+ * "was played", so entries add up to exactly what the library says.
+ */
+function seedDemoHistory() {
+  const db = getDb();
+  const day = 86_400_000;
+  const start = Date.now() - HISTORY_DAYS * day;
+  const at = (days: number) => new Date(start + days * day).toISOString();
+  db.prepare("UPDATE sync_meta SET value = ? WHERE key = 'activity_since'").run(at(0));
+
+  // Only games with an evening's worth of hours: a week of two-minute entries
+  // for every game in the library reads like noise, not like anyone's month.
+  const played = DEMO_GAMES.filter((g) => g.playtime >= 90 && !g.shelf).map((g, i) => ({
+    game: g,
+    id: (db.prepare("SELECT id FROM games WHERE title = ?").get(g.title) as { id: number }).id,
+    // Games take turns: each is played on about one sync in three, offset so
+    // the weeks differ, and nothing after it ended.
+    playsOn: (sync: number) =>
+      (sync + i) % 3 === 0 && (!g.ended || sync * SYNC_EVERY_DAYS < HISTORY_DAYS - g.ended.daysAgo),
+  }));
+  const syncs = Math.floor(HISTORY_DAYS / SYNC_EVERY_DAYS);
+  db.transaction(() => {
+    for (const p of played) {
+      const base = Math.round(p.game.playtime * 0.6);
+      const sessions = Array.from({ length: syncs }, (_, k) => k + 1).filter(p.playsOn);
+      // Every sync sees every game, as a real one does, so each entry's
+      // period starts at the sync just before it.
+      for (let sync = 0, done = 0; sync <= syncs; sync++) {
+        if (sessions.includes(sync)) done++;
+        const counter = base + Math.round(((p.game.playtime - base) * done) / sessions.length);
+        recordPlaytime(gameRef(p.id), counter, at(sync * SYNC_EVERY_DAYS));
+      }
+    }
+  })();
   // Several demo games carry real playtime, so apply the same rule a sync would
   // — otherwise "Tonight" is the one mode a fresh demo can't demonstrate.
-  promoteStartedGames();
-  return DEMO_GAMES.length;
+  promoteStartedGames(at(0));
+
+  for (const g of DEMO_GAMES.filter((g) => g.ended)) {
+    const when = at(HISTORY_DAYS - g.ended!.daysAgo);
+    db.transaction(() => {
+      const row = db.prepare("SELECT id, status FROM games WHERE title = ?").get(g.title) as {
+        id: number;
+        status: string;
+      };
+      const finishedAt = g.ended!.status === "finished" ? when : null;
+      db.prepare(
+        "UPDATE games SET status = ?, status_changed_at = ?, finished_at = ? WHERE id = ?",
+      ).run(g.ended!.status, when, finishedAt, row.id);
+      recordChange(
+        gameRef(row.id),
+        "status",
+        row.status,
+        g.ended!.status,
+        "manual",
+        when,
+        finishedAt,
+      );
+    })();
+  }
 }

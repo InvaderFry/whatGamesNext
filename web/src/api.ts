@@ -385,6 +385,62 @@ export interface Stats {
   recentFinishes: { id: number; title: string; finished_at: string }[];
 }
 
+/** One game's hours in a History week (server lib/history.ts). */
+export interface HistoryPlay {
+  /** Tells games apart, including two same-titled ones a restore couldn't link. */
+  key: string;
+  game_id: number | null;
+  title: string;
+  platform: Platform;
+  minutes: number;
+  /** The sync before the hours were seen; null for entries older than session 16. */
+  from: string | null;
+  /** The last sync that saw them. */
+  to: string;
+}
+
+export interface HistoryMark {
+  game_id: number | null;
+  title: string;
+  platform: Platform;
+  at: string;
+  /** `sync`: a start the sync inferred from playtime. */
+  source: "sync" | "manual";
+}
+
+export interface HistoryWeek {
+  /** Monday, YYYY-MM-DD. */
+  start: string;
+  minutes: number;
+  played: HistoryPlay[];
+  started: HistoryMark[];
+  finished: HistoryMark[];
+  abandoned: HistoryMark[];
+}
+
+export interface HistoryPage {
+  since: string | null;
+  weeks: HistoryWeek[];
+  more: boolean;
+}
+
+export interface YearInReview {
+  year: number;
+  years: number[];
+  since: string | null;
+  beforeRecording: boolean;
+  partial: boolean;
+  empty: boolean;
+  hours: number;
+  gamesPlayed: number;
+  mostPlayed: { title: string; platform: Platform; hours: number }[];
+  genres: { genre: string; hours: number }[];
+  finished: number;
+  longestFinished: { id: number; title: string; hours: number } | null;
+  started: number;
+  abandoned: number;
+}
+
 export interface SettingInfo {
   configured: boolean;
   source: "settings" | "env" | null;
@@ -412,6 +468,8 @@ export interface RestoreSummary {
   shelfRemoved?: number;
   /** Activity entries added (or, on undo, taken back out). */
   activity?: number;
+  /** When history starts, if the restore or undo moved it. */
+  activitySince?: { from: string | null; to: string } | null;
 }
 
 export interface RestoreConflict {
@@ -549,6 +607,8 @@ export interface RestorePreview {
   shelfRemoved?: { add: RemovedShelfEntry[]; drop: RemovedShelfEntry[] };
   /** Activity entries the file adds (a backup) or takes back out (an undo). */
   activity?: { add: number; drop: number };
+  /** When history starts, if the file moves it (and, for an undo, back). */
+  activitySince?: { from: string | null; to: string } | null;
   /** Sent back with the apply, which is refused if the library changed since. */
   fingerprint: string;
 }
@@ -778,6 +838,11 @@ export const api = {
       method: "POST",
     }),
   stats: () => request<Stats>("/api/stats"),
+  history: (offset = 0, signal?: AbortSignal) =>
+    request<HistoryPage>(`/api/history?offset=${offset}`, { signal }),
+  /** No year: the server's own, which is how it files entries (UTC). */
+  yearInReview: (year: number | null, signal?: AbortSignal) =>
+    request<YearInReview>(`/api/stats/year${year == null ? "" : `?year=${year}`}`, { signal }),
   settings: () => request<SettingsMap>("/api/settings"),
   saveSettings: (patch: Partial<Record<keyof SettingsMap, string | null>>) =>
     request<SettingsMap>("/api/settings", {

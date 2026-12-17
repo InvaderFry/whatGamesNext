@@ -1376,3 +1376,58 @@ button.btn:disabled {
   max-width: 320px;
   margin: 6px 0;
 }
+
+/* History (session 16) */
+.history-week h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.history-total,
+.history-meta,
+.history-platform {
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 400;
+}
+.history-group h4,
+.year-review h4 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.history-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  padding: 3px 0;
+}
+.history-meta {
+  margin-left: auto;
+}
+.history-platform {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0 5px;
+  font-size: 11.5px;
+}
+.year-review-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.year-review .stat-tiles {
+  margin-top: 12px;
+  /* Narrower than the page's tiles, so a phone shows two across, not a column of four. */
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+}

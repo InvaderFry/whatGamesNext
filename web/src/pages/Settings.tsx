@@ -15,6 +15,7 @@ import {
   type SyncStatus,
 } from "../api";
 import ShelfPanel from "../components/ShelfPanel";
+import { shortDate } from "../historyFormat";
 
 function formatEta(seconds: number): string {
   if (seconds < 60) return `${seconds}s`;
@@ -76,13 +77,20 @@ function describeConflicts(conflicts: RestoreConflict[], presets: string[] = [])
  * Games are always named when nothing else is, so a backup of games reads as
  * it always did.
  */
-function countChanges(games: number, presets = 0, removed = 0, activity = 0): string {
+function countChanges(
+  games: number,
+  presets = 0,
+  removed = 0,
+  activity = 0,
+  historyStart = false,
+): string {
   const parts: string[] = [];
-  if (games || (!presets && !removed && !activity))
+  if (games || (!presets && !removed && !activity && !historyStart))
     parts.push(`${games} game${games === 1 ? "" : "s"}`);
   if (presets) parts.push(`${presets} preset${presets === 1 ? "" : "s"}`);
   if (removed) parts.push(`${removed} removed-from-shelf entr${removed === 1 ? "y" : "ies"}`);
   if (activity) parts.push(`${activity} activity entr${activity === 1 ? "y" : "ies"}`);
+  if (historyStart) parts.push("when your history starts");
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
 }
 
@@ -93,16 +101,21 @@ const removedChanges = (p: RestorePreview) =>
 /** Activity entries a file adds (or, on undo, takes back out). */
 const activityChanges = (p: RestorePreview) => (p.activity?.add ?? 0) + (p.activity?.drop ?? 0);
 
-/** Anything at all to apply: a backup can hold nothing but removed-from-shelf or activity entries. */
+/**
+ * Anything at all to apply: a backup can hold nothing but removed-from-shelf
+ * or activity entries, or only an earlier start for history its entries
+ * already share (a newer backup restored after an older one).
+ */
 const hasChanges = (p: RestorePreview) =>
   p.games.length > 0 ||
   (p.presets?.length ?? 0) > 0 ||
   removedChanges(p) > 0 ||
-  activityChanges(p) > 0;
+  activityChanges(p) > 0 ||
+  !!p.activitySince;
 
 function summarizeRestore(r: RestoreSummary): string {
   const parts = [
-    `Restored ${countChanges(r.restored, r.presetsRestored, r.shelfRemoved, r.activity)}.`,
+    `Restored ${countChanges(r.restored, r.presetsRestored, r.shelfRemoved, r.activity, !!r.activitySince)}.`,
   ];
   if (r.unchanged > 0) parts.push(`${r.unchanged} already matched the backup.`);
   // Naming them beats a count: the usual cause is a store not synced yet, and
@@ -333,7 +346,7 @@ export default function Settings() {
       () => api.previewRestore(text),
       (p) => {
         if (hasChanges(p)) {
-          return `${file.name} would change ${countChanges(p.games.length, p.presets?.length, removedChanges(p), activityChanges(p))} — check the list under Backup, then apply it.`;
+          return `${file.name} would change ${countChanges(p.games.length, p.presets?.length, removedChanges(p), activityChanges(p), !!p.activitySince)} — check the list under Backup, then apply it.`;
         }
         // Nothing to change because nothing matched is the opposite of
         // "already matches": it's what restoring before a first sync looks like.
@@ -381,7 +394,7 @@ export default function Settings() {
       () => api.undoRestore(file),
       (r) =>
         [
-          `Restore undone — put back ${countChanges(r.restored, r.presetsRestored, r.shelfRemoved, r.activity)} as they were.`,
+          `Restore undone — put back ${countChanges(r.restored, r.presetsRestored, r.shelfRemoved, r.activity, !!r.activitySince)} as they were.`,
           ...(r.conflicts.length || r.presetConflicts?.length
             ? [describeConflicts(r.conflicts, r.presetConflicts)]
             : []),
@@ -1003,6 +1016,7 @@ function RestorePreviewPanel({
     ...(pending.preview.shelfRemoved?.add ?? []).map((e) => ({ ...e, back: false })),
     ...(pending.preview.shelfRemoved?.drop ?? []).map((e) => ({ ...e, back: true })),
   ];
+  const since = pending.preview.activitySince;
   const hidden = games.length - PREVIEW_GAMES_SHOWN;
   const hiddenRemoved = removed.length - PREVIEW_GAMES_SHOWN;
   return (
@@ -1014,6 +1028,7 @@ function RestorePreviewPanel({
           presets.length,
           removed.length,
           activityChanges(pending.preview),
+          !!pending.preview.activitySince,
         )}
         {unchanged > 0 && `; ${unchanged} already match`}
         {notFound.length > 0 && `; ${notFound.length} aren't in your library`}.
@@ -1048,6 +1063,12 @@ function RestorePreviewPanel({
           </li>
         ))}
         {hiddenRemoved > 0 && <li>…and {hiddenRemoved} more removed-from-shelf entries.</li>}
+        {since && (
+          <li>
+            <strong>History starts</strong>: {since.from ? shortDate(since.from, true) : "not set"}{" "}
+            → {shortDate(since.to, true)}
+          </li>
+        )}
       </ul>
       {notFound.length > 0 && <p className="restore-missing">{describeMissing(notFound)}</p>}
       {(conflicts.length > 0 || presetConflicts.length > 0) && (

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import Continue from "./pages/Continue";
 import Friends from "./pages/Friends";
+import History from "./pages/History";
 import Library from "./pages/Library";
 import Toasts from "./components/Toasts";
 import Recommend from "./pages/Recommend";
@@ -9,7 +10,8 @@ import Stats from "./pages/Stats";
 import Settings from "./pages/Settings";
 import { readUrl, writeUrl } from "./urlState";
 
-type Page = "friends" | "continue" | "recommend" | "shortlist" | "library" | "stats" | "settings";
+type Page =
+  "friends" | "continue" | "recommend" | "shortlist" | "library" | "stats" | "history" | "settings";
 
 const PAGES: [Page, string][] = [
   ["recommend", "What next?"],
@@ -18,6 +20,7 @@ const PAGES: [Page, string][] = [
   ["library", "Library"],
   ["friends", "Friends"],
   ["stats", "Stats"],
+  ["history", "History"],
   ["settings", "Settings"],
 ];
 
@@ -65,6 +68,7 @@ export default function App() {
         {page === "library" && <Library />}
         {page === "friends" && <Friends />}
         {page === "stats" && <Stats />}
+        {page === "history" && <History />}
         {page === "settings" && <Settings />}
       </main>
       <Toasts />
