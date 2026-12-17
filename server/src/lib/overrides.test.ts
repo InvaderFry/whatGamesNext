@@ -105,9 +105,11 @@ afterEach(() => {
 describe("checking a correction", () => {
   it("rounds lengths to a tenth of an hour and refuses ones no game has", () => {
     expect(parseOverride("hltb_main", 12.345)).toBe(12.3);
-    for (const bad of [0, -2, 1001, Number.NaN, "12"]) {
+    // 0.04 would round to 0, which a restore refuses: refused here instead.
+    for (const bad of [0, 0.04, -2, 1001, Number.NaN, "12"]) {
       expect(() => parseOverride("hltb_main", bad)).toThrow(OverrideError);
     }
+    expect(parseOverride("hltb_main", 0.05)).toBe(0.1);
   });
 
   it("takes a real calendar date only", () => {
@@ -191,6 +193,13 @@ describe("the co-op filters", () => {
     expect(fitsMood(listed("Hades"), "friends", ctx)).toBe(true);
   });
 
+  it("count a game whose only multiplayer information is a play-mode correction", () => {
+    seed("Bare");
+    setOverrides(id("Bare"), { play_modes: ["Online Co-op"] });
+    const ctx = { rating: null, familiarity: EMPTY_FAMILIARITY };
+    expect(fitsMood(listed("Bare"), "friends", ctx)).toBe(true);
+  });
+
   it("let a play-mode correction overrule the tags either way", () => {
     seed("Hades", { tags: JSON.stringify(["Action", "Co-op"]) });
     setOverrides(id("Hades"), { play_modes: [] });
@@ -262,6 +271,20 @@ describe("corrections in backups", () => {
     seed("Celeste");
     expect(exportBackup().games.map((g) => g.title)).toEqual(["Hades"]);
   });
+
+  it.each(["json", "csv"])(
+    "restores the shortest length the panel accepts from a %s backup",
+    (format) => {
+      seed("Tiny");
+      setOverrides(id("Tiny"), { hltb_main: 0.05 });
+      const backup = exportBackup();
+      const text = format === "json" ? JSON.stringify(backup) : toCsv(backup);
+      setDbForTests(new Database(":memory:"));
+      seed("Tiny");
+      importBackup(parseBackup(text));
+      expect(row("Tiny").hltb_main_override).toBe(0.1);
+    },
+  );
 
   it.each(["json", "csv"])("restores every correction from a %s backup", (format) => {
     correctHades();

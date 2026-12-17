@@ -311,13 +311,17 @@ describe("correcting a fact", () => {
 
   it("shows the server's reason when a correction is refused", async () => {
     const { user } = await openPanel();
-    setOverrides.mockRejectedValue(new Error("hltb_main must be a number of hours above 0"));
+    setOverrides.mockRejectedValue(
+      new Error("hltb_main must be a number of hours from 0.1 and up to 1000"),
+    );
 
     await user.click(screen.getByRole("button", { name: "Correct Main story for Hades" }));
     await user.type(screen.getByRole("spinbutton", { name: "Main story for Hades" }), "5");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(await screen.findByText("hltb_main must be a number of hours above 0")).toBeVisible();
+    expect(
+      await screen.findByText("hltb_main must be a number of hours from 0.1 and up to 1000"),
+    ).toBeVisible();
     // Still open, so the value can be fixed rather than typed again.
     expect(screen.getByRole("spinbutton", { name: "Main story for Hades" })).toBeInTheDocument();
   });

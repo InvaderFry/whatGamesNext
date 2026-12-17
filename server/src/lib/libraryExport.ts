@@ -56,6 +56,11 @@ export interface ExportGame {
    * again from tags your correction overrules.
    */
   play_modes: string[];
+  /**
+   * The play modes are your correction rather than read from tags, so an
+   * empty list means "single-player", not "unknown". Left out of the CSV.
+   */
+  play_modes_corrected: boolean;
   shortlist_position: number | null;
   notes: string | null;
 }
@@ -117,6 +122,7 @@ export function exportLibrary(options: ExportOptions = {}): LibraryExport {
       genres: parseList(g.genres),
       tags: parseList(g.tags),
       play_modes: gamePlayModes(g),
+      play_modes_corrected: g.play_modes_override != null,
       shortlist_position: g.queue_position,
       notes: opts.includeNotes ? g.notes : null,
     };
@@ -124,7 +130,8 @@ export function exportLibrary(options: ExportOptions = {}): LibraryExport {
   return { kind: LIBRARY_KIND, exportedAt: new Date().toISOString(), options: opts, games };
 }
 
-const CSV_COLUMNS: (keyof ExportGame)[] = [
+// The correction flag stays out: play_modes already says what a spreadsheet needs.
+const CSV_COLUMNS: Exclude<keyof ExportGame, "play_modes_corrected">[] = [
   "title",
   "store",
   "steam_appid",
@@ -195,6 +202,15 @@ export function pickTags(tags: string[], max = MARKDOWN_MAX_TAGS): string[] {
 }
 
 /**
+ * A game's play modes for the AI. Empty is blank (unknown) unless you
+ * corrected it to none, which is a fact worth stating.
+ */
+function modesCell(g: ExportGame): string {
+  if (g.play_modes.length) return g.play_modes.join(", ");
+  return g.play_modes_corrected ? "single-player" : "";
+}
+
+/**
  * A cell can't hold a pipe or a line break without breaking the table. A bare
  * \r counts: Markdown ends a line at \r, \n or \r\n alike.
  */
@@ -227,7 +243,9 @@ export function toLibraryMarkdown(data: LibraryExport): string {
     "- **Rating**: critic/player rating, 0–100. **Mine**: my own score, 1–10.",
     "- **Diff**: estimated difficulty, 1 (easy) to 5 (very hard).",
     "- **Next**: my position on my 'play next' shortlist, if it's on it.",
+    '- **Modes**: multiplayer and co-op modes. "single-player" means I\'ve checked it has none.',
     `- **Tags**: up to ${MARKDOWN_MAX_TAGS} per game, multiplayer and co-op tags first.`,
+    "- Where Modes and Tags disagree, Modes is right: I corrected it by hand.",
     "- A blank cell means unknown.",
     "",
   ];
@@ -242,6 +260,7 @@ export function toLibraryMarkdown(data: LibraryExport): string {
     "Year",
     "Next",
     "Genres",
+    "Modes",
     "Tags",
   ];
   if (includeNotes) header.push("Notes");
@@ -258,7 +277,11 @@ export function toLibraryMarkdown(data: LibraryExport): string {
       g.release_year,
       g.shortlist_position,
       g.genres.join(", "),
-      pickTags(g.tags).join(", "),
+      modesCell(g),
+      // A corrected game's multiplayer tags are what the correction overruled.
+      pickTags(
+        g.play_modes_corrected ? g.tags.filter((t) => !MULTIPLAYER_TAG.test(t)) : g.tags,
+      ).join(", "),
     ];
     if (includeNotes) cells.push(g.notes);
     lines.push(`| ${cells.map(cell).join(" | ")} |`);

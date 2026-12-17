@@ -55,7 +55,7 @@ describe("PATCH /api/games/:id/overrides", () => {
 
   it("says what's wrong with a bad correction, and saves none of the request", async () => {
     for (const [body, message] of [
-      [{ hltb_main: "long" }, /hours above 0/],
+      [{ hltb_main: "long" }, /hours from 0.1/],
       [{ release_date: "soon" }, /YYYY-MM-DD/],
       [{ play_modes: ["Roguelike"] }, /isn't a play mode/],
       [{ metacritic: 90 }, /can't correct metacritic/],

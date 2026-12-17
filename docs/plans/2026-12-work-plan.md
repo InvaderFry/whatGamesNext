@@ -629,7 +629,8 @@ Overrides shipped; re-matching ("this is the wrong game") didn't, and is under "
 - **Difficulty** is stored, so it's worked out again (`rederiveDifficulty`) whenever a genres or
   tags correction is set, cleared or restored, and enrichment works it out from the corrected
   lists rather than the fetched ones.
-- **Rules:** lengths above 0 and up to 1,000 hours, rounded to 0.1; a real `YYYY-MM-DD` date from
+- **Rules:** lengths from 0.1 to 1,000 hours, rounded to 0.1 before they're checked (review of
+  #34: 0.01 used to round to 0, save, and then make the backup unrestorable); a real `YYYY-MM-DD` date from
   1950 on (future dates allowed: announced games); lists trimmed, one entry per label however it's
   capitalised, at most 30 (the tag cap), 60 characters each. A request with one bad field writes
   nothing. `PATCH /api/games/:id/overrides` takes `{ field: value | null }` and answers like
@@ -638,6 +639,12 @@ Overrides shipped; re-matching ("this is the wrong game") didn't, and is under "
   them (lists as JSON text), so a restore compares field by field and restoring twice changes
   nothing. A hand-written JSON list is accepted and tidied. They're in `AUTHORED_FILTER`, so a game
   with only a correction is backed up, and an IGDB shelf refresh won't remove it.
+- **Play with friends** reads play modes before the "no genres or tags, can't judge" guard the
+  other moods have, so a game whose only multiplayer information is a correction counts (review
+  of #34).
+- **Copy for AI** has a Modes column (review of #34). A play-mode correction to none reads
+  "single-player" rather than blank, and the multiplayer tags it overruled are dropped from that
+  game's Tags. The export's JSON carries `play_modes_corrected` to tell the two apart; CSV doesn't.
 - **Found in the browser, not in tests:** opening the length editor crashed the page (the form
   read a number as a play-mode list). There's a test for it now.
 
@@ -652,10 +659,8 @@ Left as it is:
 
 - A correction hides provider changes to that field until it's cleared, by design: a tag
   correction is the whole list, not a diff against the sources.
-- Library export CSV gained a `play_modes` column; Markdown (Copy for AI) is unchanged, and its tag
-  trimming still reads the corrected tags.
-
-Next: session 14, online vs local co-op.
+- Library export CSV gained a `play_modes` column.
+  Next: session 14, online vs local co-op.
 
 ### Session 12 — Metadata sources and last refresh (PR #33)
 

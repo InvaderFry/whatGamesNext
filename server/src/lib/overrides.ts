@@ -175,11 +175,14 @@ function cleanList(field: ListField, value: unknown): string[] {
 export function parseOverride(field: OverrideField, value: unknown): string | number | null {
   if (value === null) return null;
   if ((LENGTHS as readonly string[]).includes(field)) {
-    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > MAX_HOURS) {
-      throw new OverrideError(`${field} must be a number of hours above 0 and up to ${MAX_HOURS}`);
+    // Rounded to HowLongToBeat's own precision first, then checked: the
+    // stored value is what a backup carries and a restore checks again, so
+    // 0.01 rounding to 0 has to be refused here, not after it's saved.
+    const hours = typeof value === "number" ? Math.round(value * 10) / 10 : Number.NaN;
+    if (!Number.isFinite(hours) || hours <= 0 || hours > MAX_HOURS) {
+      throw new OverrideError(`${field} must be a number of hours from 0.1 and up to ${MAX_HOURS}`);
     }
-    // HowLongToBeat's own precision; anything finer is noise.
-    return Math.round(value * 10) / 10;
+    return hours;
   }
   if (field === "release_date") {
     const ok =
