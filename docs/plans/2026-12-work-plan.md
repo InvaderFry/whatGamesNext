@@ -651,7 +651,14 @@ the cheap fix.
     `GAME_KEY_SQL`, now exported. Note that `activity` has its own `key` column, so a `GROUP BY key`
     alias silently groups by that instead: use `game_key`.
 
-Suite: 986 tests (715 server, 271 web).
+- **Second review of #38:**
+  - `MIN(since_at)` skips nulls, so a game whose entries included one with no known start got a
+    range that excluded those hours. Such a line now has no start and reads "seen by 12 Dec".
+  - The card's date tests used UTC fixtures and failed in far-off zones (Auckland). Fixtures are
+    local calendar dates now; the component tests pass under `TZ=Pacific/Auckland` and
+    `TZ=America/Los_Angeles`.
+
+Suite: 987 tests (716 server, 271 web).
 
 Next: session 18, the PWA.
 

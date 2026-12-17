@@ -64,7 +64,10 @@ export interface Recap {
     title: string;
     platform: Platform;
     minutes: number;
-    /** The sync before the first one that saw these hours; null if not known. */
+    /**
+     * The sync before the first one that saw these hours; null if not known
+     * for every entry, since a range that left one out would exclude its hours.
+     */
     from: string | null;
     /** The last sync that saw them. */
     to: string;
@@ -140,7 +143,11 @@ export function buildRecap(since: string, now: Date): Recap | null {
     db
       .prepare(
         `SELECT ${GAME_KEY_SQL} AS game_key, MIN(game_id) AS game_id, title, platform,
-         SUM(minutes) AS minutes, MIN(since_at) AS "from", MAX(observed_at) AS "to"
+         SUM(minutes) AS minutes,
+         -- MIN skips nulls, so one entry with no known start (recorded before
+         -- session 16) would leave a range that excludes its hours.
+         CASE WHEN COUNT(since_at) = COUNT(*) THEN MIN(since_at) END AS "from",
+         MAX(observed_at) AS "to"
        FROM activity
        WHERE kind = 'playtime' AND minutes > 0 AND observed_at > ?
        GROUP BY game_key

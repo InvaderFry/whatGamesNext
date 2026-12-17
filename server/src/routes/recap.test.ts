@@ -193,6 +193,20 @@ describe("what the recap says", () => {
     expect(Date.parse(recap.earliest!)).toBeLessThan(Date.parse(since));
   });
 
+  it("gives no start when any of a game's entries has none, rather than a range that excludes it", () => {
+    const insert = getDb().prepare(
+      `INSERT INTO activity (key, game_id, title, normalized_title, platform, kind, source,
+         observed_at, since_at, minutes)
+       VALUES (?, NULL, 'Hades', 'hades', 'pc', 'playtime', 'sync', ?, ?, ?)`,
+    );
+    const [older, from, to] = [ago(6), ago(4), ago(2)];
+    // Recorded before session 16 kept a start.
+    insert.run("a", older, null, 60);
+    insert.run("b", to, from, 90);
+    const line = buildRecap(ago(8), new Date())!.played[0];
+    expect(line).toMatchObject({ minutes: 150, from: null, to });
+  });
+
   it("keeps two unlinked same-titled games apart by the ids they were recorded with", () => {
     const insert = getDb().prepare(
       `INSERT INTO activity (key, game_id, title, normalized_title, platform, steam_appid,

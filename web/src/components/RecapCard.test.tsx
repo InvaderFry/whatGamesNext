@@ -4,10 +4,13 @@ import userEvent from "@testing-library/user-event";
 import RecapCard, { idleFor } from "./RecapCard";
 import type { Recap } from "../api";
 
+/** 7pm on a December day in the machine's own zone, which is how the card reads dates. */
+const local = (day: number) => new Date(2026, 11, day, 19).toISOString();
+
 const recap = (over: Partial<Recap> = {}): Recap => ({
-  since: "2026-12-07T19:00:00.000Z",
-  shownAt: "2026-12-15T19:00:00.000Z",
-  earliest: "2026-12-08T19:00:00.000Z",
+  since: local(7),
+  shownAt: local(15),
+  earliest: local(8),
   minutes: 390,
   gamesPlayed: 2,
   played: [
@@ -17,8 +20,8 @@ const recap = (over: Partial<Recap> = {}): Recap => ({
       title: "Hades",
       platform: "pc",
       minutes: 300,
-      from: "2026-12-08T19:00:00.000Z",
-      to: "2026-12-12T19:00:00.000Z",
+      from: local(8),
+      to: local(12),
     },
     {
       key: "game:2",
@@ -27,7 +30,7 @@ const recap = (over: Partial<Recap> = {}): Recap => ({
       platform: "gamecube",
       minutes: 90,
       from: null,
-      to: "2026-12-14T19:00:00.000Z",
+      to: local(14),
     },
   ],
   finished: [{ id: 3, title: "Inscryption", platform: "pc", finished_at: "2026-12-12" }],
@@ -45,6 +48,8 @@ describe("RecapCard", () => {
     expect(within(card).getByText("Metroid Prime (GameCube)")).toBeInTheDocument();
     expect(within(card).getByText("5h · between 8 and 12 Dec")).toBeInTheDocument();
     expect(card).not.toHaveTextContent("as early as");
+    // Metroid Prime's hours include an entry with no known start.
+    expect(within(card).getByText("1.5h · seen by 14 Dec")).toBeInTheDocument();
     expect(within(card).getByText("Inscryption")).toBeInTheDocument();
     expect(card).toHaveTextContent("Hollow Knight hasn’t been played for 4 months.");
     expect(card).toHaveTextContent("Celeste: highly rated, fits your taste.");
@@ -66,11 +71,7 @@ describe("RecapCard", () => {
 
   it("says when some hours may come from before the visit", () => {
     render(
-      <RecapCard
-        recap={recap({ earliest: "2026-12-01T19:00:00.000Z" })}
-        onDismiss={() => {}}
-        onOpen={() => {}}
-      />,
+      <RecapCard recap={recap({ earliest: local(1) })} onDismiss={() => {}} onOpen={() => {}} />,
     );
     expect(screen.getByText(/some of these may be from as early as 1 Dec/)).toBeInTheDocument();
   });

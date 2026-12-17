@@ -51,7 +51,9 @@ export default function RecapCard({
                   {onConsole(p.platform)}
                 </span>
                 <span className="history-meta">
-                  {duration(p.minutes)} · {periodLabel(p.from, p.to)}
+                  {duration(p.minutes)} ·{" "}
+                  {/* Several syncs' hours, some with no known start: only the end is certain. */}
+                  {p.from ? periodLabel(p.from, p.to) : `seen by ${shortDate(p.to)}`}
                 </span>
               </li>
             ))}

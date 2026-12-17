@@ -15,7 +15,7 @@ vi.mock("../api", async (importOriginal) => {
 beforeEach(() => {
   vi.mocked(api.recapSettings)
     .mockReset()
-    .mockResolvedValue({ gapDays: 7, lastVisit: "2026-12-10T18:00:00.000Z" });
+    .mockResolvedValue({ gapDays: 7, lastVisit: new Date(2026, 11, 10, 18).toISOString() });
   vi.mocked(api.saveRecapSettings).mockReset().mockResolvedValue({ gapDays: 0, lastVisit: null });
 });
 
